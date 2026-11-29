@@ -127,8 +127,8 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
           key: const ValueKey('background-wake-mode'),
           title: l10n.backgroundWakeModeTitle,
           segments: [
-            PillSegment(value: BackgroundWakeMode.smart, label: l10n.backgroundWakeModeSmart),
-            PillSegment(value: BackgroundWakeMode.alwaysOn, label: l10n.backgroundWakeModeAlwaysOn),
+            PillSegment(BackgroundWakeMode.smart, l10n.backgroundWakeModeSmart),
+            PillSegment(BackgroundWakeMode.alwaysOn, l10n.backgroundWakeModeAlwaysOn),
           ],
           selected: protection.wakeMode,
           onChanged: _updating ? null : (mode) => unawaited(_setProtection(wakeMode: mode)),
