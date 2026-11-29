@@ -40,6 +40,11 @@ internal data class HostedRelease(val owner: String, val neverCreated: Boolean, 
  * channel, and the system reclaims whatever this process still holds when it exits.
  */
 internal class PrivilegedDisplayHost(private val context: Context) {
+    init {
+        // Covers Shizuku / Sui UserService processes too (which boot via systemMain() without bindApplication()).
+        PrivilegedProcessCompat.ensureApplicationSharedMemory()
+    }
+
     val peerInstance: String = java.util.UUID.randomUUID().toString()
     private val trees = PrivilegedTreeAccess(context)
     private val legacy = PrivilegedDisplayCore(context, trees)

@@ -236,7 +236,8 @@ class PrivilegedDisplayCore internal constructor(
             val code = failureCode(e)
             if (code == "deviceUnavailable" || selfCheckReply || targetReply) {
                 runCatching {
-                    android.util.Log.w("DshPrivDisplay", "op=$op code=$code err=${e.javaClass.name} at ${e.stackTrace.firstOrNull()}")
+                    val frames = e.stackTrace.take(3).joinToString(" <- ")
+                    android.util.Log.w("DshPrivDisplay", "op=$op code=$code err=${e.javaClass.name}: ${e.message} at $frames")
                 }
             }
             response.putBoolean(Proto.OK, false)
@@ -259,7 +260,7 @@ class PrivilegedDisplayCore internal constructor(
     private fun failureDetail(e: Throwable): String? =
         if (e is InputProbe.Failure) e.observation?.encode()
         else if (e is Fault || e is InterruptedException || e is SecurityException) null
-        else e.javaClass.simpleName
+        else PrivilegedProcessCompat.formatUnexpectedFailure(e)
 
     private fun dispatch(op: String?, request: Bundle, response: Bundle) {
         if (SelfCheckTargetRequest.Step.entries.any { it.op == op }) {

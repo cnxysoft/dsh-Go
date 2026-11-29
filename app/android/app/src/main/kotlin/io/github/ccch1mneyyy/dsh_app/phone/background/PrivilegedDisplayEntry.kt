@@ -79,6 +79,9 @@ object PrivilegedDisplayMain {
     @JvmStatic
     @SuppressLint("PrivateApi")
     fun main(args: Array<String>) {
+        // Android 17+ WindowManagerGlobal reads ApplicationSharedMemory unconditionally;
+        // initialize a read-only local mapping before systemMain()/services touch it.
+        PrivilegedProcessCompat.ensureApplicationSharedMemory()
         // ActivityThread.systemMain() constructs Handlers, so prepare before systemContext().
         if (Looper.myLooper() == null) Looper.prepareMainLooper()
         val context = systemContext()
