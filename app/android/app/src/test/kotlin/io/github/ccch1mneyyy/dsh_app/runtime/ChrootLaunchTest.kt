@@ -88,7 +88,8 @@ class ChrootLaunchTest {
         val script = ChrootLaunch.cleanupScript(root, 10234, 10234)
         assertTrue(script.contains("ROOTFS='$root'"))
         assertTrue(script.contains("/system/bin/ls -ld /proc/[0-9]*/root"))
-        assertTrue(script.contains("-xdev -user 0 -exec /system/bin/chown -h 10234:10234"))
+        assertTrue(script.contains("/system/bin/chown -Rh 10234:10234"))
+        assertTrue(script.contains("/system/bin/chcon -Rh"))
         assertTrue(script.contains(ChrootLaunch.PID_FILE))
         assertFalse(script.contains("\$ROOTFS/opt"))
 

@@ -225,6 +225,14 @@ class DshProcess(
         // tawcroot's stored hard links are only readable under tawcroot: make them files first.
         if (!tawc && TawcrootLinks.pending(rootfs)) {
             check(cleanup.complete) { "runtime cleanup incomplete; stop the engine and retry" }
+            // Repair any root-owned or missing-SELinux-category entries (e.g. from an earlier chroot run)
+            // before walking rootfs/root as the unprivileged app UID.
+            if (chroot && !needsChrootRepair) {
+                ChrootLaunch.findSu()?.let { su ->
+                    val uid = AndroidProcess.myUid()
+                    ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)
+                }
+            }
             untangleTawcroot()
         }
         if (direct) {

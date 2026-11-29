@@ -203,23 +203,31 @@ object ChrootLaunch {
             appendLine("  [ -n \"\$list\" ] && kill -KILL \$list 2>/dev/null || true")
             appendLine("fi")
             appendLine("rm -f \"\$ROOTFS/$PID_FILE\" \"\$ROOTFS/tmp/dsh-web.pid\" 2>/dev/null || true")
+            val base = if (includeEnginePaths) rootfs.substringBeforeLast('/').takeIf { it.isNotEmpty() } else null
+            val qBase = base?.let(::shQuote)
+            appendLine("CTX=\$(/system/bin/ls -dZ \"\$ROOTFS\" 2>/dev/null | awk '{print \$1}')")
             if (includeEnginePaths) {
-                val base = rootfs.substringBeforeLast('/').takeIf { it.isNotEmpty() }
-                val qBase = base?.let(::shQuote)
-                appendLine("CTX=\$(/system/bin/ls -dZ \"\$ROOTFS\" 2>/dev/null | awk '{print \$1}')")
                 appendLine("/system/bin/chown -h $appUid:$appGid \"\$ROOTFS\" \"\$ROOTFS/usr\" 2>/dev/null || true")
-                val extra = if (qBase != null) " $qBase/engine.upgrade $qBase/engine.done" else ""
-                appendLine("for d in \"\$ROOTFS/root\" \"\$ROOTFS/tmp\" \"\$ROOTFS/etc\" \"\$ROOTFS/opt\" \"\$ROOTFS/usr/local\"$extra; do")
-                appendLine("  if [ -e \"\$d\" ]; then")
-                appendLine("    /system/bin/chown -Rh $appUid:$appGid \"\$d\" 2>/dev/null || true")
-                appendLine("    [ -n \"\$CTX\" ] && [ \"\$CTX\" != \"?\" ] && /system/bin/chcon -Rh \"\$CTX\" \"\$d\" 2>/dev/null || true")
-                appendLine("  fi")
-                appendLine("done")
-            } else {
-                appendLine("for d in \"\$ROOTFS/root\" \"\$ROOTFS/tmp\" \"\$ROOTFS/etc\"; do")
-                appendLine("  [ -e \"\$d\" ] && /system/bin/find \"\$d\" -xdev -user 0 -exec /system/bin/chown -h $appUid:$appGid {} + 2>/dev/null || true")
-                appendLine("done")
             }
+            val targets = buildList {
+                add("\"\$ROOTFS/root\"")
+                add("\"\$ROOTFS/tmp\"")
+                add("\"\$ROOTFS/etc\"")
+                if (includeEnginePaths) {
+                    add("\"\$ROOTFS/opt\"")
+                    add("\"\$ROOTFS/usr/local\"")
+                    if (qBase != null) {
+                        add("$qBase/engine.upgrade")
+                        add("$qBase/engine.done")
+                    }
+                }
+            }.joinToString(" ")
+            appendLine("for d in $targets; do")
+            appendLine("  if [ -e \"\$d\" ]; then")
+            appendLine("    /system/bin/chown -Rh $appUid:$appGid \"\$d\" 2>/dev/null || true")
+            appendLine("    [ -n \"\$CTX\" ] && [ \"\$CTX\" != \"?\" ] && /system/bin/chcon -Rh \"\$CTX\" \"\$d\" 2>/dev/null || true")
+            appendLine("  fi")
+            appendLine("done")
         }
     }
 
