@@ -13,15 +13,58 @@ import 'package:flutter/services.dart';
 import '../state/hosts_state.dart';
 import 'live_activity.dart';
 
+/// When the Android in-app completion chime is allowed to play.
+enum NotifyChimeMode {
+  off('off'),
+  keepAwake('keepAwake'),
+  unattended('unattended');
+
+  const NotifyChimeMode(this.wire);
+  final String wire;
+
+  static NotifyChimeMode parse(Object? wire) => switch (wire) {
+    'off' => off,
+    'keepAwake' => keepAwake,
+    'unattended' => unattended,
+    _ => unattended,
+  };
+}
+
+/// Independent gain level on top of Android's notification audio stream.
+enum NotifyChimeVolume {
+  low('low'),
+  medium('medium'),
+  high('high');
+
+  const NotifyChimeVolume(this.wire);
+  final String wire;
+
+  static NotifyChimeVolume parse(Object? wire) => switch (wire) {
+    'low' => low,
+    'high' => high,
+    _ => medium,
+  };
+}
+
 /// Whether the system lets DSH's chat notifications through.
 class NotifySystemStatus {
-  const NotifySystemStatus({this.native = true, this.enabled = true, this.done = true, this.attention = true});
+  const NotifySystemStatus({
+    this.native = true,
+    this.enabled = true,
+    this.done = true,
+    this.attention = true,
+    this.soundSupported = false,
+  });
 
   /// No native side (widget tests, desktop): nothing to post or listen to.
   const NotifySystemStatus.unavailable() : this(native: false);
 
-  factory NotifySystemStatus.fromMap(Map<Object?, Object?> m) =>
-      NotifySystemStatus(enabled: m['enabled'] != false, done: m['done'] != false, attention: m['attention'] != false);
+  factory NotifySystemStatus.fromMap(Map<Object?, Object?> m) => NotifySystemStatus(
+    enabled: m['enabled'] != false,
+    done: m['done'] != false,
+    attention: m['attention'] != false,
+    soundSupported: m['soundSupported'] == true,
+  );
 
   /// The native module answered.
   final bool native;
@@ -35,6 +78,9 @@ class NotifySystemStatus {
   /// 「等你确认」 channel not blocked.
   final bool attention;
 
+  /// Android native in-app chime player is available.
+  final bool soundSupported;
+
   bool get allOpen => enabled && done && attention;
 
   @override
@@ -43,10 +89,11 @@ class NotifySystemStatus {
       other.native == native &&
       other.enabled == enabled &&
       other.done == done &&
-      other.attention == attention;
+      other.attention == attention &&
+      other.soundSupported == soundSupported;
 
   @override
-  int get hashCode => Object.hash(native, enabled, done, attention);
+  int get hashCode => Object.hash(native, enabled, done, attention, soundSupported);
 }
 
 /// One system notification, as [NotifyChannel.show] posts it.
@@ -458,6 +505,19 @@ class NotifyChannel {
     'key': action.key,
     'result': result.name,
     'actionId': ?action.actionId,
+  });
+
+  /// Plays the short Android in-app completion chime when allowed by native policy.
+  Future<void> playChime({
+    required NotifyChimeMode mode,
+    required NotifyChimeVolume volume,
+    required bool quietHours,
+    bool preview = false,
+  }) => _call('chime', {
+    'mode': mode.wire,
+    'volume': volume.wire,
+    'quietHours': quietHours,
+    'preview': preview,
   });
 
   Future<void> _call(String method, [Map<String, Object?>? args]) async {

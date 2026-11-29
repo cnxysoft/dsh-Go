@@ -54,6 +54,9 @@
 
 ## 变更日志
 
+### 2026-11-30
+- **暗屏任务完成后保持暗屏至系统锁屏 + 新增「应用内任务提示音」** — 优化 [MainActivity](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 闲置调暗收尾：保亮任务在暗屏期间结束后不再突然闪亮，直接维持暗屏直到系统自动息屏锁屏（触屏、切出或关闭暗屏开关仍瞬间恢复原亮度）；同时新增 [NotifyChimePolicy](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePolicy.kt) 与 [NotifyChimePlayer](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt)，在「设置 → 通知」提供 Android 应用内短提示音（`关闭 / 仅保亮期间 / 未看屏时` 三档、`低 / 中 / 高` 独立音量、`22:00–07:00` 夜间静音与试听），以通知音频流实时合成 0.28 秒柔和短「叮」，严格尊重静音/振动/勿扰模式与通话/语音状态，并抽象 `ChimeSource` 便于后续扩展自定义提示音。
+
 ### 2026-11-29
 - **新增「闲置时调暗屏幕」子开关与 `chroot` 产物本机引擎回退读取** — 在「设置 → 后台保活 → 后台唤醒策略 → 前台保持亮屏」新增默认关闭的「闲置时调暗屏幕」子开关：保亮期间无触摸达到系统息屏时长的 3/4（15–45 秒）后仅将 [MainActivity](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 窗口压至最低暗光（`0.01f`，不改系统亮度、无需额外权限），任意触摸/切出应用/停止保亮瞬间恢复原亮度；在 [artifact_files.dart](app/lib/state/artifact_files.dart) 为本机直读 `resolveGuest` 失败时增加自动回退至本机引擎 HTTP `statFile`/`readFile` 读取路径，根治 `chroot` 写出的 `root:root`（无 SELinux MLS 分类）交付物在运行期间分享/打开/看图提示「找不到文件」的问题；同时在 [ChrootLaunch.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/ChrootLaunch.kt) 将常规停机清理超时放宽至 15 秒并纳入 `/home` 归还，保障切回 PRoot 时同样完整可读。
 - **新增「前台保持亮屏」（关闭 / 仅充电时 / 始终 + 仅在任务执行时有效）、息屏终止后台屏回执与截图文案澄清** — 在「设置 → 后台保活 → 后台唤醒策略」新增默认关闭的「前台保持亮屏」三档（`关闭 / 仅充电时 / 始终`）及默认开启的「仅在任务执行时有效」子开关：直接作用在 [MainActivity](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 窗口的 `FLAG_KEEP_SCREEN_ON`（零悬浮窗、零额外权限，切出应用或按电源键立即失效），复用现有 `turnRunning / engineBusy / phoneTaskActive` 状态（无额外引擎探针）在长程混合任务期间防止误息屏锁屏；同时在 [BackgroundDisplay](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/background/BackgroundDisplay.kt) 增加息屏/锁屏终止后台屏后的明确回执（`backgroundStopped: screenOff`），并将敏感页扣留坐标凭据的提示改为明确区分「截图已获取」与「坐标凭据未下发」。

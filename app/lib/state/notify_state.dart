@@ -39,6 +39,9 @@ class NotifyPrefs {
     this.approval = true,
     this.question = true,
     this.live = true,
+    this.chimeMode = NotifyChimeMode.unattended,
+    this.chimeVolume = NotifyChimeVolume.medium,
+    this.chimeQuietHours = true,
     this.loaded = false,
   });
 
@@ -58,6 +61,9 @@ class NotifyPrefs {
 
   /// 实时活动: the status bar chip / island while DSH works (lib/notify/live_activity.dart).
   final bool live;
+  final NotifyChimeMode chimeMode;
+  final NotifyChimeVolume chimeVolume;
+  final bool chimeQuietHours;
   final bool loaded;
 
   bool allows(AlertKind kind) =>
@@ -76,6 +82,9 @@ class NotifyPrefs {
     bool? approval,
     bool? question,
     bool? live,
+    NotifyChimeMode? chimeMode,
+    NotifyChimeVolume? chimeVolume,
+    bool? chimeQuietHours,
     bool? loaded,
   }) => NotifyPrefs(
     enabled: enabled ?? this.enabled,
@@ -84,6 +93,9 @@ class NotifyPrefs {
     approval: approval ?? this.approval,
     question: question ?? this.question,
     live: live ?? this.live,
+    chimeMode: chimeMode ?? this.chimeMode,
+    chimeVolume: chimeVolume ?? this.chimeVolume,
+    chimeQuietHours: chimeQuietHours ?? this.chimeQuietHours,
     loaded: loaded ?? this.loaded,
   );
 }
@@ -96,6 +108,9 @@ class NotifyPrefsController extends Notifier<NotifyPrefs> {
     approval: 'notify_approval',
     question: 'notify_question',
     live: 'notify_live',
+    chimeMode: 'notify_chime_mode',
+    chimeVolume: 'notify_chime_volume',
+    chimeQuietHours: 'notify_chime_quiet_hours',
   );
 
   late Future<void> _loaded;
@@ -116,6 +131,9 @@ class NotifyPrefsController extends Notifier<NotifyPrefs> {
         approval: prefs.getBool(_keys.approval) ?? true,
         question: prefs.getBool(_keys.question) ?? true,
         live: prefs.getBool(_keys.live) ?? true,
+        chimeMode: NotifyChimeMode.parse(prefs.getString(_keys.chimeMode)),
+        chimeVolume: NotifyChimeVolume.parse(prefs.getString(_keys.chimeVolume)),
+        chimeQuietHours: prefs.getBool(_keys.chimeQuietHours) ?? true,
         loaded: true,
       );
     } catch (_) {
@@ -136,12 +154,27 @@ class NotifyPrefsController extends Notifier<NotifyPrefs> {
     }
   }
 
+  Future<void> _saveString(String key, String value, NotifyPrefs Function(NotifyPrefs) apply) async {
+    await _loaded;
+    state = apply(state);
+    try {
+      await (await SharedPreferences.getInstance()).setString(key, value);
+    } catch (_) {
+      // Kept for this run only.
+    }
+  }
+
   Future<void> setEnabled(bool v) => _save(_keys.enabled, v, (s) => s.copyWith(enabled: v));
   Future<void> setDone(bool v) => _save(_keys.done, v, (s) => s.copyWith(done: v));
   Future<void> setFailed(bool v) => _save(_keys.failed, v, (s) => s.copyWith(failed: v));
   Future<void> setApproval(bool v) => _save(_keys.approval, v, (s) => s.copyWith(approval: v));
   Future<void> setQuestion(bool v) => _save(_keys.question, v, (s) => s.copyWith(question: v));
   Future<void> setLive(bool v) => _save(_keys.live, v, (s) => s.copyWith(live: v));
+  Future<void> setChimeMode(NotifyChimeMode v) => _saveString(_keys.chimeMode, v.wire, (s) => s.copyWith(chimeMode: v));
+  Future<void> setChimeVolume(NotifyChimeVolume v) =>
+      _saveString(_keys.chimeVolume, v.wire, (s) => s.copyWith(chimeVolume: v));
+  Future<void> setChimeQuietHours(bool v) =>
+      _save(_keys.chimeQuietHours, v, (s) => s.copyWith(chimeQuietHours: v));
 }
 
 final notifyPrefsProvider = NotifierProvider<NotifyPrefsController, NotifyPrefs>(NotifyPrefsController.new);
@@ -797,6 +830,20 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     // The pet hears every alert (it moves for the one on screen too); it
     // speaks up for those that would have reached the person.
     petHearAlert(ref, alert, bubble: delivery == AlertDelivery.pet || delivery == AlertDelivery.system);
+    // In-app gentle chime (Android): native policy decides based on dimmed/keep-awake/background/DND.
+    final soundSupported = ref.read(notifySystemStatusProvider).value?.soundSupported ?? false;
+    if (soundSupported &&
+        prefs.allows(alert.kind) &&
+        prefs.chimeMode != NotifyChimeMode.off &&
+        delivery != AlertDelivery.pet) {
+      unawaited(
+        _channel.playChime(
+          mode: prefs.chimeMode,
+          volume: prefs.chimeVolume,
+          quietHours: prefs.chimeQuietHours,
+        ),
+      );
+    }
     switch (delivery) {
       case AlertDelivery.none || AlertDelivery.pet:
         return;

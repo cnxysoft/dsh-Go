@@ -17848,6 +17848,46 @@ class L10nEn extends L10n {
   String get pluginsLoadRemoteLogs => 'Check the engine logs on this host.';
 
   @override
+  String get notifyChimeSectionTitle => 'In-app chime';
+
+  @override
+  String get notifyChimeModeTitle => 'Task chime';
+
+  @override
+  String get notifyChimeModeOff => 'Off';
+
+  @override
+  String get notifyChimeModeKeepAwake => 'Keep-awake only';
+
+  @override
+  String get notifyChimeModeUnattended => 'When away';
+
+  @override
+  String get notifyChimeVolumeTitle => 'Chime volume';
+
+  @override
+  String get notifyChimeVolumeLow => 'Low';
+
+  @override
+  String get notifyChimeVolumeMedium => 'Medium';
+
+  @override
+  String get notifyChimeVolumeHigh => 'High';
+
+  @override
+  String get notifyChimeQuietHours => 'Quiet hours (22:00–07:00)';
+
+  @override
+  String get notifyChimeQuietHoursHint => 'Stay silent during late-night tasks and alerts.';
+
+  @override
+  String get notifyChimePreview => 'Preview chime';
+
+  @override
+  String get notifyChimeFooter =>
+      'Plays a short 0.3 s chime on the notification stream while respecting system mute, vibrate, and Do Not Disturb. Keep-awake only rings during foreground keep-screen-on or idle dimming without overlapping system notifications.';
+
+  @override
   String get plugslotsSurfaceComposerTools => 'Plus panel tools';
 
   @override

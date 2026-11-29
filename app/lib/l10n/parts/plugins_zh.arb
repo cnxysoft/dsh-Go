@@ -836,5 +836,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "notifyChimeSectionTitle": "应用内提示音",
+  "notifyChimeModeTitle": "任务提示音",
+  "notifyChimeModeOff": "关闭",
+  "notifyChimeModeKeepAwake": "仅保亮期间",
+  "notifyChimeModeUnattended": "未看屏时",
+  "notifyChimeVolumeTitle": "提示音音量",
+  "notifyChimeVolumeLow": "低",
+  "notifyChimeVolumeMedium": "中",
+  "notifyChimeVolumeHigh": "高",
+  "notifyChimeQuietHours": "夜间静音（22:00–07:00）",
+  "notifyChimeQuietHoursHint": "深夜定时任务或后台提醒期间保持静音。",
+  "notifyChimePreview": "试听提示音",
+  "notifyChimeFooter": "使用通知音频流播放 0.3 秒短提示音，严格遵循系统静音、振动与勿扰模式。选择「仅保亮期间」时只在启用前台保持亮屏或暗屏期间触发，与系统通知不重复。"
 }

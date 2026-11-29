@@ -32,6 +32,7 @@ class NotifyPlugin :
 
     private lateinit var appContext: Context
     private lateinit var notifier: ChatNotifier
+    private lateinit var chime: NotifyChimePlayer
     private lateinit var methods: MethodChannel
     private lateinit var events: EventChannel
     private lateinit var actions: EventChannel
@@ -44,6 +45,7 @@ class NotifyPlugin :
         instance = this
         appContext = binding.applicationContext
         notifier = ChatNotifier(appContext)
+        chime = NotifyChimePlayer(appContext)
         // A new process: nothing runs yet, so a live activity an earlier one left goes.
         LiveActivity.refresh(appContext)
         methods = MethodChannel(binding.binaryMessenger, "dsh/notify").also { it.setMethodCallHandler(this) }
@@ -162,6 +164,14 @@ class NotifyPlugin :
                 }.start()
             }
             "openLiveSettings" -> result.success(openLiveSettings())
+            "chime" -> result.success(
+                chime.maybePlay(
+                    modeWire = call.argument<String>("mode"),
+                    volumeWire = call.argument<String>("volume"),
+                    quietHoursEnabled = call.argument<Boolean>("quietHours") != false,
+                    preview = call.argument<Boolean>("preview") == true,
+                ),
+            )
             else -> result.notImplemented()
         }
     }

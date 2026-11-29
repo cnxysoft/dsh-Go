@@ -16910,6 +16910,45 @@ class L10nZh extends L10n {
   String get pluginsLoadRemoteLogs => '请在这台主机上查看引擎日志。';
 
   @override
+  String get notifyChimeSectionTitle => '应用内提示音';
+
+  @override
+  String get notifyChimeModeTitle => '任务提示音';
+
+  @override
+  String get notifyChimeModeOff => '关闭';
+
+  @override
+  String get notifyChimeModeKeepAwake => '仅保亮期间';
+
+  @override
+  String get notifyChimeModeUnattended => '未看屏时';
+
+  @override
+  String get notifyChimeVolumeTitle => '提示音音量';
+
+  @override
+  String get notifyChimeVolumeLow => '低';
+
+  @override
+  String get notifyChimeVolumeMedium => '中';
+
+  @override
+  String get notifyChimeVolumeHigh => '高';
+
+  @override
+  String get notifyChimeQuietHours => '夜间静音（22:00–07:00）';
+
+  @override
+  String get notifyChimeQuietHoursHint => '深夜定时任务或后台提醒期间保持静音。';
+
+  @override
+  String get notifyChimePreview => '试听提示音';
+
+  @override
+  String get notifyChimeFooter => '使用通知音频流播放 0.3 秒短提示音，严格遵循系统静音、振动与勿扰模式。选择「仅保亮期间」时只在启用前台保持亮屏或暗屏期间触发，与系统通知不重复。';
+
+  @override
   String get plugslotsSurfaceComposerTools => '加号面板';
 
   @override

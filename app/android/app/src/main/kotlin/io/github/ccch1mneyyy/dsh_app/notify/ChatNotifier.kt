@@ -76,6 +76,7 @@ class ChatNotifier(private val app: Context) {
             "enabled" to nm.areNotificationsEnabled(),
             "done" to open(CHANNEL_DONE),
             "attention" to open(CHANNEL_ATTENTION),
+            "soundSupported" to true,
         )
     }
 

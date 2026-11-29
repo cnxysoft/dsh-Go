@@ -289,6 +289,59 @@ class _NotificationSettingsPageState extends ConsumerState<NotificationSettingsP
             ),
           ],
         ),
+        if (system.soundSupported)
+          SettingsSection(
+            title: l10n.notifyChimeSectionTitle,
+            footer: Text(l10n.notifyChimeFooter),
+            children: [
+              SettingsSegmentTile<NotifyChimeMode>(
+                key: const ValueKey('notify-chime-mode'),
+                title: l10n.notifyChimeModeTitle,
+                segments: [
+                  PillSegment(NotifyChimeMode.off, l10n.notifyChimeModeOff),
+                  PillSegment(NotifyChimeMode.keepAwake, l10n.notifyChimeModeKeepAwake),
+                  PillSegment(NotifyChimeMode.unattended, l10n.notifyChimeModeUnattended),
+                ],
+                selected: prefs.chimeMode,
+                onChanged: on ? (mode) => unawaited(notifier.setChimeMode(mode)) : null,
+              ),
+              if (prefs.chimeMode != NotifyChimeMode.off) ...[
+                SettingsSegmentTile<NotifyChimeVolume>(
+                  key: const ValueKey('notify-chime-volume'),
+                  title: l10n.notifyChimeVolumeTitle,
+                  segments: [
+                    PillSegment(NotifyChimeVolume.low, l10n.notifyChimeVolumeLow),
+                    PillSegment(NotifyChimeVolume.medium, l10n.notifyChimeVolumeMedium),
+                    PillSegment(NotifyChimeVolume.high, l10n.notifyChimeVolumeHigh),
+                  ],
+                  selected: prefs.chimeVolume,
+                  onChanged: on ? (volume) => unawaited(notifier.setChimeVolume(volume)) : null,
+                ),
+                SettingsSwitchTile(
+                  key: const ValueKey('notify-chime-quiet-hours'),
+                  title: l10n.notifyChimeQuietHours,
+                  subtitle: l10n.notifyChimeQuietHoursHint,
+                  value: prefs.chimeQuietHours,
+                  onChanged: on ? (v) => unawaited(notifier.setChimeQuietHours(v)) : null,
+                ),
+                SettingsTile(
+                  key: const ValueKey('notify-chime-preview'),
+                  title: l10n.notifyChimePreview,
+                  chevron: true,
+                  onTap: on
+                      ? () => unawaited(
+                            ref.read(notifyChannelProvider).playChime(
+                                  mode: prefs.chimeMode,
+                                  volume: prefs.chimeVolume,
+                                  quietHours: prefs.chimeQuietHours,
+                                  preview: true,
+                                ),
+                          )
+                      : null,
+                ),
+              ],
+            ],
+          ),
         SettingsSection(
           title: l10n.pluginsSystemSettings,
           // Android posts a public version for the lock screen; here the real text goes to the system.

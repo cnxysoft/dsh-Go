@@ -122,6 +122,16 @@ class FakeNotifyChannel extends NotifyChannel {
   @override
   Future<void> cancelAll() async => cancelledAll++;
 
+  final List<NotifyChimeMode> chimes = [];
+
+  @override
+  Future<void> playChime({
+    required NotifyChimeMode mode,
+    required NotifyChimeVolume volume,
+    required bool quietHours,
+    bool preview = false,
+  }) async => chimes.add(mode);
+
   @override
   Future<bool> openSettings({String? channel}) async {
     openedSettings.add(channel);

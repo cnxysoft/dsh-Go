@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.Surface
@@ -126,6 +127,7 @@ class MainActivity : FlutterActivity() {
     override fun onStop() {
         started = false
         keepScreenHeld = false
+        keepScreenHeldFlag = false
         cancelDimAndRestore()
         unregisterPowerReceiver()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -138,8 +140,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (screenDimmed) setWindowDimmed(false)
         if (keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
-            if (screenDimmed) setWindowDimmed(false)
             if (ev?.actionMasked == MotionEvent.ACTION_DOWN || ev?.actionMasked == MotionEvent.ACTION_UP || !dimTimerScheduled) {
                 scheduleDimTimer()
             }
@@ -154,6 +156,7 @@ class MainActivity : FlutterActivity() {
     private fun setWindowDimmed(dim: Boolean) {
         if (screenDimmed == dim) return
         screenDimmed = dim
+        isScreenDimmed = dim
         val attrs = window.attributes
         attrs.screenBrightness = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = attrs
@@ -226,12 +229,20 @@ class MainActivity : FlutterActivity() {
             charging = mode == ForegroundKeepScreenMode.CHARGING && isDeviceCharging(),
             taskRunning = taskRunning,
         )
+        val wasKeep = keepScreenHeld
         keepScreenHeld = keep
+        keepScreenHeldFlag = keep
+        if (keep || wasKeep) lastKeepScreenHeldAtMs = SystemClock.elapsedRealtime()
         if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val dimEnabled = protection.keepScreenDimWhenIdle
-        if (!keep || !dimEnabled) {
+        if (!dimEnabled) {
             cancelDimAndRestore()
+        } else if (!keep) {
+            // Stay dimmed until the system sleeps instead of flashing bright when a task ends.
+            // Any touch, app switch, or sleep (onPause/onStop) immediately restores normal brightness.
+            dimMain.removeCallbacks(dimRunnable)
+            dimTimerScheduled = false
         } else if (!screenDimmed && !dimTimerScheduled) {
             scheduleDimTimer()
         }
@@ -414,6 +425,22 @@ class MainActivity : FlutterActivity() {
         /** The app is on screen (resumed). */
         @Volatile var inForeground = false
             private set
+
+        /** True while [MainActivity]'s window is dimmed to minimum idle backlight. */
+        @Volatile var isScreenDimmed = false
+            private set
+
+        @Volatile private var keepScreenHeldFlag = false
+        @Volatile private var lastKeepScreenHeldAtMs = 0L
+
+        /** True while foreground keep-screen-on is active or ended within [graceMs] (covers turn-end alert latency). */
+        internal fun wasKeepScreenActiveRecently(graceMs: Long = 10_000L): Boolean {
+            if (keepScreenHeldFlag || isScreenDimmed) return true
+            val last = lastKeepScreenHeldAtMs
+            if (last <= 0L) return false
+            val elapsed = SystemClock.elapsedRealtime() - last
+            return elapsed in 0L..graceMs
+        }
 
         /** The activity now, for what needs one later (the splash theme of the next launches). */
         @Volatile var current: WeakReference<MainActivity>? = null

@@ -31212,6 +31212,84 @@ abstract class L10n {
   /// **'请在这台主机上查看引擎日志。'**
   String get pluginsLoadRemoteLogs;
 
+  /// No description provided for @notifyChimeSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用内提示音'**
+  String get notifyChimeSectionTitle;
+
+  /// No description provided for @notifyChimeModeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务提示音'**
+  String get notifyChimeModeTitle;
+
+  /// No description provided for @notifyChimeModeOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get notifyChimeModeOff;
+
+  /// No description provided for @notifyChimeModeKeepAwake.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅保亮期间'**
+  String get notifyChimeModeKeepAwake;
+
+  /// No description provided for @notifyChimeModeUnattended.
+  ///
+  /// In zh, this message translates to:
+  /// **'未看屏时'**
+  String get notifyChimeModeUnattended;
+
+  /// No description provided for @notifyChimeVolumeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'提示音音量'**
+  String get notifyChimeVolumeTitle;
+
+  /// No description provided for @notifyChimeVolumeLow.
+  ///
+  /// In zh, this message translates to:
+  /// **'低'**
+  String get notifyChimeVolumeLow;
+
+  /// No description provided for @notifyChimeVolumeMedium.
+  ///
+  /// In zh, this message translates to:
+  /// **'中'**
+  String get notifyChimeVolumeMedium;
+
+  /// No description provided for @notifyChimeVolumeHigh.
+  ///
+  /// In zh, this message translates to:
+  /// **'高'**
+  String get notifyChimeVolumeHigh;
+
+  /// No description provided for @notifyChimeQuietHours.
+  ///
+  /// In zh, this message translates to:
+  /// **'夜间静音（22:00–07:00）'**
+  String get notifyChimeQuietHours;
+
+  /// No description provided for @notifyChimeQuietHoursHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'深夜定时任务或后台提醒期间保持静音。'**
+  String get notifyChimeQuietHoursHint;
+
+  /// No description provided for @notifyChimePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'试听提示音'**
+  String get notifyChimePreview;
+
+  /// No description provided for @notifyChimeFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用通知音频流播放 0.3 秒短提示音，严格遵循系统静音、振动与勿扰模式。选择「仅保亮期间」时只在启用前台保持亮屏或暗屏期间触发，与系统通知不重复。'**
+  String get notifyChimeFooter;
+
   /// No description provided for @plugslotsSurfaceComposerTools.
   ///
   /// In zh, this message translates to:
