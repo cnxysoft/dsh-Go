@@ -59,9 +59,9 @@ jobs:
             curl -fLsS --retry 2 --max-time 60 "$base/NotoSansCJK-$face.ttc" -o "$dir/NotoSansCJK-$face.ttc"
           done
           echo "DSH_TEST_FONT_DIR=$dir" >> "$GITHUB_ENV"
-      - name: Android Shell settings tests
+      - name: Android Shell and artifact fallback tests
         working-directory: app
-        run: flutter test --no-pub test/phone/android_shell
+        run: flutter test --no-pub test/phone/android_shell test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart
 
   runtime:
     runs-on: ubuntu-24.04

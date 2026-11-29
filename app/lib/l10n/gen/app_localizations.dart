@@ -4028,6 +4028,18 @@ abstract class L10n {
   /// **'开启后仅在本机对话或手机任务运行期间保持亮屏，空闲后正常息屏；切出应用或按电源键始终立即失效。'**
   String get backgroundKeepScreenOnlyWhenRunningHint;
 
+  /// No description provided for @backgroundKeepScreenDimWhenIdle.
+  ///
+  /// In zh, this message translates to:
+  /// **'闲置时调暗屏幕'**
+  String get backgroundKeepScreenDimWhenIdle;
+
+  /// No description provided for @backgroundKeepScreenDimWhenIdleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'保亮期间无触摸一段时间后自动降至最低暗光防烧屏，轻触屏幕、切出应用或停止保亮立即恢复原亮度。'**
+  String get backgroundKeepScreenDimWhenIdleHint;
+
   /// No description provided for @botsFolderGone.
   ///
   /// In zh, this message translates to:

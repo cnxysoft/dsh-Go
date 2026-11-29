@@ -332,6 +332,7 @@ class RuntimePlugin :
             wakeMode = call.argument<String>("wakeMode"),
             keepScreenMode = call.argument<String>("keepScreenMode"),
             keepScreenOnlyWhenRunning = call.argument<Boolean>("keepScreenOnlyWhenRunning"),
+            keepScreenDimWhenIdle = call.argument<Boolean>("keepScreenDimWhenIdle"),
         )
         val host = activity?.activity
         if (locationEnabled != true || protection.hasCoarseLocation() || host == null) {

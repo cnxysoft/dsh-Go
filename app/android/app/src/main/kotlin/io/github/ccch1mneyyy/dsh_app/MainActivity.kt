@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -50,6 +51,16 @@ class MainActivity : FlutterActivity() {
     private var textActions: CachedTextActions? = null
     private var powerReceiver: BroadcastReceiver? = null
     private var started = false
+    private var keepScreenHeld = false
+    private var screenDimmed = false
+    private var dimTimerScheduled = false
+    private val dimMain = Handler(Looper.getMainLooper())
+    private val dimRunnable = Runnable {
+        dimTimerScheduled = false
+        if (started && inForeground && keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
+            setWindowDimmed(true)
+        }
+    }
 
     /**
      * One engine per process, outliving this activity: swiping the app away from recents keeps
@@ -114,6 +125,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         started = false
+        keepScreenHeld = false
+        cancelDimAndRestore()
         unregisterPowerReceiver()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val protection = AndroidBackgroundProtection.get(this)
@@ -122,6 +135,41 @@ class MainActivity : FlutterActivity() {
         protection.setAppVisible(false)
         super.onStop()
         finishAssistantYield(true)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
+            if (screenDimmed) setWindowDimmed(false)
+            if (ev?.actionMasked == MotionEvent.ACTION_DOWN || ev?.actionMasked == MotionEvent.ACTION_UP || !dimTimerScheduled) {
+                scheduleDimTimer()
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun readSystemScreenOffTimeoutMs(): Long = runCatching {
+        Settings.System.getLong(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT)
+    }.getOrDefault(60_000L)
+
+    private fun setWindowDimmed(dim: Boolean) {
+        if (screenDimmed == dim) return
+        screenDimmed = dim
+        val attrs = window.attributes
+        attrs.screenBrightness = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.attributes = attrs
+    }
+
+    private fun scheduleDimTimer() {
+        dimMain.removeCallbacks(dimRunnable)
+        dimTimerScheduled = true
+        val delay = RuntimeWakePolicy.computeIdleDimDelayMs(readSystemScreenOffTimeoutMs())
+        dimMain.postDelayed(dimRunnable, delay)
+    }
+
+    private fun cancelDimAndRestore() {
+        dimMain.removeCallbacks(dimRunnable)
+        dimTimerScheduled = false
+        setWindowDimmed(false)
     }
 
     private fun isDeviceCharging(): Boolean {
@@ -178,8 +226,15 @@ class MainActivity : FlutterActivity() {
             charging = mode == ForegroundKeepScreenMode.CHARGING && isDeviceCharging(),
             taskRunning = taskRunning,
         )
+        keepScreenHeld = keep
         if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val dimEnabled = protection.keepScreenDimWhenIdle
+        if (!keep || !dimEnabled) {
+            cancelDimAndRestore()
+        } else if (!screenDimmed && !dimTimerScheduled) {
+            scheduleDimTimer()
+        }
     }
 
     override fun onResume() {
@@ -192,6 +247,10 @@ class MainActivity : FlutterActivity() {
         // Coming back counts as activity: the first frames may not be scheduled yet.
         framesActive = true
         applyRefreshRate()
+        if (keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
+            setWindowDimmed(false)
+            scheduleDimTimer()
+        }
     }
 
     /**
@@ -249,6 +308,7 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         inForeground = false
         framesActive = false
+        cancelDimAndRestore()
         applyRefreshRate()
         super.onPause()
     }

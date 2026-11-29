@@ -161,4 +161,22 @@ class RuntimeWakePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `computes idle dim delay from system screen timeout clamped to 15-45s`() {
+        assertEquals(45_000L, RuntimeWakePolicy.computeIdleDimDelayMs(0L))
+        assertEquals(45_000L, RuntimeWakePolicy.computeIdleDimDelayMs(-1L))
+        assertEquals(15_000L, RuntimeWakePolicy.computeIdleDimDelayMs(15_000L))
+        assertEquals(22_500L, RuntimeWakePolicy.computeIdleDimDelayMs(30_000L))
+        assertEquals(45_000L, RuntimeWakePolicy.computeIdleDimDelayMs(60_000L))
+        assertEquals(45_000L, RuntimeWakePolicy.computeIdleDimDelayMs(300_000L))
+    }
+
+    @Test
+    fun `dims foreground screen only while keep-screen-on and dim-when-idle are both active and elapsed`() {
+        assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(false, true, 60_000L, 45_000L))
+        assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(true, false, 60_000L, 45_000L))
+        assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(true, true, 44_999L, 45_000L))
+        assertTrue(RuntimeWakePolicy.shouldDimForegroundScreen(true, true, 45_000L, 45_000L))
+    }
 }

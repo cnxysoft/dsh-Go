@@ -2257,6 +2257,13 @@ class L10nEn extends L10n {
       'When enabled, keeps the screen awake only during an active local turn or phone task. Leaving the app or pressing the power button always sleeps immediately.';
 
   @override
+  String get backgroundKeepScreenDimWhenIdle => 'Dim screen while idle';
+
+  @override
+  String get backgroundKeepScreenDimWhenIdleHint =>
+      'Dims the window to minimum brightness after inactivity while keeping the screen awake. Touching the screen, leaving the app, or ending keep-awake restores normal brightness immediately.';
+
+  @override
   String get botsFolderGone => 'This folder is gone';
 
   @override

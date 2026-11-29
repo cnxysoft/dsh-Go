@@ -211,6 +211,7 @@ object ChrootLaunch {
             }
             val targets = buildList {
                 add("\"\$ROOTFS/root\"")
+                add("\"\$ROOTFS/home\"")
                 add("\"\$ROOTFS/tmp\"")
                 add("\"\$ROOTFS/etc\"")
                 if (includeEnginePaths) {
@@ -237,7 +238,7 @@ object ChrootLaunch {
         rootfs: File,
         appUid: Int,
         appGid: Int,
-        timeoutMs: Long = 8_000L,
+        timeoutMs: Long = 15_000L,
         includeEnginePaths: Boolean = false,
     ): Boolean {
         val canonical = runCatching { rootfs.canonicalPath }.getOrNull() ?: return false

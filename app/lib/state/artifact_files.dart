@@ -165,10 +165,15 @@ class ArtifactFiles {
         }
 
         final sessionCopy = conn.isLocal && _operatingSystem == 'ohos' && artifact.path.startsWith('/workspaces/');
+        String? directHost;
         if (conn.isLocal && !sessionCopy) {
-          final host = await channel.resolveGuest(artifact.path);
-          if (host == null) throw const ArtifactError('missing');
-          final file = File(host);
+          directHost = await channel.resolveGuest(artifact.path);
+          if (directHost == null && !conn.client.canReadFileBytes) {
+            throw const ArtifactError('missing');
+          }
+        }
+        if (directHost != null) {
+          final file = File(directHost);
           if (await file.length() > limit) throw const ImageSnapshotTooLarge();
           await for (final chunk in file.openRead()) {
             append(chunk);
@@ -176,15 +181,37 @@ class ArtifactFiles {
         } else {
           if (!conn.client.canReadFileBytes) throw const ArtifactError('unsupported');
           // A new turn reads the Host, not the mutable per-path download cache.
-          await conn.client.readFile(
-            sessionId,
-            artifact.path,
-            maxBytes: limit,
-            onChunk: (chunk) async => append(chunk),
-            onProgress: onProgress == null
-                ? null
-                : (received, total) => onProgress(total == null || total == 0 ? null : received / total),
-          );
+          // On local Android chroot, direct host reads can be denied by root:root / SELinux MLS,
+          // so falling back to the local engine HTTP byte service reads the file cleanly.
+          try {
+            await conn.client.readFile(
+              sessionId,
+              artifact.path,
+              maxBytes: limit,
+              onChunk: (chunk) async => append(chunk),
+              onProgress: onProgress == null
+                  ? null
+                  : (received, total) => onProgress(total == null || total == 0 ? null : received / total),
+            );
+          } on DshTransportException {
+            if (conn.isLocal && !sessionCopy) throw const ArtifactError('missing');
+            rethrow;
+          } on DshCarrierLostException {
+            if (conn.isLocal && !sessionCopy) throw const ArtifactError('missing');
+            rethrow;
+          } on DshClosedException {
+            if (conn.isLocal && !sessionCopy) throw const ArtifactError('missing');
+            rethrow;
+          } on DshRemoteException catch (e) {
+            if (conn.isLocal &&
+                !sessionCopy &&
+                (e.code == 'workspace-file/not-found' ||
+                    e.code == 'workspace-file/outside-workspace' ||
+                    e.code == 'workspace-file/not-allowed')) {
+              throw const ArtifactError('missing');
+            }
+            rethrow;
+          }
         }
         return bytes.takeBytes();
       },
@@ -204,9 +231,50 @@ class ArtifactFiles {
     final sessionCopy = conn.isLocal && _operatingSystem == 'ohos' && artifact.path.startsWith('/workspaces/');
     if (conn.isLocal && !sessionCopy) {
       final host = await channel.resolveGuest(artifact.path);
-      if (host == null) throw const ArtifactError('missing');
-      return File(host);
+      if (host != null) return File(host);
+      if (!conn.client.canReadFileBytes) throw const ArtifactError('missing');
+      try {
+        return await _materializeViaClient(
+          conn,
+          sessionId,
+          artifact,
+          sessionCopy: false,
+          onProgress: onProgress,
+          maxBytes: maxBytes,
+        );
+      } on DshTransportException {
+        throw const ArtifactError('missing');
+      } on DshCarrierLostException {
+        throw const ArtifactError('missing');
+      } on DshClosedException {
+        throw const ArtifactError('missing');
+      } on DshRemoteException catch (e) {
+        if (e.code == 'workspace-file/not-found' ||
+            e.code == 'workspace-file/outside-workspace' ||
+            e.code == 'workspace-file/not-allowed') {
+          throw const ArtifactError('missing');
+        }
+        rethrow;
+      }
     }
+    return _materializeViaClient(
+      conn,
+      sessionId,
+      artifact,
+      sessionCopy: sessionCopy,
+      onProgress: onProgress,
+      maxBytes: maxBytes,
+    );
+  }
+
+  Future<File> _materializeViaClient(
+    HostConnection conn,
+    String sessionId,
+    Artifact artifact, {
+    required bool sessionCopy,
+    void Function(double? progress)? onProgress,
+    required int maxBytes,
+  }) async {
     final client = conn.client;
     if (!client.canReadFileBytes) throw const ArtifactError('unsupported');
     final stat = await client.statFile(sessionId, artifact.path);

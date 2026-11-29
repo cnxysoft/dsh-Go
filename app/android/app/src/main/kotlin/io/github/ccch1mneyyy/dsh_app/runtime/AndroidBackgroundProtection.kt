@@ -18,6 +18,7 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
     val wakeMode: BackgroundWakeMode get() = BackgroundWakeMode.parse(prefs.getString("wake_mode", null))
     val keepScreenMode: ForegroundKeepScreenMode get() = ForegroundKeepScreenMode.parse(prefs.getString("keep_screen_mode", null))
     val keepScreenOnlyWhenRunning: Boolean get() = prefs.getBoolean("keep_screen_only_running", true)
+    val keepScreenDimWhenIdle: Boolean get() = prefs.getBoolean("keep_screen_dim_when_idle", false)
     val isAppVisible: Boolean get() = appVisible
     val isTurnRunning: Boolean get() = turnRunning
     @Volatile var onKeepScreenChanged: (() -> Unit)? = null
@@ -39,6 +40,7 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
         "wakeMode" to wakeMode.wire,
         "keepScreenMode" to keepScreenMode.wire,
         "keepScreenOnlyWhenRunning" to keepScreenOnlyWhenRunning,
+        "keepScreenDimWhenIdle" to keepScreenDimWhenIdle,
         "wakeLockHeld" to DshService.isWakeLockHeld,
         "exactAlarmGranted" to ScheduleWakeAndroid.canScheduleExactAlarms(app),
         "nextWakeAtMs" to ScheduleWakeAndroid.readNextWakeAtMs(app),
@@ -56,18 +58,21 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
         wakeMode: String? = null,
         keepScreenMode: String? = null,
         keepScreenOnlyWhenRunning: Boolean? = null,
+        keepScreenDimWhenIdle: Boolean? = null,
     ) {
         val parsedMode = wakeMode?.let(BackgroundWakeMode::parse)
         val parsedKeepScreen = keepScreenMode?.let(ForegroundKeepScreenMode::parse)
         val modeChanged = parsedMode != null && parsedMode != this.wakeMode
         val keepScreenChanged = (parsedKeepScreen != null && parsedKeepScreen != this.keepScreenMode) ||
-            (keepScreenOnlyWhenRunning != null && keepScreenOnlyWhenRunning != this.keepScreenOnlyWhenRunning)
+            (keepScreenOnlyWhenRunning != null && keepScreenOnlyWhenRunning != this.keepScreenOnlyWhenRunning) ||
+            (keepScreenDimWhenIdle != null && keepScreenDimWhenIdle != this.keepScreenDimWhenIdle)
         prefs.edit().also { edit ->
             audioEnabled?.let { edit.putBoolean("audio", it); audioFailed = false }
             locationEnabled?.let { edit.putBoolean("location", it); locationFailed = false }
             parsedMode?.let { edit.putString("wake_mode", it.wire) }
             parsedKeepScreen?.let { edit.putString("keep_screen_mode", it.wire) }
             keepScreenOnlyWhenRunning?.let { edit.putBoolean("keep_screen_only_running", it) }
+            keepScreenDimWhenIdle?.let { edit.putBoolean("keep_screen_dim_when_idle", it) }
         }.apply()
         if (parsedMode == BackgroundWakeMode.ALWAYS_ON) {
             ScheduleWakeAndroid.coordinator(app).cancelOnly()

@@ -744,6 +744,7 @@ class RuntimeBridge {
     BackgroundWakeMode? wakeMode,
     ForegroundKeepScreenMode? keepScreenMode,
     bool? keepScreenOnlyWhenRunning,
+    bool? keepScreenDimWhenIdle,
   }) async => BackgroundProtection.fromMap(
     await _methods.invokeMapMethod<Object?, Object?>('setBackgroundProtection', {
       'audioEnabled': ?audioEnabled,
@@ -752,6 +753,7 @@ class RuntimeBridge {
       'wakeMode': ?wakeMode?.wire,
       'keepScreenMode': ?keepScreenMode?.wire,
       'keepScreenOnlyWhenRunning': ?keepScreenOnlyWhenRunning,
+      'keepScreenDimWhenIdle': ?keepScreenDimWhenIdle,
     }),
   );
 

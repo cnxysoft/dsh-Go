@@ -46,5 +46,7 @@
   "backgroundKeepScreenCharging": "Charging",
   "backgroundKeepScreenAlways": "Always",
   "backgroundKeepScreenOnlyWhenRunning": "Only while a task is running",
-  "backgroundKeepScreenOnlyWhenRunningHint": "When enabled, keeps the screen awake only during an active local turn or phone task. Leaving the app or pressing the power button always sleeps immediately."
+  "backgroundKeepScreenOnlyWhenRunningHint": "When enabled, keeps the screen awake only during an active local turn or phone task. Leaving the app or pressing the power button always sleeps immediately.",
+  "backgroundKeepScreenDimWhenIdle": "Dim screen while idle",
+  "backgroundKeepScreenDimWhenIdleHint": "Dims the window to minimum brightness after inactivity while keeping the screen awake. Touching the screen, leaving the app, or ending keep-awake restores normal brightness immediately."
 }

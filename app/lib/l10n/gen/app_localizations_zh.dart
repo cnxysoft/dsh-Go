@@ -2125,6 +2125,12 @@ class L10nZh extends L10n {
   String get backgroundKeepScreenOnlyWhenRunningHint => '开启后仅在本机对话或手机任务运行期间保持亮屏，空闲后正常息屏；切出应用或按电源键始终立即失效。';
 
   @override
+  String get backgroundKeepScreenDimWhenIdle => '闲置时调暗屏幕';
+
+  @override
+  String get backgroundKeepScreenDimWhenIdleHint => '保亮期间无触摸一段时间后自动降至最低暗光防烧屏，轻触屏幕、切出应用或停止保亮立即恢复原亮度。';
+
+  @override
   String get botsFolderGone => '这个文件夹已经不在了';
 
   @override

@@ -125,4 +125,24 @@ internal object RuntimeWakePolicy {
         if (!modeAllowed) return false
         return !onlyWhenRunning || taskRunning
     }
+
+    /** Minimum idle-dim delay (ms) before dimming the foreground window while keeping it awake. */
+    const val MIN_IDLE_DIM_DELAY_MS = 15_000L
+
+    /** Maximum idle-dim delay (ms) so long system timeouts still dim promptly for OLED protection. */
+    const val MAX_IDLE_DIM_DELAY_MS = 45_000L
+
+    /** Computes the idle-dim delay (~3/4 of the system screen-off timeout, clamped to 15–45 s). */
+    fun computeIdleDimDelayMs(systemScreenOffTimeoutMs: Long): Long {
+        if (systemScreenOffTimeoutMs <= 0L) return MAX_IDLE_DIM_DELAY_MS
+        return (systemScreenOffTimeoutMs * 3L / 4L).coerceIn(MIN_IDLE_DIM_DELAY_MS, MAX_IDLE_DIM_DELAY_MS)
+    }
+
+    /** True when the foreground window should currently dim to minimum backlight while staying awake. */
+    fun shouldDimForegroundScreen(
+        keepScreenOn: Boolean,
+        dimWhenIdle: Boolean,
+        idleElapsedMs: Long,
+        dimDelayMs: Long,
+    ): Boolean = keepScreenOn && dimWhenIdle && dimDelayMs > 0L && idleElapsedMs >= dimDelayMs
 }

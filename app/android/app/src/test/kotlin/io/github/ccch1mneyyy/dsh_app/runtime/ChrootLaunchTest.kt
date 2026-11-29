@@ -90,6 +90,7 @@ class ChrootLaunchTest {
         assertTrue(script.contains("/system/bin/ls -ld /proc/[0-9]*/root"))
         assertTrue(script.contains("/system/bin/chown -Rh 10234:10234"))
         assertTrue(script.contains("/system/bin/chcon -Rh"))
+        assertTrue(script.contains("\$ROOTFS/home"))
         assertTrue(script.contains(ChrootLaunch.PID_FILE))
         assertFalse(script.contains("\$ROOTFS/opt"))
 

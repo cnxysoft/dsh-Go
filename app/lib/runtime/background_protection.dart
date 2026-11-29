@@ -48,6 +48,7 @@ class BackgroundProtection {
     this.wakeMode = BackgroundWakeMode.smart,
     this.keepScreenMode = ForegroundKeepScreenMode.off,
     this.keepScreenOnlyWhenRunning = true,
+    this.keepScreenDimWhenIdle = false,
     this.wakeLockHeld = false,
     this.exactAlarmGranted = true,
     this.nextWakeAtMs,
@@ -71,6 +72,7 @@ class BackgroundProtection {
           wakeMode: BackgroundWakeMode.parse(map['wakeMode']),
           keepScreenMode: ForegroundKeepScreenMode.parse(map['keepScreenMode']),
           keepScreenOnlyWhenRunning: map['keepScreenOnlyWhenRunning'] != false,
+          keepScreenDimWhenIdle: map['keepScreenDimWhenIdle'] == true,
           wakeLockHeld: map['wakeLockHeld'] == true,
           exactAlarmGranted: map['exactAlarmGranted'] != false,
           nextWakeAtMs: (map['nextWakeAtMs'] as num?)?.toInt(),
@@ -91,6 +93,7 @@ class BackgroundProtection {
   final BackgroundWakeMode wakeMode;
   final ForegroundKeepScreenMode keepScreenMode;
   final bool keepScreenOnlyWhenRunning;
+  final bool keepScreenDimWhenIdle;
   final bool wakeLockHeld;
   final bool exactAlarmGranted;
   final int? nextWakeAtMs;

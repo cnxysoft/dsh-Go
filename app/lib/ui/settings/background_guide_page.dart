@@ -158,7 +158,7 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
           selected: protection.keepScreenMode,
           onChanged: _updating ? null : (mode) => unawaited(_setProtection(keepScreenMode: mode)),
         ),
-        if (protection.keepScreenMode != ForegroundKeepScreenMode.off)
+        if (protection.keepScreenMode != ForegroundKeepScreenMode.off) ...[
           SettingsSwitchTile(
             key: const ValueKey('background-keep-screen-only-running'),
             title: l10n.backgroundKeepScreenOnlyWhenRunning,
@@ -168,6 +168,16 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
                 ? null
                 : (value) => unawaited(_setProtection(keepScreenOnlyWhenRunning: value)),
           ),
+          SettingsSwitchTile(
+            key: const ValueKey('background-keep-screen-dim-when-idle'),
+            title: l10n.backgroundKeepScreenDimWhenIdle,
+            subtitle: l10n.backgroundKeepScreenDimWhenIdleHint,
+            value: protection.keepScreenDimWhenIdle,
+            onChanged: _updating
+                ? null
+                : (value) => unawaited(_setProtection(keepScreenDimWhenIdle: value)),
+          ),
+        ],
       ],
     );
   }
@@ -281,6 +291,7 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
     BackgroundWakeMode? wakeMode,
     ForegroundKeepScreenMode? keepScreenMode,
     bool? keepScreenOnlyWhenRunning,
+    bool? keepScreenDimWhenIdle,
   }) async {
     if (_updating) return;
     setState(() => _updating = true);
@@ -295,6 +306,7 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
             wakeMode: wakeMode,
             keepScreenMode: keepScreenMode,
             keepScreenOnlyWhenRunning: keepScreenOnlyWhenRunning,
+            keepScreenDimWhenIdle: keepScreenDimWhenIdle,
           );
       failed = result == null || !result.supported;
     } catch (_) {
@@ -313,7 +325,8 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
           (taskEnabled != null && actual.taskEnabled != taskEnabled) ||
           (wakeMode != null && actual.wakeMode != wakeMode) ||
           (keepScreenMode != null && actual.keepScreenMode != keepScreenMode) ||
-          (keepScreenOnlyWhenRunning != null && actual.keepScreenOnlyWhenRunning != keepScreenOnlyWhenRunning);
+          (keepScreenOnlyWhenRunning != null && actual.keepScreenOnlyWhenRunning != keepScreenOnlyWhenRunning) ||
+          (keepScreenDimWhenIdle != null && actual.keepScreenDimWhenIdle != keepScreenDimWhenIdle);
     } catch (_) {
       failed = true;
     }
