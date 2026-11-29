@@ -227,6 +227,7 @@ class RuntimePlugin :
             "backgroundProtection" -> result.success(protection.status())
             "setBackgroundProtection" -> setBackgroundProtection(call, result)
             "openBackgroundProtectionSettings" -> result.success(openBackgroundProtectionSettings())
+            "openExactAlarmSettings" -> result.success(openExactAlarmSettings())
             "turnRunning" -> {
                 protection.setTurnRunning(call.argument<Boolean>("running") == true)
                 result.success(null)
@@ -325,13 +326,37 @@ class RuntimePlugin :
 
     private fun setBackgroundProtection(call: MethodCall, result: MethodChannel.Result) {
         val locationEnabled = call.argument<Boolean>("locationEnabled")
-        protection.setEnabled(call.argument<Boolean>("audioEnabled"), locationEnabled)
+        protection.setEnabled(
+            audioEnabled = call.argument<Boolean>("audioEnabled"),
+            locationEnabled = locationEnabled,
+            wakeMode = call.argument<String>("wakeMode"),
+        )
         val host = activity?.activity
         if (locationEnabled != true || protection.hasCoarseLocation() || host == null) {
             result.success(protection.status())
             return
         }
         requestCoarseLocation(host, { result.success(protection.status()) }, { result.error(it, null, null) })
+    }
+
+    /** Opens Android 12+'s Alarms & reminders permission page, falling back to app details. */
+    private fun openExactAlarmSettings(): Boolean {
+        val packageUri = Uri.parse("package:${appContext.packageName}")
+        val host = activity?.activity
+        val intents = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri))
+            }
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+        }
+        for (intent in intents) {
+            val started = runCatching {
+                if (host != null) host.startActivity(intent)
+                else appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (started) return true
+        }
+        return false
     }
 
     /** Called by a foreground settings action, never by a preference update or the service. */

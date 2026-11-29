@@ -2201,6 +2201,43 @@ class L10nEn extends L10n {
   String get remoteBackgroundLocationPermission => 'Allow background location access, then turn this option on.';
 
   @override
+  String get backgroundWakeSectionTitle => 'Background wake policy';
+
+  @override
+  String get backgroundWakeModeTitle => 'Wake mode';
+
+  @override
+  String get backgroundWakeModeSmart => 'Smart Doze';
+
+  @override
+  String get backgroundWakeModeAlwaysOn => 'Always awake';
+
+  @override
+  String get backgroundWakeSmartFooter =>
+      'Releases the wake lock while idle so Android Doze saves battery, and wakes via AlarmManager when scheduled tasks are due.';
+
+  @override
+  String get backgroundWakeAlwaysOnFooter =>
+      'Holds a wake lock continuously while the local engine runs. Keeps background tasks immediately responsive at higher battery cost.';
+
+  @override
+  String get backgroundWakeExactAlarm => 'Alarms & reminders permission';
+
+  @override
+  String get backgroundWakeExactAlarmGrantedHint =>
+      'Scheduled tasks wake on time. Keep system battery optimization turned off above so Doze does not restrict network access.';
+
+  @override
+  String get backgroundWakeExactAlarmDeniedHint =>
+      'Falls back to inexact alarms (may be delayed). Tap to allow Alarms & reminders in system settings.';
+
+  @override
+  String get backgroundWakeAllowed => 'Allowed';
+
+  @override
+  String get backgroundWakeNotAllowed => 'Not allowed';
+
+  @override
   String get botsFolderGone => 'This folder is gone';
 
   @override

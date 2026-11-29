@@ -2074,6 +2074,39 @@ class L10nZh extends L10n {
   String get remoteBackgroundLocationPermission => '请授予后台位置权限，再开启此选项。';
 
   @override
+  String get backgroundWakeSectionTitle => '后台唤醒策略';
+
+  @override
+  String get backgroundWakeModeTitle => '唤醒模式';
+
+  @override
+  String get backgroundWakeModeSmart => '智能休眠';
+
+  @override
+  String get backgroundWakeModeAlwaysOn => '持续唤醒';
+
+  @override
+  String get backgroundWakeSmartFooter => '空闲时释放唤醒锁，允许系统进入休眠（Doze）省电；有定时任务时通过系统闹钟按点唤醒执行。';
+
+  @override
+  String get backgroundWakeAlwaysOnFooter => '本机引擎运行期间持续持有唤醒锁，后台始终在线不休眠，耗电更高。';
+
+  @override
+  String get backgroundWakeExactAlarm => '精确闹钟权限';
+
+  @override
+  String get backgroundWakeExactAlarmGrantedHint => '定时任务可按分钟级准确唤醒；建议同时关闭上方系统电池优化，避免 Doze 限制网络。';
+
+  @override
+  String get backgroundWakeExactAlarmDeniedHint => '未授予时将降级为非精确唤醒（可能延后）。点此打开系统「闹钟和提醒」授权。';
+
+  @override
+  String get backgroundWakeAllowed => '已允许';
+
+  @override
+  String get backgroundWakeNotAllowed => '未允许';
+
+  @override
   String get botsFolderGone => '这个文件夹已经不在了';
 
   @override

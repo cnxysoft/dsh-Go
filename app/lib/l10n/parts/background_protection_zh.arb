@@ -29,5 +29,16 @@
   "remoteBackgroundProtectionTitle": "远程连接保活",
   "remoteBackgroundAudioHint": "退到后台时播放静音音频，可能增加耗电；系统仍可能暂停连接。",
   "remoteBackgroundLocationHint": "仅使用大致位置，需后台授权；不保存或发送坐标，可能增加耗电。",
-  "remoteBackgroundLocationPermission": "请授予后台位置权限，再开启此选项。"
+  "remoteBackgroundLocationPermission": "请授予后台位置权限，再开启此选项。",
+  "backgroundWakeSectionTitle": "后台唤醒策略",
+  "backgroundWakeModeTitle": "唤醒模式",
+  "backgroundWakeModeSmart": "智能休眠",
+  "backgroundWakeModeAlwaysOn": "持续唤醒",
+  "backgroundWakeSmartFooter": "空闲时释放唤醒锁，允许系统进入休眠（Doze）省电；有定时任务时通过系统闹钟按点唤醒执行。",
+  "backgroundWakeAlwaysOnFooter": "本机引擎运行期间持续持有唤醒锁，后台始终在线不休眠，耗电更高。",
+  "backgroundWakeExactAlarm": "精确闹钟权限",
+  "backgroundWakeExactAlarmGrantedHint": "定时任务可按分钟级准确唤醒；建议同时关闭上方系统电池优化，避免 Doze 限制网络。",
+  "backgroundWakeExactAlarmDeniedHint": "未授予时将降级为非精确唤醒（可能延后）。点此打开系统「闹钟和提醒」授权。",
+  "backgroundWakeAllowed": "已允许",
+  "backgroundWakeNotAllowed": "未允许"
 }

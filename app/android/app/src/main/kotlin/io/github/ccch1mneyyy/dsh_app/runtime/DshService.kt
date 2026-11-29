@@ -21,18 +21,31 @@ import android.os.PowerManager
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
+import java.util.concurrent.Executors
 
 /** Foreground service that keeps the local DSH process alive in the background. */
 class DshService : Service() {
 
     private val protection by lazy { AndroidBackgroundProtection.get(this) }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val wakeWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "dsh-wake") }
+    private val wakeBridge = ScheduleWakeBridgeClient()
     private var locationForeground = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkWatch: NetworkAccess.Watch? = null
     private var installSink: RuntimeController.EventSink? = null
+    private var wakeSink: RuntimeController.EventSink? = null
     private var installPercent = -1
     private var installUpgrade = false
+    private var lastBusyAtMs = 0L
+    private var wakeWindowUntilMs = 0L
+    private var lastEngineBusy = false
+    private var lastNextWakeAtMs: Long? = null
+    private var probeInFlight = false
+    private var pendingScheduleDrive = false
+    private var destroyed = false
+    private val wakeTick = Runnable { evaluateWakePolicy(probeBridge = true) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,7 +62,8 @@ class DshService : Service() {
                 // The last unpack's "ready" / "stopped" is old news now.
                 (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(INSTALL_ALERT_ID)
                 foreground(buildInstallNotification(this, installUpgrade, installPercent))
-                acquireWakeLock()
+                lastBusyAtMs = System.currentTimeMillis()
+                evaluateWakePolicy(probeBridge = false)
                 if (installSink == null) {
                     val sink = RuntimeController.EventSink { event ->
                         if (event["type"] == "progress") {
@@ -72,7 +86,11 @@ class DshService : Service() {
                 installSink = null
                 if (controller.phase != RuntimeController.Phase.STARTING && controller.phase != RuntimeController.Phase.RUNNING) {
                     running = false
+                    mainHandler.removeCallbacks(wakeTick)
+                    releaseWakeLock()
                     stopForegroundCompat()
+                } else {
+                    evaluateWakePolicy(probeBridge = false)
                 }
                 postInstallAlert(this, intent.getBooleanExtra(EXTRA_INSTALL_OK, true))
             }
@@ -105,17 +123,28 @@ class DshService : Service() {
                     if (controller.stopProcess(expected, intent.getStringExtra(EXTRA_STOP_OWNER))) {
                         protection.detach(this)
                         running = false
+                        pendingScheduleDrive = false
+                        mainHandler.removeCallbacks(wakeTick)
+                        ScheduleWakeAndroid.coordinator(this).cancelOnly()
+                        releaseWakeLock()
                         stopForegroundCompat()
                     }
                 }
+            }
+            ACTION_SCHEDULE_WAKE -> handleScheduleWake(controller)
+            ACTION_WAKE_RESYNC -> {
+                if (running) evaluateWakePolicy(probeBridge = true)
             }
             ACTION_START, null -> if (controller.prepareServiceStart(recreated = intent == null)) {
                 ensureChannel(this)
                 val notification = buildNotification(this, controller)
                 foreground(notification)
                 running = true
+                lastBusyAtMs = System.currentTimeMillis()
+                lastNextWakeAtMs = ScheduleWakeAndroid.readNextWakeAtMs(this)
                 protection.attach(this)
-                acquireWakeLock()
+                attachWakeSink(controller)
+                evaluateWakePolicy(probeBridge = false)
                 registerNetworkCallback(controller)
                 logBackgroundPolicy(controller)
                 controller.startProcess()
@@ -127,10 +156,15 @@ class DshService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        mainHandler.removeCallbacks(wakeTick)
         protection.detach(this)
         running = false
+        pendingScheduleDrive = false
         installSink?.let { RuntimeController.get(this).removeSink(it) }
         installSink = null
+        wakeSink?.let { RuntimeController.get(this).removeSink(it) }
+        wakeSink = null
         networkWatch?.let { RuntimeController.get(this).onNetworkWatchStopped(it) }
         networkWatch = null
         networkCallback?.let { callback ->
@@ -138,8 +172,10 @@ class DshService : Service() {
             runCatching { cm.unregisterNetworkCallback(callback) }
         }
         networkCallback = null
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        wakeWorker.shutdownNow()
+        wakeBridge.reset()
+        releaseWakeLock()
+        releaseWakeHandoff()
         super.onDestroy()
     }
 
@@ -195,15 +231,221 @@ class DshService : Service() {
             )
         }.getOrNull() ?: return
         controller.note(line)
+        logWakePolicy(controller)
     }
 
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
+    private fun logWakePolicy(controller: RuntimeController) {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dsh-app:runtime").apply {
-            setReferenceCounted(false)
-            acquire()
+        val mode = protection.wakeMode
+        val exempt = runCatching { pm.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)
+        val exact = ScheduleWakeAndroid.canScheduleExactAlarms(this)
+        val notes = mutableListOf("mode=${mode.wire}", "exactAlarm=$exact", "batteryExempt=$exempt")
+        if (mode == BackgroundWakeMode.SMART && !exempt) {
+            notes.add("warning=not_in_doze_whitelist_network_may_be_restricted")
         }
+        if (mode == BackgroundWakeMode.SMART && !exact) {
+            notes.add("fallback=setAndAllowWhileIdle")
+        }
+        controller.note("[dsh-app] wake policy: ${notes.joinToString(", ")}")
+    }
+
+    internal fun onWakeSignalChanged(modeChanged: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { onWakeSignalChanged(modeChanged) }
+            return
+        }
+        if (destroyed) return
+        val controller = RuntimeController.get(this)
+        if (modeChanged) logWakePolicy(controller)
+        evaluateWakePolicy(probeBridge = modeChanged || !isLocallyBusy(controller))
+    }
+
+    private fun attachWakeSink(controller: RuntimeController) {
+        if (wakeSink != null) return
+        val sink = RuntimeController.EventSink { event ->
+            if (event["type"] != "status") return@EventSink
+            mainHandler.post {
+                if (destroyed) return@post
+                if (controller.phase == RuntimeController.Phase.RUNNING) {
+                    val shouldDrive = pendingScheduleDrive
+                    pendingScheduleDrive = false
+                    if (shouldDrive) {
+                        val now = System.currentTimeMillis()
+                        wakeWindowUntilMs = maxOf(wakeWindowUntilMs, now + RuntimeWakePolicy.ALARM_WAKE_WINDOW_MS)
+                        lastBusyAtMs = now
+                        controller.note("[dsh-app] engine ready after schedule alarm; driving dsh-schedule")
+                        probeBridgeAsync(controller, drive = true, releaseWhenIdle = false)
+                    } else if (!probeInFlight) {
+                        probeBridgeAsync(controller, drive = false, releaseWhenIdle = false)
+                    }
+                }
+                evaluateWakePolicy(probeBridge = false)
+            }
+        }
+        wakeSink = sink
+        controller.addSink(sink)
+    }
+
+    private fun handleScheduleWake(controller: RuntimeController) {
+        val now = System.currentTimeMillis()
+        wakeWindowUntilMs = maxOf(wakeWindowUntilMs, now + RuntimeWakePolicy.ALARM_WAKE_WINDOW_MS)
+        lastBusyAtMs = now
+        renewWakeLock()
+        releaseWakeHandoff()
+        if (!running) {
+            ensureChannel(this)
+            foreground(buildNotification(this, controller))
+            if (controller.prepareServiceStart(recreated = true)) {
+                running = true
+                pendingScheduleDrive = true
+                lastNextWakeAtMs = ScheduleWakeAndroid.readNextWakeAtMs(this)
+                protection.attach(this)
+                attachWakeSink(controller)
+                registerNetworkCallback(controller)
+                logBackgroundPolicy(controller)
+                controller.note("[dsh-app] schedule alarm cold-starting DSH service")
+                controller.startProcess()
+                evaluateWakePolicy(probeBridge = false)
+            } else {
+                releaseWakeLock()
+                stopForegroundCompat()
+            }
+            return
+        }
+        when (controller.phase) {
+            RuntimeController.Phase.RUNNING -> {
+                controller.note("[dsh-app] schedule alarm fired; driving dsh-schedule")
+                probeBridgeAsync(controller, drive = true, releaseWhenIdle = false)
+                evaluateWakePolicy(probeBridge = false)
+            }
+            RuntimeController.Phase.STARTING -> {
+                pendingScheduleDrive = true
+                evaluateWakePolicy(probeBridge = false)
+            }
+            else -> evaluateWakePolicy(probeBridge = false)
+        }
+    }
+
+    private fun isLocallyBusy(controller: RuntimeController): Boolean =
+        installSink != null ||
+            controller.phase == RuntimeController.Phase.INSTALLING ||
+            controller.phase == RuntimeController.Phase.STARTING ||
+            MainActivity.inForeground ||
+            protection.isAppVisible ||
+            protection.isTurnRunning ||
+            PhoneControl.peek()?.liveTask() != null
+
+    private fun currentWakeSignals(controller: RuntimeController, nowMs: Long): WakeSignals = WakeSignals(
+        mode = protection.wakeMode,
+        installingOrStarting = installSink != null ||
+            controller.phase == RuntimeController.Phase.INSTALLING ||
+            controller.phase == RuntimeController.Phase.STARTING,
+        appVisible = MainActivity.inForeground || protection.isAppVisible,
+        turnRunning = protection.isTurnRunning,
+        phoneTaskActive = PhoneControl.peek()?.liveTask() != null,
+        engineBusy = lastEngineBusy,
+        nowMs = nowMs,
+        wakeWindowUntilMs = wakeWindowUntilMs,
+        lastBusyAtMs = lastBusyAtMs,
+    )
+
+    private fun evaluateWakePolicy(probeBridge: Boolean, afterProbe: Boolean = false) {
+        if (destroyed) return
+        val controller = RuntimeController.get(this)
+        if (!running && installSink == null) {
+            mainHandler.removeCallbacks(wakeTick)
+            releaseWakeLock()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val raw = currentWakeSignals(controller, now)
+        if (RuntimeWakePolicy.isActivelyBusy(raw)) lastBusyAtMs = now
+        val signals = raw.copy(lastBusyAtMs = lastBusyAtMs)
+        if (RuntimeWakePolicy.shouldHoldWakeLock(signals)) {
+            renewWakeLock()
+            ScheduleWakeAndroid.coordinator(this).cancelOnly()
+            if (probeBridge && !afterProbe && !probeInFlight && controller.phase == RuntimeController.Phase.RUNNING) {
+                probeBridgeAsync(controller, drive = false, releaseWhenIdle = false)
+            }
+            mainHandler.removeCallbacks(wakeTick)
+            mainHandler.postDelayed(wakeTick, RuntimeWakePolicy.nextTickDelayMs(signals).coerceAtLeast(1_000L))
+            return
+        }
+        // Grace elapsed in SMART mode: run one final bridge check before dropping the WakeLock.
+        if (!afterProbe && controller.phase == RuntimeController.Phase.RUNNING) {
+            if (!probeInFlight) probeBridgeAsync(controller, drive = false, releaseWhenIdle = true)
+            return
+        }
+        val armed = ScheduleWakeAndroid.coordinator(this).sync(
+            mode = signals.mode,
+            holdingWakeLock = false,
+            nextWakeAtMs = lastNextWakeAtMs,
+            nowMs = now,
+        )
+        val wasHeld = wakeLock?.isHeld == true
+        mainHandler.removeCallbacks(wakeTick)
+        releaseWakeLock()
+        if (wasHeld) {
+            controller.note(
+                "[dsh-app] wake lock released (mode=${signals.mode.wire}, alarm=${armed.triggerAtMs ?: "none"}, exact=${armed.exact})",
+            )
+        }
+    }
+
+    private fun probeBridgeAsync(controller: RuntimeController, drive: Boolean, releaseWhenIdle: Boolean) {
+        val endpoint = controller.bridgeEndpoint()
+        if (endpoint == null) {
+            if (releaseWhenIdle) mainHandler.post { evaluateWakePolicy(probeBridge = false, afterProbe = true) }
+            return
+        }
+        probeInFlight = true
+        runCatching {
+            wakeWorker.execute {
+                val snapshot = wakeBridge.query(endpoint.baseUrl, endpoint.token, drive = drive)
+                mainHandler.post {
+                    probeInFlight = false
+                    if (destroyed) return@post
+                    val now = System.currentTimeMillis()
+                    if (snapshot != null) {
+                        lastEngineBusy = snapshot.busy
+                        lastNextWakeAtMs = snapshot.nextWakeAtMs
+                        if (snapshot.busy) lastBusyAtMs = now
+                        // Persist latest nextWakeAtMs immediately (while keeping alarm canceled if awake).
+                        ScheduleWakeAndroid.coordinator(this).sync(
+                            mode = protection.wakeMode,
+                            holdingWakeLock = true,
+                            nextWakeAtMs = snapshot.nextWakeAtMs,
+                            nowMs = now,
+                        )
+                    } else {
+                        lastEngineBusy = false
+                        lastNextWakeAtMs = ScheduleWakeAndroid.readNextWakeAtMs(this)
+                    }
+                    if (drive) {
+                        controller.note(
+                            "[dsh-app] schedule wake drive done (busy=$lastEngineBusy, nextWake=${lastNextWakeAtMs ?: "none"})",
+                        )
+                    }
+                    evaluateWakePolicy(probeBridge = false, afterProbe = releaseWhenIdle)
+                }
+            }
+        }.onFailure {
+            probeInFlight = false
+        }
+    }
+
+    private fun renewWakeLock() {
+        val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dsh-app:runtime")
+            .apply { setReferenceCounted(false) }
+            .also { wakeLock = it }
+        lock.acquire(RuntimeWakePolicy.WAKELOCK_TIMEOUT_MS)
+        wakeLockHeld = true
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLockHeld = false
     }
 
     private fun stopForegroundCompat() {
@@ -216,6 +458,8 @@ class DshService : Service() {
         const val ACTION_INSTALL_DONE = "io.github.ccch1mneyyy.dsh_app.INSTALL_DONE"
         const val ACTION_START = "io.github.ccch1mneyyy.dsh_app.START"
         const val ACTION_STOP = "io.github.ccch1mneyyy.dsh_app.STOP"
+        const val ACTION_SCHEDULE_WAKE = "io.github.ccch1mneyyy.dsh_app.SCHEDULE_WAKE"
+        const val ACTION_WAKE_RESYNC = "io.github.ccch1mneyyy.dsh_app.WAKE_RESYNC"
         const val ACTION_PHONE_STOP = "io.github.ccch1mneyyy.dsh_app.PHONE_STOP"
         const val ACTION_PHONE_PAUSE = "io.github.ccch1mneyyy.dsh_app.PHONE_PAUSE"
         const val ACTION_PHONE_BACK = "io.github.ccch1mneyyy.dsh_app.PHONE_BACK"
@@ -308,6 +552,23 @@ class DshService : Service() {
 
         private val notificationMain = Handler(Looper.getMainLooper())
         @Volatile private var running = false
+        @Volatile private var wakeLockHeld = false
+        @Volatile private var handoffLock: PowerManager.WakeLock? = null
+
+        /** Whether DshService currently holds its bounded PARTIAL_WAKE_LOCK. */
+        val isWakeLockHeld: Boolean get() = wakeLockHeld
+
+        internal fun acquireWakeHandoff(context: Context) {
+            val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val lock = handoffLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dsh-app:schedule-wake-handoff")
+                .apply { setReferenceCounted(false) }
+                .also { handoffLock = it }
+            runCatching { lock.acquire(30_000L) }
+        }
+
+        internal fun releaseWakeHandoff() {
+            handoffLock?.let { runCatching { if (it.isHeld) it.release() } }
+        }
 
         /**
          * A line about the voice model download (texts come from Dart, in the app's language): shown

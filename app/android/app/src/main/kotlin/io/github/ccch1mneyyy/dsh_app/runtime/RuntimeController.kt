@@ -80,6 +80,14 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         private set
     @Volatile private var baseUrl: String? = null
     @Volatile private var token: String? = null
+
+    internal data class BridgeEndpoint(val baseUrl: String, val token: String)
+
+    internal fun bridgeEndpoint(): BridgeEndpoint? {
+        val url = baseUrl ?: return null
+        val tok = token ?: return null
+        return BridgeEndpoint(url, tok)
+    }
     @Volatile private var error: String? = null
     @Volatile private var pendingEnv: Map<String, String> = emptyMap()
     @Volatile private var pendingPhoneStorage = false

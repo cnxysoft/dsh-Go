@@ -741,13 +741,26 @@ class RuntimeBridge {
     bool? audioEnabled,
     bool? locationEnabled,
     bool? taskEnabled,
+    BackgroundWakeMode? wakeMode,
   }) async => BackgroundProtection.fromMap(
     await _methods.invokeMapMethod<Object?, Object?>('setBackgroundProtection', {
       'audioEnabled': ?audioEnabled,
       'locationEnabled': ?locationEnabled,
       'taskEnabled': ?taskEnabled,
+      'wakeMode': ?wakeMode?.wire,
     }),
   );
+
+  /// Opens Android's Alarms & reminders permission page for exact schedule wakes.
+  Future<bool> openExactAlarmSettings() async {
+    try {
+      return await _methods.invokeMethod<bool>('openExactAlarmSettings') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   /// Opens the relevant system settings, without assuming permission was granted.
   Future<bool> openBackgroundProtectionSettings() async {

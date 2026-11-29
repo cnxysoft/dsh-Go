@@ -3926,6 +3926,72 @@ abstract class L10n {
   /// **'请授予后台位置权限，再开启此选项。'**
   String get remoteBackgroundLocationPermission;
 
+  /// No description provided for @backgroundWakeSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台唤醒策略'**
+  String get backgroundWakeSectionTitle;
+
+  /// No description provided for @backgroundWakeModeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'唤醒模式'**
+  String get backgroundWakeModeTitle;
+
+  /// No description provided for @backgroundWakeModeSmart.
+  ///
+  /// In zh, this message translates to:
+  /// **'智能休眠'**
+  String get backgroundWakeModeSmart;
+
+  /// No description provided for @backgroundWakeModeAlwaysOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'持续唤醒'**
+  String get backgroundWakeModeAlwaysOn;
+
+  /// No description provided for @backgroundWakeSmartFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'空闲时释放唤醒锁，允许系统进入休眠（Doze）省电；有定时任务时通过系统闹钟按点唤醒执行。'**
+  String get backgroundWakeSmartFooter;
+
+  /// No description provided for @backgroundWakeAlwaysOnFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机引擎运行期间持续持有唤醒锁，后台始终在线不休眠，耗电更高。'**
+  String get backgroundWakeAlwaysOnFooter;
+
+  /// No description provided for @backgroundWakeExactAlarm.
+  ///
+  /// In zh, this message translates to:
+  /// **'精确闹钟权限'**
+  String get backgroundWakeExactAlarm;
+
+  /// No description provided for @backgroundWakeExactAlarmGrantedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'定时任务可按分钟级准确唤醒；建议同时关闭上方系统电池优化，避免 Doze 限制网络。'**
+  String get backgroundWakeExactAlarmGrantedHint;
+
+  /// No description provided for @backgroundWakeExactAlarmDeniedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予时将降级为非精确唤醒（可能延后）。点此打开系统「闹钟和提醒」授权。'**
+  String get backgroundWakeExactAlarmDeniedHint;
+
+  /// No description provided for @backgroundWakeAllowed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已允许'**
+  String get backgroundWakeAllowed;
+
+  /// No description provided for @backgroundWakeNotAllowed.
+  ///
+  /// In zh, this message translates to:
+  /// **'未允许'**
+  String get backgroundWakeNotAllowed;
+
   /// No description provided for @botsFolderGone.
   ///
   /// In zh, this message translates to:

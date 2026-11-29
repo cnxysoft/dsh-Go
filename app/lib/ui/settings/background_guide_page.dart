@@ -116,6 +116,41 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
     ),
   ];
 
+  Widget _androidWakePolicySection(BackgroundProtection protection) {
+    final l10n = context.l10n;
+    final smart = protection.wakeMode == BackgroundWakeMode.smart;
+    return SettingsSection(
+      title: l10n.backgroundWakeSectionTitle,
+      footer: Text(smart ? l10n.backgroundWakeSmartFooter : l10n.backgroundWakeAlwaysOnFooter),
+      children: [
+        SettingsSegmentTile<BackgroundWakeMode>(
+          key: const ValueKey('background-wake-mode'),
+          title: l10n.backgroundWakeModeTitle,
+          segments: [
+            PillSegment(value: BackgroundWakeMode.smart, label: l10n.backgroundWakeModeSmart),
+            PillSegment(value: BackgroundWakeMode.alwaysOn, label: l10n.backgroundWakeModeAlwaysOn),
+          ],
+          selected: protection.wakeMode,
+          onChanged: _updating ? null : (mode) => unawaited(_setProtection(wakeMode: mode)),
+        ),
+        if (smart)
+          SettingsTile(
+            key: const ValueKey('background-wake-exact-alarm'),
+            title: l10n.backgroundWakeExactAlarm,
+            subtitle: protection.exactAlarmGranted
+                ? l10n.backgroundWakeExactAlarmGrantedHint
+                : l10n.backgroundWakeExactAlarmDeniedHint,
+            value: Text(
+              protection.exactAlarmGranted ? l10n.backgroundWakeAllowed : l10n.backgroundWakeNotAllowed,
+              style: TextStyle(color: protection.exactAlarmGranted ? null : DshColors.of(context).warning),
+            ),
+            chevron: !protection.exactAlarmGranted,
+            onTap: protection.exactAlarmGranted ? null : () => unawaited(_openExactAlarmSettings()),
+          ),
+      ],
+    );
+  }
+
   Widget _androidProtectionSection(BackgroundProtection protection, {required bool readFailed}) {
     final l10n = context.l10n;
     final servicesOff = protection.error == 'android_background_location_services_disabled';
@@ -194,6 +229,7 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
             ],
           ),
         if (actual != null && actual.supported) _androidProtectionSection(actual, readFailed: protection.hasError),
+        if (actual != null && actual.supported) _androidWakePolicySection(actual),
         if (ref.watch(operatingSystemProvider) == 'android') const _RemoteBackgroundSection(location: true),
         SettingsSection(
           title: l10n.pluginsStayOnline,
@@ -217,7 +253,12 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
 abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends ConsumerState<T> {
   bool _updating = false;
 
-  Future<void> _setProtection({bool? audioEnabled, bool? locationEnabled, bool? taskEnabled}) async {
+  Future<void> _setProtection({
+    bool? audioEnabled,
+    bool? locationEnabled,
+    bool? taskEnabled,
+    BackgroundWakeMode? wakeMode,
+  }) async {
     if (_updating) return;
     setState(() => _updating = true);
     var failed = false;
@@ -228,6 +269,7 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
             audioEnabled: audioEnabled,
             locationEnabled: locationEnabled,
             taskEnabled: taskEnabled,
+            wakeMode: wakeMode,
           );
       failed = result == null || !result.supported;
     } catch (_) {
@@ -243,13 +285,21 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
           !actual.supported ||
           (audioEnabled != null && actual.audioEnabled != audioEnabled) ||
           (locationEnabled != null && actual.locationEnabled != locationEnabled) ||
-          (taskEnabled != null && actual.taskEnabled != taskEnabled);
+          (taskEnabled != null && actual.taskEnabled != taskEnabled) ||
+          (wakeMode != null && actual.wakeMode != wakeMode);
     } catch (_) {
       failed = true;
     }
     if (!mounted) return;
     setState(() => _updating = false);
     if (failed) showBriefNotice(context, context.l10n.backgroundProtectionUpdateFailed);
+  }
+
+  Future<void> _openExactAlarmSettings() async {
+    final opened = await ref.read(runtimeBridgeProvider).openExactAlarmSettings();
+    if (!mounted) return;
+    ref.invalidate(backgroundProtectionProvider);
+    if (!opened) showBriefNotice(context, context.l10n.accessOpenFailed);
   }
 
   Future<void> _openProtectionSettings() async {

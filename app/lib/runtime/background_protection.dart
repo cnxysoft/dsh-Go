@@ -1,3 +1,18 @@
+/// User-selectable Android WakeLock policy for local DSH background execution.
+enum BackgroundWakeMode {
+  /// Release WakeLock when idle so Doze works, waking via AlarmManager for scheduled tasks.
+  smart('smart'),
+
+  /// Keep a bounded WakeLock renewed continuously while DshService is running.
+  alwaysOn('alwaysOn');
+
+  const BackgroundWakeMode(this.wire);
+
+  final String wire;
+
+  static BackgroundWakeMode parse(Object? wire) => wire == alwaysOn.wire ? alwaysOn : smart;
+}
+
 /// Native preferences and actual grants are deliberately separate.
 class BackgroundProtection {
   const BackgroundProtection({
@@ -13,6 +28,10 @@ class BackgroundProtection {
     this.error,
     this.actionRequired,
     this.cleanupPending = false,
+    this.wakeMode = BackgroundWakeMode.smart,
+    this.wakeLockHeld = false,
+    this.exactAlarmGranted = true,
+    this.nextWakeAtMs,
   });
 
   static BackgroundProtection? fromMap(Map<Object?, Object?>? map) => map == null
@@ -30,6 +49,10 @@ class BackgroundProtection {
           error: map['error'] as String?,
           actionRequired: map['actionRequired'] as String?,
           cleanupPending: map['cleanupPending'] == true,
+          wakeMode: BackgroundWakeMode.parse(map['wakeMode']),
+          wakeLockHeld: map['wakeLockHeld'] == true,
+          exactAlarmGranted: map['exactAlarmGranted'] != false,
+          nextWakeAtMs: (map['nextWakeAtMs'] as num?)?.toInt(),
         );
 
   final bool supported;
@@ -44,6 +67,10 @@ class BackgroundProtection {
   final String? error;
   final String? actionRequired;
   final bool cleanupPending;
+  final BackgroundWakeMode wakeMode;
+  final bool wakeLockHeld;
+  final bool exactAlarmGranted;
+  final int? nextWakeAtMs;
 
   bool get hasError => error != null && error!.isNotEmpty;
 }
