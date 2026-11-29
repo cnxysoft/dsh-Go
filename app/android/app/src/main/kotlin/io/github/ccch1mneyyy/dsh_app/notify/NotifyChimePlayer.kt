@@ -109,10 +109,11 @@ internal class NotifyChimePlayer(private val app: Context) {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .setBufferSizeInBytes(byteLen)
                 .build()
-            if (track.state != AudioTrack.STATE_INITIALIZED) return
-            track.write(pcm, 0, pcm.size)
+            if (track.state == AudioTrack.STATE_UNINITIALIZED) return
+            val written = track.write(pcm, 0, pcm.size)
+            if (written <= 0 || track.state != AudioTrack.STATE_INITIALIZED) return
             track.play()
-            val sleepMs = (pcm.size.toLong() * 1000L / sampleRate.toLong()) + 80L
+            val sleepMs = (pcm.size.toLong() * 1000L / sampleRate.toLong()) + 120L
             Thread.sleep(sleepMs)
         } catch (_: Exception) {
             // Best-effort chime: never crash on audio-server contention.
