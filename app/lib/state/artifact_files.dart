@@ -193,21 +193,9 @@ class ArtifactFiles {
                   ? null
                   : (received, total) => onProgress(total == null || total == 0 ? null : received / total),
             );
-          } on DshTransportException {
-            if (conn.isLocal && !sessionCopy) throw const ArtifactError('missing');
-            rethrow;
-          } on DshCarrierLostException {
-            if (conn.isLocal && !sessionCopy) throw const ArtifactError('missing');
-            rethrow;
-          } on DshClosedException {
-            if (conn.isLocal && !sessionCopy) throw const ArtifactError('missing');
-            rethrow;
-          } on DshRemoteException catch (e) {
-            if (conn.isLocal &&
-                !sessionCopy &&
-                (e.code == 'workspace-file/not-found' ||
-                    e.code == 'workspace-file/outside-workspace' ||
-                    e.code == 'workspace-file/not-allowed')) {
+          } on DshException catch (e) {
+            if (conn.isLocal && !sessionCopy) {
+              if (e is DshRemoteException && e.code == 'workspace-file/too-large') rethrow;
               throw const ArtifactError('missing');
             }
             rethrow;
@@ -242,19 +230,9 @@ class ArtifactFiles {
           onProgress: onProgress,
           maxBytes: maxBytes,
         );
-      } on DshTransportException {
+      } on DshException catch (e) {
+        if (e is DshRemoteException && e.code == 'workspace-file/too-large') rethrow;
         throw const ArtifactError('missing');
-      } on DshCarrierLostException {
-        throw const ArtifactError('missing');
-      } on DshClosedException {
-        throw const ArtifactError('missing');
-      } on DshRemoteException catch (e) {
-        if (e.code == 'workspace-file/not-found' ||
-            e.code == 'workspace-file/outside-workspace' ||
-            e.code == 'workspace-file/not-allowed') {
-          throw const ArtifactError('missing');
-        }
-        rethrow;
       }
     }
     return _materializeViaClient(
