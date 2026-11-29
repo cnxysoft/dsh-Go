@@ -55,6 +55,7 @@
 ## 变更日志
 
 ### 2026-11-29
+- **Node 老生代上限放宽至 4 GB & `chroot` 升级属主/SELinux 全量加固** — 将 `PerformanceRules.oldSpaceMiB` 硬顶从 `2048 MB` 放宽至 `4096 MB`（保留 `物理内存 / 4`，16 GB 手机可拿满 4 GB 避免大中文会话冷启动 OOM）；同时将 `ChrootLaunch` 升级前属主修复改为 `chown -Rh` + 同步 SELinux 上下文，彻底免疫 toybox `E2BIG` 与跨 App 搬运文件导致的非本应用 UID 权限锁死。
 - **Root `chroot` 原地升级属主修复** — 在 `RuntimeController.install()` 与 `reset()` 进入引擎安装/恢复前调用 `ChrootLaunch.stopAndCleanup(..., includeEnginePaths = true)`，补齐 `opt/`、`usr/local/` 与 `engine.upgrade` / `engine.done` 的 `uid 0` 属主修复，并在 `EngineUpgrade.move()` 报错里输出具体相对路径，修复 `chroot` 模式下原地引擎升级触发 `could not move engine upgrade entry` 的问题。
 - **`android-long-session-history-cache.diff`** — 为 `dsh-llm-pi-ai`、`@earendil-works/pi-ai`（`sanitize-unicode`、`transform-messages`、`openai-responses-shared`）与 `dsh-llm-deepseek` 增加冻结长会话历史 `WeakMap`/`WeakSet` 缓存与 `isWellFormed()` 快路径，补齐 `android-long-session-history-cache.test.mjs` 单测，提升长会话首字输出速度。
 

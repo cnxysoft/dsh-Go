@@ -94,7 +94,7 @@ object PerformanceRules {
     fun oldSpaceMiB(memoryBytes: Long?): Int {
         if (memoryBytes == null || memoryBytes <= 0) return 512
         val quarter = memoryBytes / MIB / 4
-        return (quarter / 128 * 128).coerceIn(512, 2048).toInt()
+        return (quarter / 128 * 128).coerceIn(512, 4096).toInt()
     }
 
     /** Keep libuv's default ceiling of four; a light profile allows at most two workers. */

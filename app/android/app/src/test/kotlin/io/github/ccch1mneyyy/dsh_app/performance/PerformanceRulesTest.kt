@@ -62,8 +62,10 @@ class PerformanceRulesTest {
         assertEquals(512, PerformanceRules.oldSpaceMiB(1024L * PerformanceRules.MIB))
         assertEquals(896, PerformanceRules.oldSpaceMiB(3800L * PerformanceRules.MIB))
         assertEquals(1408, PerformanceRules.oldSpaceMiB(5800L * PerformanceRules.MIB))
-        assertEquals(2048, PerformanceRules.oldSpaceMiB(16L * 1024 * PerformanceRules.MIB))
-        assertEquals(2048, PerformanceRules.oldSpaceMiB(Long.MAX_VALUE))
+        assertEquals(2048, PerformanceRules.oldSpaceMiB(8L * 1024 * PerformanceRules.MIB))
+        assertEquals(3072, PerformanceRules.oldSpaceMiB(12L * 1024 * PerformanceRules.MIB))
+        assertEquals(4096, PerformanceRules.oldSpaceMiB(16L * 1024 * PerformanceRules.MIB))
+        assertEquals(4096, PerformanceRules.oldSpaceMiB(Long.MAX_VALUE))
     }
 
     @Test fun poolDoesNotExceedAvailableCpusOrTheProfileBudget() {

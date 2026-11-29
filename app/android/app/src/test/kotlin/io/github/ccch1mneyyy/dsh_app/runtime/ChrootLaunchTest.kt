@@ -97,5 +97,7 @@ class ChrootLaunchTest {
         assertTrue(upgradeScript.contains("\$ROOTFS/usr/local"))
         assertTrue(upgradeScript.contains("'$runtime'/engine.upgrade"))
         assertTrue(upgradeScript.contains("'$runtime'/engine.done"))
+        assertTrue(upgradeScript.contains("/system/bin/chown -Rh 10234:10234"))
+        assertTrue(upgradeScript.contains("/system/bin/chcon -Rh"))
     }
 }

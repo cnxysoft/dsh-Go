@@ -206,14 +206,20 @@ object ChrootLaunch {
             if (includeEnginePaths) {
                 val base = rootfs.substringBeforeLast('/').takeIf { it.isNotEmpty() }
                 val qBase = base?.let(::shQuote)
+                appendLine("CTX=\$(/system/bin/ls -dZ \"\$ROOTFS\" 2>/dev/null | awk '{print \$1}')")
                 appendLine("/system/bin/chown -h $appUid:$appGid \"\$ROOTFS\" \"\$ROOTFS/usr\" 2>/dev/null || true")
                 val extra = if (qBase != null) " $qBase/engine.upgrade $qBase/engine.done" else ""
                 appendLine("for d in \"\$ROOTFS/root\" \"\$ROOTFS/tmp\" \"\$ROOTFS/etc\" \"\$ROOTFS/opt\" \"\$ROOTFS/usr/local\"$extra; do")
+                appendLine("  if [ -e \"\$d\" ]; then")
+                appendLine("    /system/bin/chown -Rh $appUid:$appGid \"\$d\" 2>/dev/null || true")
+                appendLine("    [ -n \"\$CTX\" ] && [ \"\$CTX\" != \"?\" ] && /system/bin/chcon -Rh \"\$CTX\" \"\$d\" 2>/dev/null || true")
+                appendLine("  fi")
+                appendLine("done")
             } else {
                 appendLine("for d in \"\$ROOTFS/root\" \"\$ROOTFS/tmp\" \"\$ROOTFS/etc\"; do")
+                appendLine("  [ -e \"\$d\" ] && /system/bin/find \"\$d\" -xdev -user 0 -exec /system/bin/chown -h $appUid:$appGid {} + 2>/dev/null || true")
+                appendLine("done")
             }
-            appendLine("  [ -e \"\$d\" ] && /system/bin/find \"\$d\" -xdev -user 0 -exec /system/bin/chown -h $appUid:$appGid {} + 2>/dev/null || true")
-            appendLine("done")
         }
     }
 
