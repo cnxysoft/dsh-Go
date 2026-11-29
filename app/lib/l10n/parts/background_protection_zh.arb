@@ -40,5 +40,11 @@
   "backgroundWakeExactAlarmGrantedHint": "定时任务可按分钟级准确唤醒；建议同时关闭上方系统电池优化，避免 Doze 限制网络。",
   "backgroundWakeExactAlarmDeniedHint": "未授予时将降级为非精确唤醒（可能延后）。点此打开系统「闹钟和提醒」授权。",
   "backgroundWakeAllowed": "已允许",
-  "backgroundWakeNotAllowed": "未允许"
+  "backgroundWakeNotAllowed": "未允许",
+  "backgroundKeepScreenTitle": "前台保持亮屏",
+  "backgroundKeepScreenOff": "关闭",
+  "backgroundKeepScreenCharging": "仅充电时",
+  "backgroundKeepScreenAlways": "始终",
+  "backgroundKeepScreenOnlyWhenRunning": "仅在任务执行时有效",
+  "backgroundKeepScreenOnlyWhenRunningHint": "开启后仅在本机对话或手机任务运行期间保持亮屏，空闲后正常息屏；切出应用或按电源键始终立即失效。"
 }

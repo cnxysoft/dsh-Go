@@ -40,5 +40,11 @@
   "backgroundWakeExactAlarmGrantedHint": "Scheduled tasks wake on time. Keep system battery optimization turned off above so Doze does not restrict network access.",
   "backgroundWakeExactAlarmDeniedHint": "Falls back to inexact alarms (may be delayed). Tap to allow Alarms & reminders in system settings.",
   "backgroundWakeAllowed": "Allowed",
-  "backgroundWakeNotAllowed": "Not allowed"
+  "backgroundWakeNotAllowed": "Not allowed",
+  "backgroundKeepScreenTitle": "Keep screen on in foreground",
+  "backgroundKeepScreenOff": "Off",
+  "backgroundKeepScreenCharging": "Charging",
+  "backgroundKeepScreenAlways": "Always",
+  "backgroundKeepScreenOnlyWhenRunning": "Only while a task is running",
+  "backgroundKeepScreenOnlyWhenRunningHint": "When enabled, keeps the screen awake only during an active local turn or phone task. Leaving the app or pressing the power button always sleeps immediately."
 }

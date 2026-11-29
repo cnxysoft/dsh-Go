@@ -2238,6 +2238,25 @@ class L10nEn extends L10n {
   String get backgroundWakeNotAllowed => 'Not allowed';
 
   @override
+  String get backgroundKeepScreenTitle => 'Keep screen on in foreground';
+
+  @override
+  String get backgroundKeepScreenOff => 'Off';
+
+  @override
+  String get backgroundKeepScreenCharging => 'Charging';
+
+  @override
+  String get backgroundKeepScreenAlways => 'Always';
+
+  @override
+  String get backgroundKeepScreenOnlyWhenRunning => 'Only while a task is running';
+
+  @override
+  String get backgroundKeepScreenOnlyWhenRunningHint =>
+      'When enabled, keeps the screen awake only during an active local turn or phone task. Leaving the app or pressing the power button always sleeps immediately.';
+
+  @override
   String get botsFolderGone => 'This folder is gone';
 
   @override

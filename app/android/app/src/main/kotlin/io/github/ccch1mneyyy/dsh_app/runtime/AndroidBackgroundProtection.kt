@@ -16,8 +16,11 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
     private val audioEnabled get() = prefs.getBoolean("audio", false)
     private val locationEnabled get() = prefs.getBoolean("location", false)
     val wakeMode: BackgroundWakeMode get() = BackgroundWakeMode.parse(prefs.getString("wake_mode", null))
+    val keepScreenMode: ForegroundKeepScreenMode get() = ForegroundKeepScreenMode.parse(prefs.getString("keep_screen_mode", null))
+    val keepScreenOnlyWhenRunning: Boolean get() = prefs.getBoolean("keep_screen_only_running", true)
     val isAppVisible: Boolean get() = appVisible
     val isTurnRunning: Boolean get() = turnRunning
+    @Volatile var onKeepScreenChanged: (() -> Unit)? = null
     val locationEnabledInSystem get() = location.enabledInSystem
     fun hasCoarseLocation(): Boolean = location.hasCoarseLocation()
     fun hasBackgroundLocation(): Boolean = location.hasBackgroundLocation()
@@ -34,6 +37,8 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
             else -> "notDetermined"
         },
         "wakeMode" to wakeMode.wire,
+        "keepScreenMode" to keepScreenMode.wire,
+        "keepScreenOnlyWhenRunning" to keepScreenOnlyWhenRunning,
         "wakeLockHeld" to DshService.isWakeLockHeld,
         "exactAlarmGranted" to ScheduleWakeAndroid.canScheduleExactAlarms(app),
         "nextWakeAtMs" to ScheduleWakeAndroid.readNextWakeAtMs(app),
@@ -45,31 +50,45 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
         },
     )
 
-    fun setEnabled(audioEnabled: Boolean?, locationEnabled: Boolean?, wakeMode: String? = null) {
+    fun setEnabled(
+        audioEnabled: Boolean?,
+        locationEnabled: Boolean?,
+        wakeMode: String? = null,
+        keepScreenMode: String? = null,
+        keepScreenOnlyWhenRunning: Boolean? = null,
+    ) {
         val parsedMode = wakeMode?.let(BackgroundWakeMode::parse)
+        val parsedKeepScreen = keepScreenMode?.let(ForegroundKeepScreenMode::parse)
         val modeChanged = parsedMode != null && parsedMode != this.wakeMode
+        val keepScreenChanged = (parsedKeepScreen != null && parsedKeepScreen != this.keepScreenMode) ||
+            (keepScreenOnlyWhenRunning != null && keepScreenOnlyWhenRunning != this.keepScreenOnlyWhenRunning)
         prefs.edit().also { edit ->
             audioEnabled?.let { edit.putBoolean("audio", it); audioFailed = false }
             locationEnabled?.let { edit.putBoolean("location", it); locationFailed = false }
             parsedMode?.let { edit.putString("wake_mode", it.wire) }
+            parsedKeepScreen?.let { edit.putString("keep_screen_mode", it.wire) }
+            keepScreenOnlyWhenRunning?.let { edit.putBoolean("keep_screen_only_running", it) }
         }.apply()
         if (parsedMode == BackgroundWakeMode.ALWAYS_ON) {
             ScheduleWakeAndroid.coordinator(app).cancelOnly()
         }
         refresh()
         if (modeChanged) service?.onWakeSignalChanged(modeChanged = true)
+        if (keepScreenChanged) onKeepScreenChanged?.invoke()
     }
 
     fun setAppVisible(visible: Boolean) {
         appVisible = visible
         refresh()
         service?.onWakeSignalChanged()
+        onKeepScreenChanged?.invoke()
     }
 
     fun setTurnRunning(running: Boolean) {
         turnRunning = running
         refresh()
         service?.onWakeSignalChanged()
+        onKeepScreenChanged?.invoke()
     }
 
     fun attach(owner: DshService) {
@@ -83,6 +102,7 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
         location.stop()
         service = null
         turnRunning = false
+        onKeepScreenChanged?.invoke()
     }
 
     fun refresh() {

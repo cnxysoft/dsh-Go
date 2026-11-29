@@ -158,6 +158,8 @@ class DshService : Service() {
     override fun onDestroy() {
         destroyed = true
         mainHandler.removeCallbacks(wakeTick)
+        lastEngineBusy = false
+        setEngineBusyFlag(false)
         protection.detach(this)
         running = false
         pendingScheduleDrive = false
@@ -408,6 +410,7 @@ class DshService : Service() {
                     val now = System.currentTimeMillis()
                     if (snapshot != null) {
                         lastEngineBusy = snapshot.busy
+                        setEngineBusyFlag(snapshot.busy)
                         lastNextWakeAtMs = snapshot.nextWakeAtMs
                         if (snapshot.busy) lastBusyAtMs = now
                         // Persist latest nextWakeAtMs immediately (while keeping alarm canceled if awake).
@@ -419,6 +422,7 @@ class DshService : Service() {
                         )
                     } else {
                         lastEngineBusy = false
+                        setEngineBusyFlag(false)
                         lastNextWakeAtMs = ScheduleWakeAndroid.readNextWakeAtMs(this)
                     }
                     if (drive) {
@@ -441,6 +445,12 @@ class DshService : Service() {
             .also { wakeLock = it }
         lock.acquire(RuntimeWakePolicy.WAKELOCK_TIMEOUT_MS)
         wakeLockHeld = true
+    }
+
+    private fun setEngineBusyFlag(busy: Boolean) {
+        if (engineBusyFlag == busy) return
+        engineBusyFlag = busy
+        AndroidBackgroundProtection.get(this).onKeepScreenChanged?.invoke()
     }
 
     private fun releaseWakeLock() {
@@ -553,10 +563,14 @@ class DshService : Service() {
         private val notificationMain = Handler(Looper.getMainLooper())
         @Volatile private var running = false
         @Volatile private var wakeLockHeld = false
+        @Volatile private var engineBusyFlag = false
         @Volatile private var handoffLock: PowerManager.WakeLock? = null
 
         /** Whether DshService currently holds its bounded PARTIAL_WAKE_LOCK. */
         val isWakeLockHeld: Boolean get() = wakeLockHeld
+
+        /** Last observed local engine busy state (from /dsh-go/v1/schedule/wake). */
+        val isEngineBusy: Boolean get() = engineBusyFlag
 
         internal fun acquireWakeHandoff(context: Context) {
             val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager

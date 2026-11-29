@@ -38,6 +38,8 @@ class BackgroundDisplay internal constructor(
     private val onResourceReady: (PrivilegedChannel) -> Unit = {},
     private val localOcr: MlKitLocalOcr? = null,
     private val localOcrAllowed: (PhoneAppIdentity) -> Boolean = { false },
+    private val consumeScreenOffStopped: () -> Boolean = { false },
+    private val clearScreenOffStopped: () -> Unit = {},
 ) : PhoneDriver {
 
     private val resourceIo = BackgroundDisplayIo<PrivilegedChannel>()
@@ -87,6 +89,7 @@ class BackgroundDisplay internal constructor(
     override fun open(target: PhoneAppIdentity, allowed: () -> Boolean): ActionResult = try {
         resourceIo.call {
             if (!allowed()) throw NotAdmitted()
+            clearScreenOffStopped()
             clearSnapshot()
             resourceIo.commitObservation {
                 currentTarget = target
@@ -449,7 +452,14 @@ class BackgroundDisplay internal constructor(
         val started = if (afterVisualSupported) SystemClock.uptimeMillis() else 0L
         val epoch = localOcr?.enabledEpoch()
         // l10n:keep agent screen protocol
-        val target = currentTarget ?: return ActionResult(false, "后台屏还没有打开应用")
+        val target = currentTarget ?: return ActionResult(
+            false,
+            if (consumeScreenOffStopped()) {
+                "上次后台屏任务因熄屏/锁屏已终止（backgroundStopped: screenOff），原屏幕号已失效，请重新用 open 打开应用。"
+            } else {
+                "后台屏还没有打开应用"
+            },
+        )
         if (action is PhoneAction.Key && action.key != PhoneAction.GlobalKey.BACK) {
             // l10n:keep agent screen protocol
             return ActionResult(false, "后台屏不支持该系统键，未执行；请用返回或打开指定应用")
@@ -732,7 +742,7 @@ class BackgroundDisplay internal constructor(
             text += "\n截图坐标范围：${coordinate.width}×${coordinate.height}像素；30秒内可单次使用；只有明确普通目标可使用独立的本任务视觉许可，未知目标及长按/滑动仍逐次确认。未证明画布没有敏感内容或目标像素未变。"
         } else if (image != null && coordinateSupported) {
             // l10n:keep agent coordinate protocol
-            text += "\n本次截图没有可用坐标凭据（窗口、隐私、几何或帧条件未满足）。请用元素操作或交给用户。"
+            text += "\n截图已获取，但坐标凭据未下发（页面含敏感内容，或窗口/几何/帧条件未满足）。如需查看画面请直接读图，操作请用元素编号或交给用户。"
         }
         if (localText != null) text += "\n" + localText.text
         val shownImage = image.takeIf { publishImage }
@@ -821,7 +831,10 @@ class BackgroundDisplay internal constructor(
         val id = "b${++counter}"
         lastScreenId = id; lastElements = emptyList()
         // l10n:keep agent screen protocol
-        return ScreenSnapshot(id, "屏幕 $id · 后台屏 · 空闲，用 open 打开应用", null, null)
+        val note = if (consumeScreenOffStopped()) {
+            "\n（上次后台屏任务因熄屏/锁屏已终止：backgroundStopped: screenOff，原应用界面已释放，请重新用 open 打开应用。）"
+        } else ""
+        return ScreenSnapshot(id, "屏幕 $id · 后台屏 · 空闲，用 open 打开应用$note", null, null)
     }
     companion object {
         // l10n:keep agent coordinate protocol

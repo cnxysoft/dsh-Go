@@ -782,6 +782,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                 if (intent.action != Intent.ACTION_SCREEN_OFF) return
                 selfCheck.stop()
                 preview.refresh()
+                background.notifyScreenOffInterrupt()
                 background.requestInterrupt {
                     sessions.stopAll("熄屏", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = shell.allowWhenLocked()) // l10n:keep agent stop reason
                 }
@@ -1087,6 +1088,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         displaySelection.controls { task, owner, reason -> stopOwner(task, owner, reason) }
 
     override fun onStopAllRequested(reason: String, source: PhoneTasks.StopSource) {
+        if (source == PhoneTasks.StopSource.SCREEN_OFF) background.notifyScreenOffInterrupt()
         val keepShell = source == PhoneTasks.StopSource.SCREEN_OFF && shell.allowWhenLocked()
         if (!keepShell) shell.cancelActive()
         selfCheck.stop()

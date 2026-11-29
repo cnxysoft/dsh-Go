@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/android_features.dart';
 import '../state/connection_state.dart';
 import '../state/hosts_state.dart';
+import 'background_protection.dart';
 import 'runtime_state.dart';
 
 /// Follow the local engine in both shells, but only after an opt-in.
@@ -15,7 +16,11 @@ final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
   final enabled = ref.watch(
     backgroundProtectionProvider.select((value) {
       final protection = value.value;
-      return protection != null && protection.supported && (protection.audioEnabled || protection.locationEnabled);
+      return protection != null &&
+          protection.supported &&
+          (protection.audioEnabled ||
+              protection.locationEnabled ||
+              (protection.keepScreenMode != ForegroundKeepScreenMode.off && protection.keepScreenOnlyWhenRunning));
     }),
   );
   if (!enabled) return;

@@ -76,4 +76,89 @@ class RuntimeWakePolicyTest {
         assertEquals(BackgroundWakeMode.SMART, BackgroundWakeMode.parse("unknown"))
         assertEquals(BackgroundWakeMode.ALWAYS_ON, BackgroundWakeMode.parse("alwaysOn"))
     }
+
+    @Test
+    fun `parses foreground keep-screen mode with off default`() {
+        assertEquals(ForegroundKeepScreenMode.OFF, ForegroundKeepScreenMode.parse(null))
+        assertEquals(ForegroundKeepScreenMode.OFF, ForegroundKeepScreenMode.parse("off"))
+        assertEquals(ForegroundKeepScreenMode.OFF, ForegroundKeepScreenMode.parse("unknown"))
+        assertEquals(ForegroundKeepScreenMode.CHARGING, ForegroundKeepScreenMode.parse("charging"))
+        assertEquals(ForegroundKeepScreenMode.ALWAYS, ForegroundKeepScreenMode.parse("always"))
+    }
+
+    @Test
+    fun `keeps foreground screen on only when visible, mode matches, and task condition passes`() {
+        assertFalse(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.OFF,
+                onlyWhenRunning = false,
+                appVisible = true,
+                charging = true,
+                taskRunning = true,
+            ),
+        )
+        assertFalse(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.ALWAYS,
+                onlyWhenRunning = false,
+                appVisible = false,
+                charging = true,
+                taskRunning = true,
+            ),
+        )
+        assertFalse(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.CHARGING,
+                onlyWhenRunning = false,
+                appVisible = true,
+                charging = false,
+                taskRunning = true,
+            ),
+        )
+        assertTrue(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.CHARGING,
+                onlyWhenRunning = false,
+                appVisible = true,
+                charging = true,
+                taskRunning = false,
+            ),
+        )
+        assertFalse(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.CHARGING,
+                onlyWhenRunning = true,
+                appVisible = true,
+                charging = true,
+                taskRunning = false,
+            ),
+        )
+        assertTrue(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.CHARGING,
+                onlyWhenRunning = true,
+                appVisible = true,
+                charging = true,
+                taskRunning = true,
+            ),
+        )
+        assertFalse(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.ALWAYS,
+                onlyWhenRunning = true,
+                appVisible = true,
+                charging = false,
+                taskRunning = false,
+            ),
+        )
+        assertTrue(
+            RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+                mode = ForegroundKeepScreenMode.ALWAYS,
+                onlyWhenRunning = true,
+                appVisible = true,
+                charging = false,
+                taskRunning = true,
+            ),
+        )
+    }
 }

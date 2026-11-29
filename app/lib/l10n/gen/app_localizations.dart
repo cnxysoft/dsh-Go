@@ -3992,6 +3992,42 @@ abstract class L10n {
   /// **'未允许'**
   String get backgroundWakeNotAllowed;
 
+  /// No description provided for @backgroundKeepScreenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'前台保持亮屏'**
+  String get backgroundKeepScreenTitle;
+
+  /// No description provided for @backgroundKeepScreenOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get backgroundKeepScreenOff;
+
+  /// No description provided for @backgroundKeepScreenCharging.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅充电时'**
+  String get backgroundKeepScreenCharging;
+
+  /// No description provided for @backgroundKeepScreenAlways.
+  ///
+  /// In zh, this message translates to:
+  /// **'始终'**
+  String get backgroundKeepScreenAlways;
+
+  /// No description provided for @backgroundKeepScreenOnlyWhenRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅在任务执行时有效'**
+  String get backgroundKeepScreenOnlyWhenRunning;
+
+  /// No description provided for @backgroundKeepScreenOnlyWhenRunningHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后仅在本机对话或手机任务运行期间保持亮屏，空闲后正常息屏；切出应用或按电源键始终立即失效。'**
+  String get backgroundKeepScreenOnlyWhenRunningHint;
+
   /// No description provided for @botsFolderGone.
   ///
   /// In zh, this message translates to:

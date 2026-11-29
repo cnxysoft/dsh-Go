@@ -13,6 +13,23 @@ enum BackgroundWakeMode {
   static BackgroundWakeMode parse(Object? wire) => wire == alwaysOn.wire ? alwaysOn : smart;
 }
 
+/// User-selectable foreground window keep-screen-on policy for MainActivity.
+enum ForegroundKeepScreenMode {
+  off('off'),
+  charging('charging'),
+  always('always');
+
+  const ForegroundKeepScreenMode(this.wire);
+
+  final String wire;
+
+  static ForegroundKeepScreenMode parse(Object? wire) => switch (wire) {
+    'charging' => charging,
+    'always' => always,
+    _ => off,
+  };
+}
+
 /// Native preferences and actual grants are deliberately separate.
 class BackgroundProtection {
   const BackgroundProtection({
@@ -29,6 +46,8 @@ class BackgroundProtection {
     this.actionRequired,
     this.cleanupPending = false,
     this.wakeMode = BackgroundWakeMode.smart,
+    this.keepScreenMode = ForegroundKeepScreenMode.off,
+    this.keepScreenOnlyWhenRunning = true,
     this.wakeLockHeld = false,
     this.exactAlarmGranted = true,
     this.nextWakeAtMs,
@@ -50,6 +69,8 @@ class BackgroundProtection {
           actionRequired: map['actionRequired'] as String?,
           cleanupPending: map['cleanupPending'] == true,
           wakeMode: BackgroundWakeMode.parse(map['wakeMode']),
+          keepScreenMode: ForegroundKeepScreenMode.parse(map['keepScreenMode']),
+          keepScreenOnlyWhenRunning: map['keepScreenOnlyWhenRunning'] != false,
           wakeLockHeld: map['wakeLockHeld'] == true,
           exactAlarmGranted: map['exactAlarmGranted'] != false,
           nextWakeAtMs: (map['nextWakeAtMs'] as num?)?.toInt(),
@@ -68,6 +89,8 @@ class BackgroundProtection {
   final String? actionRequired;
   final bool cleanupPending;
   final BackgroundWakeMode wakeMode;
+  final ForegroundKeepScreenMode keepScreenMode;
+  final bool keepScreenOnlyWhenRunning;
   final bool wakeLockHeld;
   final bool exactAlarmGranted;
   final int? nextWakeAtMs;

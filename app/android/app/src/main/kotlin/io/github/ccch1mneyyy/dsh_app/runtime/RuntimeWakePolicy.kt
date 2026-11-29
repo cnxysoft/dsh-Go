@@ -17,6 +17,22 @@ internal enum class BackgroundWakeMode(val wire: String) {
     }
 }
 
+/** User-selectable foreground window keep-screen-on policy for [MainActivity]. */
+internal enum class ForegroundKeepScreenMode(val wire: String) {
+    OFF("off"),
+    CHARGING("charging"),
+    ALWAYS("always"),
+    ;
+
+    companion object {
+        fun parse(wire: String?): ForegroundKeepScreenMode = when (wire) {
+            CHARGING.wire -> CHARGING
+            ALWAYS.wire -> ALWAYS
+            else -> OFF
+        }
+    }
+}
+
 /** Snapshot of all inputs deciding whether [DshService] should hold a WakeLock right now. */
 internal data class WakeSignals(
     val mode: BackgroundWakeMode,
@@ -91,4 +107,22 @@ internal object RuntimeWakePolicy {
     /** Clamps past-due persisted alarm timestamps to a short post-boot/rearm delay. */
     fun computeAlarmTriggerAtMs(nextWakeAtMs: Long, nowMs: Long): Long =
         if (nextWakeAtMs <= nowMs) nowMs + PAST_ALARM_DELAY_MS else nextWakeAtMs
+
+    /** True when [MainActivity] should hold `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON`. */
+    fun shouldKeepForegroundScreenOn(
+        mode: ForegroundKeepScreenMode,
+        onlyWhenRunning: Boolean,
+        appVisible: Boolean,
+        charging: Boolean,
+        taskRunning: Boolean,
+    ): Boolean {
+        if (!appVisible) return false
+        val modeAllowed = when (mode) {
+            ForegroundKeepScreenMode.OFF -> false
+            ForegroundKeepScreenMode.CHARGING -> charging
+            ForegroundKeepScreenMode.ALWAYS -> true
+        }
+        if (!modeAllowed) return false
+        return !onlyWhenRunning || taskRunning
+    }
 }

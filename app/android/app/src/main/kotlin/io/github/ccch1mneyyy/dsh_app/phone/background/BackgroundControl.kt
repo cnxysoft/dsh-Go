@@ -114,6 +114,7 @@ class BackgroundControl private constructor(context: Context) {
     private val viewportPrefs = app.getSharedPreferences("phone-background-viewport", Context.MODE_PRIVATE)
     @Volatile private var viewport = BackgroundPolicy.Viewport.parse(
         runCatching { viewportPrefs.getString("preset", "portrait") }.getOrNull()) ?: BackgroundPolicy.Viewport.PORTRAIT
+    @Volatile private var screenOffStoppedNotice = false
     private val parallelPrefs = app.getSharedPreferences("phone-background-parallelism", Context.MODE_PRIVATE)
     @Volatile private var parallelLimit = parallelPrefs.getInt("limit", 1)
     @Volatile private var selectionChange: Any? = null
@@ -367,6 +368,21 @@ class BackgroundControl private constructor(context: Context) {
         if (saved) notifyChanged()
         return if (saved) mapOf("ok" to true)
             else mapOf("ok" to false, "reason" to AppStrings.get(app, R.string.background_viewport_save_failed))
+    }
+
+    internal fun notifyScreenOffInterrupt() {
+        val hadActiveBackground = synchronized(this) { taskResource.occupied }
+        if (hadActiveBackground) screenOffStoppedNotice = true
+    }
+
+    internal fun consumeScreenOffStoppedNotice(): Boolean {
+        if (!screenOffStoppedNotice) return false
+        screenOffStoppedNotice = false
+        return true
+    }
+
+    internal fun clearScreenOffStoppedNotice() {
+        screenOffStoppedNotice = false
     }
 
     fun setBackgroundMode(newMode: String, mayStart: () -> Boolean = { true }): Map<String, Any?> {
@@ -734,6 +750,8 @@ class BackgroundControl private constructor(context: Context) {
                         localOcr = ocr,
                         localOcrAllowed = { target -> localOcrAllowed(target) },
                         onResourceReady = { publishPreviewTarget(record, it) },
+                        consumeScreenOffStopped = ::consumeScreenOffStoppedNotice,
+                        clearScreenOffStopped = ::clearScreenOffStoppedNotice,
                     )
                 } ?: return null
                 record

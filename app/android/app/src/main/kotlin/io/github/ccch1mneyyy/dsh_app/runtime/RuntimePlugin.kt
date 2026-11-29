@@ -330,6 +330,8 @@ class RuntimePlugin :
             audioEnabled = call.argument<Boolean>("audioEnabled"),
             locationEnabled = locationEnabled,
             wakeMode = call.argument<String>("wakeMode"),
+            keepScreenMode = call.argument<String>("keepScreenMode"),
+            keepScreenOnlyWhenRunning = call.argument<Boolean>("keepScreenOnlyWhenRunning"),
         )
         val host = activity?.activity
         if (locationEnabled != true || protection.hasCoarseLocation() || host == null) {

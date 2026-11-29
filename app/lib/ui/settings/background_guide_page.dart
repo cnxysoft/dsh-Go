@@ -147,6 +147,27 @@ class _KeepRunningGuideState extends _ProtectionPageState<_KeepRunningGuide> {
             chevron: !protection.exactAlarmGranted,
             onTap: protection.exactAlarmGranted ? null : () => unawaited(_openExactAlarmSettings()),
           ),
+        SettingsSegmentTile<ForegroundKeepScreenMode>(
+          key: const ValueKey('background-keep-screen-mode'),
+          title: l10n.backgroundKeepScreenTitle,
+          segments: [
+            PillSegment(ForegroundKeepScreenMode.off, l10n.backgroundKeepScreenOff),
+            PillSegment(ForegroundKeepScreenMode.charging, l10n.backgroundKeepScreenCharging),
+            PillSegment(ForegroundKeepScreenMode.always, l10n.backgroundKeepScreenAlways),
+          ],
+          selected: protection.keepScreenMode,
+          onChanged: _updating ? null : (mode) => unawaited(_setProtection(keepScreenMode: mode)),
+        ),
+        if (protection.keepScreenMode != ForegroundKeepScreenMode.off)
+          SettingsSwitchTile(
+            key: const ValueKey('background-keep-screen-only-running'),
+            title: l10n.backgroundKeepScreenOnlyWhenRunning,
+            subtitle: l10n.backgroundKeepScreenOnlyWhenRunningHint,
+            value: protection.keepScreenOnlyWhenRunning,
+            onChanged: _updating
+                ? null
+                : (value) => unawaited(_setProtection(keepScreenOnlyWhenRunning: value)),
+          ),
       ],
     );
   }
@@ -258,6 +279,8 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
     bool? locationEnabled,
     bool? taskEnabled,
     BackgroundWakeMode? wakeMode,
+    ForegroundKeepScreenMode? keepScreenMode,
+    bool? keepScreenOnlyWhenRunning,
   }) async {
     if (_updating) return;
     setState(() => _updating = true);
@@ -270,6 +293,8 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
             locationEnabled: locationEnabled,
             taskEnabled: taskEnabled,
             wakeMode: wakeMode,
+            keepScreenMode: keepScreenMode,
+            keepScreenOnlyWhenRunning: keepScreenOnlyWhenRunning,
           );
       failed = result == null || !result.supported;
     } catch (_) {
@@ -286,7 +311,9 @@ abstract class _ProtectionPageState<T extends ConsumerStatefulWidget> extends Co
           (audioEnabled != null && actual.audioEnabled != audioEnabled) ||
           (locationEnabled != null && actual.locationEnabled != locationEnabled) ||
           (taskEnabled != null && actual.taskEnabled != taskEnabled) ||
-          (wakeMode != null && actual.wakeMode != wakeMode);
+          (wakeMode != null && actual.wakeMode != wakeMode) ||
+          (keepScreenMode != null && actual.keepScreenMode != keepScreenMode) ||
+          (keepScreenOnlyWhenRunning != null && actual.keepScreenOnlyWhenRunning != keepScreenOnlyWhenRunning);
     } catch (_) {
       failed = true;
     }

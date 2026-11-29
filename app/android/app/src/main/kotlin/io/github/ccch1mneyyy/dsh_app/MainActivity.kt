@@ -1,13 +1,16 @@
 package io.github.ccch1mneyyy.dsh_app
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +21,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -25,9 +29,13 @@ import io.flutter.plugin.common.MethodChannel
 import io.github.ccch1mneyyy.dsh_app.companion.CompanionAssistant
 import io.github.ccch1mneyyy.dsh_app.launch.LaunchScreen
 import io.github.ccch1mneyyy.dsh_app.launch.LaunchThemeSync
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.remote.RemoteBackgroundService
 import io.github.ccch1mneyyy.dsh_app.runtime.AndroidBackgroundProtection
+import io.github.ccch1mneyyy.dsh_app.runtime.DshService
+import io.github.ccch1mneyyy.dsh_app.runtime.ForegroundKeepScreenMode
 import io.github.ccch1mneyyy.dsh_app.runtime.LaunchStart
+import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeWakePolicy
 import io.github.ccch1mneyyy.dsh_app.text.CachedTextActions
 import java.lang.ref.WeakReference
 import java.util.TimeZone
@@ -40,6 +48,8 @@ class MainActivity : FlutterActivity() {
 
     /** The selection toolbar's text actions, asked of the engine once (see [CachedTextActions]). */
     private var textActions: CachedTextActions? = null
+    private var powerReceiver: BroadcastReceiver? = null
+    private var started = false
 
     /**
      * One engine per process, outliving this activity: swiping the app away from recents keeps
@@ -94,15 +104,82 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         RemoteBackgroundService.onHostStarted(applicationContext)
-        AndroidBackgroundProtection.get(this).setAppVisible(true)
+        val protection = AndroidBackgroundProtection.get(this)
+        protection.onKeepScreenChanged = { runOnUiThread { applyKeepScreenOn() } }
+        protection.setAppVisible(true)
+        applyKeepScreenOn()
     }
 
     override fun onStop() {
+        started = false
+        unregisterPowerReceiver()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val protection = AndroidBackgroundProtection.get(this)
+        protection.onKeepScreenChanged = null
         RemoteBackgroundService.onHostStopped()
-        AndroidBackgroundProtection.get(this).setAppVisible(false)
+        protection.setAppVisible(false)
         super.onStop()
         finishAssistantYield(true)
+    }
+
+    private fun isDeviceCharging(): Boolean {
+        val battery = runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return false
+        return battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+    }
+
+    private fun syncPowerReceiver(needChargingEvents: Boolean) {
+        if (!needChargingEvents) {
+            unregisterPowerReceiver()
+            return
+        }
+        if (powerReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                applyKeepScreenOn()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        val registered = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(receiver, filter)
+            }
+            true
+        }.getOrDefault(false)
+        if (registered) powerReceiver = receiver
+    }
+
+    private fun unregisterPowerReceiver() {
+        val receiver = powerReceiver ?: return
+        powerReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
+    private fun applyKeepScreenOn() {
+        val protection = AndroidBackgroundProtection.get(this)
+        val mode = protection.keepScreenMode
+        syncPowerReceiver(started && mode == ForegroundKeepScreenMode.CHARGING)
+        val taskRunning = protection.isTurnRunning ||
+            DshService.isEngineBusy ||
+            PhoneControl.peek()?.liveTask() != null
+        val keep = RuntimeWakePolicy.shouldKeepForegroundScreenOn(
+            mode = mode,
+            onlyWhenRunning = protection.keepScreenOnlyWhenRunning,
+            appVisible = started,
+            charging = mode == ForegroundKeepScreenMode.CHARGING && isDeviceCharging(),
+            taskRunning = taskRunning,
+        )
+        if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onResume() {
