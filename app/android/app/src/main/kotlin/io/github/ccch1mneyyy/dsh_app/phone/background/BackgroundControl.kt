@@ -19,6 +19,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.MlKitLocalOcr
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 
 /**
@@ -710,7 +711,14 @@ class BackgroundControl private constructor(context: Context) {
         fun allowed() = current() && keep.selectionCurrent(selection)
         // Bootstrap before the lease was only preparation. Capture this invocation's actual peer;
         // no controller monitor is held while checking or establishing the authorized channel.
-        val peer = activeChannel(::allowed) ?: return null
+        var peer = activeChannel(::allowed)
+        if (peer == null && keep.enabled && allowed()) {
+            // Auto-reconnect (keep.enabled) skips implicit reconnect inside activeChannel();
+            // trigger the rate-limited keep restorer when a killed/crashed helper needs respawning.
+            restoreKeptChannel()?.let { runCatching { it.get(10, TimeUnit.SECONDS) } }
+            if (allowed()) peer = activeChannel(::allowed)
+        }
+        if (peer == null) return null
         val ocr = MlKitLocalOcr.get(app) // First preference read stays outside resource monitors.
         val acquired = synchronized(this) {
             synchronized(keepGuard) {
