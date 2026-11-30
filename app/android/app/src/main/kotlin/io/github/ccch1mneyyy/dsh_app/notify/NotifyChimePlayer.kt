@@ -31,7 +31,7 @@ internal class NotifyChimePlayer(private val app: Context) {
         private const val RATE = 24_000
         override fun sampleRate(): Int = RATE
         override fun pcm16(volume: NotifyChimeVolume): ShortArray =
-            NotifyChimePolicy.synthesizeChimePcm16(sampleRate = RATE, durationMs = 280, gain = volume.gain)
+            NotifyChimePolicy.synthesizeChimePcm16(sampleRate = RATE, durationMs = 380, gain = volume.gain)
     }
 
     private val source: ChimeSource = DefaultBellSource

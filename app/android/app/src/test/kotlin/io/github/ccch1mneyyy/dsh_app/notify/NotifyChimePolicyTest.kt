@@ -252,8 +252,8 @@ class NotifyChimePolicyTest {
 
     @Test
     fun `synthesizes non-silent bounded PCM chime`() {
-        val pcm = NotifyChimePolicy.synthesizeChimePcm16(sampleRate = 24_000, durationMs = 280, gain = 0.58f)
-        assertEquals(6720, pcm.size)
+        val pcm = NotifyChimePolicy.synthesizeChimePcm16(sampleRate = 24_000, durationMs = 380, gain = 0.58f)
+        assertEquals(9120, pcm.size)
         val peak = pcm.maxOf { abs(it.toInt()) }
         assertTrue(peak > 3_000)
         assertTrue(peak <= Short.MAX_VALUE.toInt())

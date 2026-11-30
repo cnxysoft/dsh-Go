@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.notify
 
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -83,24 +84,39 @@ internal object NotifyChimePolicy {
     }
 
     /**
-     * Synthesizes a soft 0.28 s bell-like dual-harmonic chime (A5 880 Hz + E6 1318.5 Hz)
-     * with a 5 ms click-free attack and smooth exponential decay.
+     * Synthesizes a warm, non-jarring 0.38 s rising two-note chime (C5 523.25 Hz -> G5 783.99 Hz)
+     * with cosine-rounded attack and tail so it feels soft and unobtrusive rather than a sharp beep.
      */
     fun synthesizeChimePcm16(
         sampleRate: Int = 24_000,
-        durationMs: Int = 280,
+        durationMs: Int = 380,
         gain: Float = NotifyChimeVolume.MEDIUM.gain,
     ): ShortArray {
         val count = ((sampleRate.toLong() * durationMs) / 1000L).toInt().coerceAtLeast(1)
         val clampedGain = gain.coerceIn(0f, 1f)
-        val attackSamples = (sampleRate * 5 / 1000).coerceAtLeast(1)
+        val totalSec = count.toDouble() / sampleRate.toDouble()
+        val fadeOutSec = 0.035
+        val note2StartSec = 0.095
         val out = ShortArray(count)
+        fun smoothAttack(t: Double, attackSec: Double): Double =
+            if (t <= 0.0) 0.0
+            else if (t < attackSec) 0.5 * (1.0 - cos(PI * t / attackSec))
+            else 1.0
         for (i in 0 until count) {
             val t = i.toDouble() / sampleRate.toDouble()
-            val attack = if (i < attackSamples) i.toDouble() / attackSamples.toDouble() else 1.0
-            val fundamental = sin(2.0 * PI * 880.0 * t) * exp(-11.5 * t)
-            val overtone = 0.35 * sin(2.0 * PI * 1318.5 * t) * exp(-16.0 * t)
-            val sample = (fundamental + overtone) * attack * clampedGain * 0.72
+            // Note 1: warm C5 with gentle 2nd harmonic
+            val n1Env = smoothAttack(t, 0.016) * exp(-11.0 * t)
+            val n1 = (sin(2.0 * PI * 523.25 * t) + 0.16 * sin(2.0 * PI * 1046.50 * t)) * n1Env
+            // Note 2: soft rising G5 overlapping the first note's decay
+            val n2 = if (t >= note2StartSec) {
+                val t2 = t - note2StartSec
+                val n2Env = smoothAttack(t2, 0.018) * exp(-8.5 * t2)
+                (sin(2.0 * PI * 783.99 * t2) + 0.12 * sin(2.0 * PI * 1567.98 * t2)) * n2Env * 0.92
+            } else 0.0
+            val tailEnv = if (totalSec - t < fadeOutSec) {
+                0.5 * (1.0 - cos(PI * ((totalSec - t).coerceAtLeast(0.0) / fadeOutSec)))
+            } else 1.0
+            val sample = (n1 + n2) * tailEnv * clampedGain * 0.52
             val scaled = (sample * Short.MAX_VALUE).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
             out[i] = scaled.toShort()
         }

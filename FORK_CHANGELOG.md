@@ -2,9 +2,9 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v1.4.1`（`3b9fbbbb5`，于 `2026-11-28` 合并 `62cc3f17f`）
+- **当前上游基线**：`v1.5.0` + `25a869721`（于 `2026-11-30` 合并上游 `main`，含 `v1.5.0` 与 Android 本地插件归档导入）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
-- **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（可与官方正式版并存）
+- **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
 
 ---
@@ -55,7 +55,8 @@
 ## 变更日志
 
 ### 2026-11-30
-- **暗屏任务完成后保持暗屏至系统锁屏 + 新增「应用内任务提示音」** — 优化 [MainActivity](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 闲置调暗收尾：保亮任务在暗屏期间结束后不再突然闪亮，直接维持暗屏直到系统自动息屏锁屏（触屏、切出或关闭暗屏开关仍瞬间恢复原亮度）；同时新增 [NotifyChimePolicy](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePolicy.kt) 与 [NotifyChimePlayer](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt)，在「设置 → 通知」提供 Android 应用内短提示音（`关闭 / 仅保亮期间 / 未看屏时` 三档、`低 / 中 / 高` 独立音量、`22:00–07:00` 夜间静音与试听），以通知音频流实时合成 0.28 秒柔和短「叮」，严格尊重静音/振动/勿扰模式与通话/语音状态，并抽象 `ChimeSource` 便于后续扩展自定义提示音。
+- **合并上游 `v1.5.0`（`25a869721`）、桌面更名为 `DSH Go+` 并柔化应用内提示音** — 零冲突同步上游 `v1.5.0` 及后续本地插件归档导入（含侧栏信息卡与 PR/CI 状态、小屋聊天记录、选区玻璃手柄、图片解码与内存优化、插件市场风险提示等）；将并行包（`io.github.ccch1mneyyy.dsh_app.test`）的桌面显示名从 `DSH Go 测试` 改为 **`DSH Go+`**（保留上游 4 套图标与开屏联动，覆盖升级零数据丢失）；同步更新 [NotifyChimePolicy](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePolicy.kt) 音色为柔和的 `C5 → G5` 双音余弦包络提示音（0.38 秒），消除单频高频「嘀」的突兀感。
+- **暗屏任务完成后保持暗屏至系统锁屏 + 新增「应用内任务提示音」** — 优化 [MainActivity](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 闲置调暗收尾：保亮任务在暗屏期间结束后不再突然闪亮，直接维持暗屏直到系统自动息屏锁屏（触屏、切出或关闭暗屏开关仍瞬间恢复原亮度）；同时新增 [NotifyChimePolicy](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePolicy.kt) 与 [NotifyChimePlayer](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt)，在「设置 → 通知」提供 Android 应用内短提示音（`关闭 / 仅保亮期间 / 未看屏时` 三档、`低 / 中 / 高` 独立音量、`22:00–07:00` 夜间静音与试听），以通知音频流实时合成柔和短提示音，严格尊重静音/振动/勿扰模式与通话/语音状态，并抽象 `ChimeSource` 便于后续扩展自定义提示音。
 
 ### 2026-11-29
 - **新增「闲置时调暗屏幕」子开关与 `chroot` 产物本机引擎回退读取** — 在「设置 → 后台保活 → 后台唤醒策略 → 前台保持亮屏」新增默认关闭的「闲置时调暗屏幕」子开关：保亮期间无触摸达到系统息屏时长的 3/4（15–45 秒）后仅将 [MainActivity](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 窗口压至最低暗光（`0.01f`，不改系统亮度、无需额外权限），任意触摸/切出应用/停止保亮瞬间恢复原亮度；在 [artifact_files.dart](app/lib/state/artifact_files.dart) 为本机直读 `resolveGuest` 失败时增加自动回退至本机引擎 HTTP `statFile`/`readFile` 读取路径，根治 `chroot` 写出的 `root:root`（无 SELinux MLS 分类）交付物在运行期间分享/打开/看图提示「找不到文件」的问题；同时在 [ChrootLaunch.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/ChrootLaunch.kt) 将常规停机清理超时放宽至 15 秒并纳入 `/home` 归还，保障切回 PRoot 时同样完整可读。
