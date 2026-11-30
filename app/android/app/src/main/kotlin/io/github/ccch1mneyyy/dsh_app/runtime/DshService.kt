@@ -108,11 +108,14 @@ class DshService : Service() {
             ACTION_PHONE_BACK -> {
                 // A tap on the live activity: back to the chat, as the floating bar's 回到 DSH Go — a task on
                 // the person's own screen pauses first, or it would go on tapping in DSH Go itself.
+                // Background-screen and pure Android Shell tasks don't touch the main screen, so keep running.
                 val taskId = intent.data?.takeIf { it.scheme == PHONE_TASK_SCHEME }?.schemeSpecificPart?.toLongOrNull()
                 if (taskId != null) {
                     val control = PhoneControl.get(this)
                     val live = control.liveTask()?.takeIf { it.id == taskId }
-                    if (live != null && !live.paused && control.background.previewTarget(taskId) == null) control.pauseTask(taskId, true)
+                    if (live != null && !live.paused && control.background.previewTarget(taskId) == null && !control.taskShellOnly(taskId)) {
+                        control.pauseTask(taskId, true)
+                    }
                     control.reopen(control.taskSession(taskId), null)
                 }
             }

@@ -2094,4 +2094,63 @@ class PhoneTaskSessionsTest {
         end("A")
     }
 
+    @Test fun pauseTimeoutReportsPausedInsteadOfUserStopped() {
+        assertFalse(invoke("A").isError)
+        val record = task("A")
+        record.tasks.setPaused(true)
+        val admission = admit("A")
+        val out = AtomicReference<ToolOutput?>()
+        val caller = Thread { out.set(sessions.run(admission, PhoneToolCatalog.APPS, emptyMap())) }
+        caller.start()
+        val waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (caller.state != Thread.State.TIMED_WAITING && caller.isAlive && System.nanoTime() < waitUntil) {
+            Thread.yield()
+        }
+        assertEquals(Thread.State.TIMED_WAITING, caller.state)
+        // Advance the synthetic clock past PAUSE_WAIT_MS while keeping MAX_TOTAL_MS remaining.
+        time.addAndGet(PhoneCore.PAUSE_WAIT_MS + 1)
+        caller.join(5_000)
+        assertFalse(caller.isAlive)
+        val result = checkNotNull(out.get())
+        assertTrue(result.isError)
+        assertEquals(PhoneCore.PAUSED_TIMEOUT_MESSAGE, result.text)
+        assertFalse(result.text.contains(PhoneTasks.STOPPED_MESSAGE))
+        assertEquals("paused", record.core.log.last()?.decision)
+        assertTrue(record.tasks.isPaused)
+        assertFalse(record.tasks.isStopped())
+        end("A")
+    }
+
+    @Test fun stopDuringPauseStillReportsUserStopped() {
+        assertFalse(invoke("A").isError)
+        val record = task("A")
+        record.tasks.setPaused(true)
+        val admission = admit("A")
+        val out = AtomicReference<ToolOutput?>()
+        val caller = Thread { out.set(sessions.run(admission, PhoneToolCatalog.APPS, emptyMap())) }
+        caller.start()
+        val waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (caller.state != Thread.State.TIMED_WAITING && caller.isAlive && System.nanoTime() < waitUntil) {
+            Thread.yield()
+        }
+        assertEquals(Thread.State.TIMED_WAITING, caller.state)
+        assertTrue(sessions.stop(record, "user"))
+        caller.join(5_000)
+        assertFalse(caller.isAlive)
+        val result = checkNotNull(out.get())
+        assertTrue(result.isError)
+        assertEquals(PhoneTasks.STOPPED_MESSAGE + "。", result.text)
+        end("A")
+    }
+
+    @Test fun shellOnlyFlagStaysTrueForPureAndroidShellAndClearsOnUiTool() {
+        val shellCall = sessions.run(admit("A"), PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "echo hi"))
+        assertTrue(shellCall.isError) // No synthetic executor installed; admission still tracked the tool.
+        val record = task("A")
+        assertTrue(sessions.isShellOnly(record))
+        assertFalse(invoke("A").isError)
+        assertFalse(sessions.isShellOnly(record))
+        end("A")
+    }
+
 }

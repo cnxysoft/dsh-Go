@@ -355,7 +355,15 @@ class PhoneTaskSessions(
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
             if (task.tasks.isPaused && !task.tasks.awaitResume(minOf(PhoneCore.PAUSE_WAIT_MS, remainingMs(admission)))) {
-                return if (remainingMs(admission) <= 0) deadlineOutput() else stopped()
+                return when {
+                    remainingMs(admission) <= 0 -> deadlineOutput()
+                    synchronized(lock) { !live(admission) || blocked(task) || task.closing } ||
+                        task.tasks.isStopped() || !task.tasks.isCurrent(owner) -> stopped()
+                    else -> {
+                        task.core.log.add(name, null, name, "paused")
+                        ToolOutput(PhoneCore.PAUSED_TIMEOUT_MESSAGE, isError = true)
+                    }
+                }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
             val preparation = if (replay == null) task.core.prepareCall(name, args, owner, localPromptMatched)
@@ -539,6 +547,7 @@ class PhoneTaskSessions(
     fun task(taskId: Long): Task? = all().firstOrNull { it.tasks.snapshot().id == taskId }
     fun all(): List<Task> = synchronized(lock) { entries.values.toList() }
     fun isBusy(task: Task): Boolean = synchronized(lock) { task.pending > 0 || task.running || task.closing || task.cancelling || task.cleanupFailed }
+    fun isShellOnly(task: Task): Boolean = synchronized(lock) { task.shellOnlyTask && !task.usedNonShell }
 
     /** Policy validation and in-memory publication share admission's linearization point.
      * Callbacks must only read/publish memory; persistence and notifications belong outside. */

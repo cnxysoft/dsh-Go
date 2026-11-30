@@ -664,6 +664,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
     fun taskState(taskId: Long): PhoneTasks? = sessions.task(taskId)?.tasks
     fun taskBusy(taskId: Long): Boolean = sessions.task(taskId)?.let(sessions::isBusy) == true
+    fun taskShellOnly(taskId: Long): Boolean = sessions.task(taskId)?.let(sessions::isShellOnly) == true
     fun taskSession(taskId: Long): String? = sessions.task(taskId)?.sessionId
     fun completedTask(taskId: Long, runId: String, generation: Long): PhoneTasks.Owner? = sessions.completed(taskId, runId, generation)
     fun taskOwnerCurrent(taskId: Long, owner: PhoneTasks.Owner): Boolean = sessions.ownerCurrent(taskId, owner)

@@ -362,8 +362,7 @@ class PhoneCore(
                     return if (tasks.isStopped() || !tasks.isActive) {
                         Out(PhoneTasks.STOPPED_MESSAGE + "。", error = true, summary = name, decision = "stopped")
                     } else {
-                        // l10n:keep agent tool result
-                        Out("用户暂停了手机操作，超过 10 分钟没有恢复。停下来，告诉用户可以恢复后再继续。", error = true, summary = name, decision = "paused")
+                        Out(PAUSED_TIMEOUT_MESSAGE, error = true, summary = name, decision = "paused")
                     }
                 }
             }
@@ -1705,6 +1704,8 @@ class PhoneCore(
         const val MAX_TOTAL_MS = 640_000L
         const val PAUSE_WAIT_MS = 600_000L
         const val HANDOFF_MS = 600_000L
+        // l10n:keep agent tool result
+        const val PAUSED_TIMEOUT_MESSAGE = "用户暂停了手机操作，超过 10 分钟没有恢复。停下来，告诉用户可以恢复后再继续。"
 
         /** Tools whose success means the agent got past whatever refused it before. */
         private val WRITES = setOf(FOCUS_TEXT, PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.TAP_XY, PhoneToolCatalog.OPEN)
