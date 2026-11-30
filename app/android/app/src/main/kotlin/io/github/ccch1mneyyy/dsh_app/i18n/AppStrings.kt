@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 import java.util.Locale
 
 /**
@@ -19,7 +20,7 @@ import java.util.Locale
 object AppStrings {
     /** The app's name as the phone shows it (`android:label` in AndroidManifest.xml), in every
      *  language: notification titles and their fallbacks. */
-    const val APP_NAME = "DSH Go"
+    val APP_NAME: String = BuildConfig.APP_NAME
 
     private const val PREFS = "FlutterSharedPreferences"
     private const val KEY = "flutter.app_language"

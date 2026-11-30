@@ -43,6 +43,11 @@ void main() {
     test('a retry that took words back starts over from where it now ends', () {
       expect(companionSpeakable('好。', 10, final_: false), ('', 2));
     });
+
+    test('does not split tilde ranges between digits while preserving the source offset', () {
+      const words = '角度 30～45°就够了~后面';
+      expect(companionSpeakable(words, 0, final_: false), ('角度 30～45°就够了~', 13));
+    });
   });
 
   group('CompanionPhoneLines', () {

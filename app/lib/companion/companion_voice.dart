@@ -238,6 +238,13 @@ class CompanionSpeaker {
   /// Queues [text] under [id]; [flush] first drops whatever she is saying.
   void speak(String id, String text, {bool flush = false}) {
     if (flush) stop();
+    final spoken = normalizeSpeechText(text);
+    if (spoken.isEmpty) {
+      Future.microtask(() {
+        if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.done, id));
+      });
+      return;
+    }
     if (_settings.source == CompanionVoiceSource.system) {
       // In order, each after the engine is up; a line it won't take ends as
       // an error, or whoever waits for its end would wait for good.
@@ -248,14 +255,14 @@ class CompanionSpeaker {
         if (!_phoneReady) await warmPhone();
         if (generation != _generation ||
             (_ohosOutput != null && !identical(ohosOutput, _ohosOutput())) ||
-            await _voice.speak(id, text, flush: flush, ohosCall: ohosCall)) {
+            await _voice.speak(id, spoken, flush: flush, ohosCall: ohosCall)) {
           return;
         }
         if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.error, id));
       });
       return;
     }
-    _queue.add(_Line(id, text, _generation, _fetch(_settings, text)));
+    _queue.add(_Line(id, spoken, _generation, _fetch(_settings, spoken)));
     unawaited(_pump());
   }
 
@@ -565,13 +572,15 @@ Iterable<String> companionSystemSpeechParts(String text, {int limit = _systemSpe
   }
 }
 
+final _companionSentenceEnd = RegExp(r'[。！？!?…\n]|(?:(?<![\d~～])[~～]+|[~～]+(?![\d~～]))');
+
 /// The sentences ready to be read aloud in [words] after [from]: up to the last
 /// sentence end, or all of it once [final_] (a reply that has finished).
 (String, int) companionSpeakable(String words, int from, {required bool final_}) {
   if (from >= words.length) return ('', words.length.clamp(0, from));
   final rest = words.substring(from);
   if (final_) return (rest.trim(), words.length);
-  final end = RegExp(r'[。！？!?…~～\n]').allMatches(rest).lastOrNull?.end;
+  final end = _companionSentenceEnd.allMatches(rest).lastOrNull?.end;
   if (end == null) return ('', from);
   return (rest.substring(0, end).trim(), from + end);
 }

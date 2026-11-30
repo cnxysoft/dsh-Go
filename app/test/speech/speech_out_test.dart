@@ -44,6 +44,35 @@ print('不读');
     });
 
     test('nothing readable is empty', () => expect(speakable('```\ncode\n```'), isEmpty));
+
+    test('normalizes ranges, comparisons, degrees, units, arrows, clock times, brackets and emoji', () {
+      expect(normalizeSpeechText('30–45°'), '30 到 45度');
+      expect(speakable('先坐起来 30–45°，喂完再坐 30 分钟'), '先坐起来 30 到 45度，喂完再坐 30 分钟');
+      expect(normalizeSpeechText('200-300ml，每天 3 次'), '200 到 300毫升，每天 3 次');
+      expect(normalizeSpeechText('角度 30—45°，也可 30-45° 或 30～45°'), '角度 30 到 45度，也可 30 到 45度 或 30 到 45度');
+      expect(normalizeSpeechText('体温 36.5–37.2°C，超过 38℃ 注意'), '体温 36.5 到 37.2摄氏度，超过 38摄氏度 注意');
+      expect(normalizeSpeechText('> 38℃ 或 ≥39℃，<= 35℃ 且 != 0，≈ 37℃ ± 0.5°C'),
+          '大于 38摄氏度 或 大于等于39摄氏度，小于等于 35摄氏度 且 不等于 0，约等于 37摄氏度 正负 0.5摄氏度');
+      expect(normalizeSpeechText('20:47 喂饭，-5°C 别出门，08:05 复查，20:00 睡'),
+          '20点47分 喂饭，零下5摄氏度 别出门，8点05分 复查，20点 睡');
+      expect(normalizeSpeechText('150ml 200mg 1.5kg 12cm 3mm 5km 400kcal'),
+          '150毫升 200毫克 1.5公斤 12厘米 3毫米 5公里 400千卡');
+      expect(normalizeSpeechText('设置 → 通知；30分 → 45分；20:00 -> 21:00'),
+          '设置，通知；30分 到 45分；20点 到 21点');
+      expect(normalizeSpeechText('1920×1080，10÷2，3+5，你&我，50%，10%–20%'),
+          '1920 乘 1080，10 除以 2，3 加 5，你和我，百分之50，百分之10 到 百分之20');
+      expect(normalizeSpeechText('屏幕 16:9，比例 4:3、21:9 和 16:10'), '屏幕 16比9，比例 4比3、21比9 和 16比10');
+      expect(normalizeSpeechText('2026-11-30 装 0.9.32 ✅ ⚠️'), '2026-11-30 装 0.9.32');
+      expect(normalizeSpeechText('（注意）先读《说明书》【重点】「提示」· 测试'), '注意先读说明书重点提示 测试');
+      // False-positive guards: dates, identifiers, tags, single-letter units, durations, DSH Go+.
+      expect(
+        normalizeSpeechText('html/xml 5G 01:23:45 3:30 pm utf-8 sha-256 x86-64 10m 3s 5g 2L DSH Go+ <div>'),
+        'html/xml 5G 01:23:45 3:30 pm utf-8 sha-256 x86-64 10m 3s 5g 2L DSH Go+ <div>',
+      );
+      // Idempotent across double normalization (markdown cleanup + chunker/speaker).
+      const sample = '先坐起来（30–45°），20:47 喝 150ml 温水（>= 37.5°C），-5℃ 别出门 ✅';
+      expect(normalizeSpeechText(normalizeSpeechText(sample)), normalizeSpeechText(sample));
+    });
   });
 
   group('SpeechChunker', () {
@@ -91,6 +120,23 @@ print('不读');
       final chunker = SpeechChunker(first: 4);
       chunker.add('门票是1,000元，3:30开门');
       expect(chunker.take(), ['门票是1,000元，']);
+      expect(chunker.take(final_: true), ['3点30分开门']);
+    });
+
+    test('long sentence fallback pause does not split clock time or tilde range, and streaming deltas normalize whole', () {
+      final longChunker = SpeechChunker(first: 12, max: 14);
+      longChunker.add('请记住，今晚20:47准时喝水。');
+      expect([...longChunker.take(), ...longChunker.take(final_: true)], ['请记住，', '今晚20点47分准时喝水。']);
+
+      final streamChunker = SpeechChunker(first: 8);
+      streamChunker.add('先坐起来 30–');
+      expect(streamChunker.take(), isEmpty);
+      streamChunker.add('45°，喂完再坐 30 分钟。');
+      expect(streamChunker.take(final_: true), ['先坐起来 30 到 45度，', '喂完再坐 30 分钟。']);
+
+      final tildeChunker = SpeechChunker(first: 4);
+      tildeChunker.add('角度 30～45°就够了~');
+      expect(tildeChunker.take(), ['角度 30 到 45度就够了~']);
     });
 
     test('pieces with no letters or digits are dropped', () {
@@ -201,6 +247,19 @@ print('不读');
       await pumpEventQueue();
       expect(audio.calls, contains('stop'));
       expect(speech.asked, ['第一句已经够长了。']);
+    });
+
+    test('normalizes symbols and ranges across streaming deltas before synthesis', () async {
+      final audio = FakeAudio();
+      final speech = FakeDeepSeek();
+      final out = DeepSeekOut(() async => speech, audio, call: true);
+      out
+        ..add('先坐起来 30–')
+        ..add('45°，20:47 喝 150ml 温水（37.5°C）。')
+        ..finish();
+      await pumpEventQueue();
+      expect(speech.asked, ['先坐起来 30 到 45度，', '20点47分 喝 150毫升 温水37.5摄氏度。']);
+      out.stop();
     });
   });
 }

@@ -49,7 +49,7 @@ jobs:
         run: >-
           ./gradlew --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
           --tests '*.PhoneAndroidShellTest' --tests '*.phone.shell.*' --tests '*.RootBackendTest'
-          --tests '*.PhoneFastActionsTest' --tests '*.PhoneToolSchemaTest' --tests '*.ChrootLaunchTest' --tests '*.PerformanceRulesTest' --tests '*.RuntimeWakePolicyTest' --tests '*.ScheduleAlarmCoordinatorTest' --tests '*.PrivilegedProcessCompatTest' --tests '*.NotifyChimePolicyTest'
+          --tests '*.PhoneFastActionsTest' --tests '*.PhoneToolSchemaTest' --tests '*.PhoneTaskSessionsTest' --tests '*.LauncherManifestTest' --tests '*.ChrootLaunchTest' --tests '*.PerformanceRulesTest' --tests '*.RuntimeWakePolicyTest' --tests '*.ScheduleAlarmCoordinatorTest' --tests '*.PrivilegedProcessCompatTest' --tests '*.NotifyChimePolicyTest'
       - name: Install widget-test fonts
         run: |
           dir="$RUNNER_TEMP/dsh-test-fonts"
@@ -59,9 +59,9 @@ jobs:
             curl -fLsS --retry 2 --max-time 60 "$base/NotoSansCJK-$face.ttc" -o "$dir/NotoSansCJK-$face.ttc"
           done
           echo "DSH_TEST_FONT_DIR=$dir" >> "$GITHUB_ENV"
-      - name: Android Shell and artifact fallback tests
+      - name: Android Shell, artifact fallback, and speech tests
         working-directory: app
-        run: flutter test --no-pub test/phone/android_shell test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart
+        run: flutter test --no-pub test/phone/android_shell test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart test/speech/speech_out_test.dart test/companion/companion_voice_test.dart
 
   runtime:
     runs-on: ubuntu-24.04

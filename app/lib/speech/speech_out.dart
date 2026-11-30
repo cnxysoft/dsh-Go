@@ -92,7 +92,7 @@ final _latin = RegExp(r'[A-Za-z0-9.,!?;:]');
 
 // ── Text ───────────────────────────────────────────────────────────────────
 
-final _fence = RegExp(r'```[\s\S]*?(```|$)');
+final _fence = RegExp(r'```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)');
 final _displayMath = RegExp(r'\$\$[\s\S]*?(\$\$|$)');
 final _image = RegExp(r'!\[[^\]]*\]\([^)]*\)');
 final _link = RegExp(r'\[([^\]]+)\]\([^)]*\)');
@@ -103,6 +103,109 @@ final _emphasis = RegExp(r'(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1');
 final _lineMarks = RegExp(r'^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d{1,3}[.)]\s+)', multiLine: true);
 final _tableRow = RegExp(r'^\s*\|.*\|\s*$', multiLine: true);
 final _rule = RegExp(r'^\s*([-*_]\s*){3,}$', multiLine: true);
+
+final _numericArrow = RegExp(
+  r'((?:\d+(?:\.\d+)?(?::\d{2})?)\s*(?:[分秒点时天周月年度℃°%]|°\s*[CcFf]|(?:ml|mL|mg|kg|cm|mm|km|kcal))?)\s*(?:->|=>|[→➔➜➡])\s*(?=\d)',
+);
+final _textArrow = RegExp(r'\s*(?:->|=>|[→➔➜➡])\s*');
+final _numberRange = RegExp(
+  r'(?<![\dA-Za-z._/-])(\d+(?:\.\d+)?)\s*(?:[–—~～]|-(?!\d+(?:\.\d+)?-))\s*(\d+(?:\.\d+)?)(?![\d._/-])',
+);
+final _percentRange = RegExp(r'(\d+(?:\.\d+)?)\s*%\s*[–—~～-]\s*(\d+(?:\.\d+)?)\s*%');
+final _negCelsius = RegExp(r'(?<![\dA-Za-z])-\s*(\d+(?:\.\d+)?)\s*(?:°\s*[Cc]|℃)');
+final _negFahrenheit = RegExp(r'(?<![\dA-Za-z])-\s*(\d+(?:\.\d+)?)\s*(?:°\s*[Ff]|℉)');
+final _gtSingle = RegExp(r'(?<![A-Za-z<=-])>(?=\s*[\d\u4e00-\u9fff+-])');
+final _ltSingle = RegExp(r'(?<![A-Za-z>=-])<(?=\s*[\d\u4e00-\u9fff+-])');
+final _mulBetweenDigits = RegExp(r'(?<=\d)\s*×\s*(?=\d)');
+final _divBetweenDigits = RegExp(r'(?<=\d)\s*÷\s*(?=\d)');
+final _plusBetweenDigits = RegExp(r'(?<=\d)\s*\+\s*(?=\d)');
+final _ampBetweenCjk = RegExp(r'(?<=[\u4e00-\u9fff])\s*&\s*(?=[\u4e00-\u9fff])');
+final _celsius = RegExp(r'(\d+(?:\.\d+)?)\s*(?:°\s*[Cc]|℃)');
+final _fahrenheit = RegExp(r'(\d+(?:\.\d+)?)\s*(?:°\s*[Ff]|℉)');
+final _degree = RegExp(r'(\d+(?:\.\d+)?)\s*°');
+final _kcal = RegExp(r'(\d+(?:\.\d+)?)\s*[kK][cC][aA][lL](?![A-Za-z0-9_])');
+final _milliliter = RegExp(r'(\d+(?:\.\d+)?)\s*[mM][lL](?![A-Za-z0-9_])');
+final _milligram = RegExp(r'(\d+(?:\.\d+)?)\s*[mM][gG](?![A-Za-z0-9_])');
+final _kilogram = RegExp(r'(\d+(?:\.\d+)?)\s*[kK][gG](?![A-Za-z0-9_])');
+final _centimeter = RegExp(r'(\d+(?:\.\d+)?)\s*[cC][mM](?![A-Za-z0-9_])');
+final _millimeter = RegExp(r'(\d+(?:\.\d+)?)\s*[mM][mM](?![A-Za-z0-9_])');
+final _kilometer = RegExp(r'(\d+(?:\.\d+)?)\s*[kK][mM](?![A-Za-z0-9_])');
+const _knownRatios = {
+  '16:9', '9:16', '4:3', '3:4', '3:2', '2:3',
+  '21:9', '18:9', '20:9', '5:4', '4:5', '1:1', '32:9', '16:10',
+};
+final _ratioPair = RegExp(r'(?<![\d:])(\d{1,2}):(\d{1,2})(?![\d:])');
+final _clockTime = RegExp(r'(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:]|\s*[aApP]\.?[mM]\b)');
+final _percent = RegExp(r'(\d+(?:\.\d+)?)\s*%');
+final _middleDot = RegExp(r'\s*·\s*');
+final _spokenBrackets = RegExp(r'[（）《》【】「」『』“”‘’]');
+final _emojiAndDecor = RegExp(
+  r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2500}-\u{25FF}\u{2022}\u{FE0E}\u{FE0F}\u{200D}]',
+  unicode: true,
+);
+final _multiSpace = RegExp(r'[ \t]{2,}');
+
+/// Normalizes symbols, ranges, comparisons, units, clock times and decorative
+/// characters that TTS engines otherwise misread (e.g. `30–45°` -> `30 到 45度`,
+/// `>=` -> `大于等于`, `20:47` -> `20点47分`, stripping `（）《》【】` and emoji).
+/// Idempotent so it is safe at both markdown cleanup and streaming utterance boundaries.
+String normalizeSpeechText(String text) {
+  final s = text
+      // 1. Arrows before comparison operators and range hyphens.
+      .replaceAllMapped(_numericArrow, (m) => '${m[1]} 到 ')
+      .replaceAll(_textArrow, '，')
+      // 2. Percent ranges and numeric ranges (protecting ISO dates and identifiers).
+      .replaceAllMapped(_percentRange, (m) => '百分之${m[1]} 到 百分之${m[2]}')
+      .replaceAllMapped(_numberRange, (m) => '${m[1]} 到 ${m[2]}')
+      // 3. Negative temperatures (after numeric ranges so `10-20°C` stays a range).
+      .replaceAllMapped(_negCelsius, (m) => '零下${m[1]}摄氏度')
+      .replaceAllMapped(_negFahrenheit, (m) => '零下${m[1]}华氏度')
+      // 4. Multi-char comparisons before single-char comparisons and arithmetic.
+      .replaceAll('>=', '大于等于')
+      .replaceAll('≥', '大于等于')
+      .replaceAll('<=', '小于等于')
+      .replaceAll('≤', '小于等于')
+      .replaceAll('!=', '不等于')
+      .replaceAll('≠', '不等于')
+      .replaceAll('≈', '约等于')
+      .replaceAll('±', '正负')
+      .replaceAll(_gtSingle, '大于')
+      .replaceAll(_ltSingle, '小于')
+      .replaceAll(_mulBetweenDigits, ' 乘 ')
+      .replaceAll(_divBetweenDigits, ' 除以 ')
+      .replaceAll(_plusBetweenDigits, ' 加 ')
+      .replaceAll(_ampBetweenCjk, '和')
+      // 5. Temperatures, angles and common multi-letter units after digits.
+      .replaceAllMapped(_celsius, (m) => '${m[1]}摄氏度')
+      .replaceAllMapped(_fahrenheit, (m) => '${m[1]}华氏度')
+      .replaceAllMapped(_degree, (m) => '${m[1]}度')
+      .replaceAll('℃', '摄氏度')
+      .replaceAll('℉', '华氏度')
+      .replaceAll('°', '度')
+      .replaceAllMapped(_kcal, (m) => '${m[1]}千卡')
+      .replaceAllMapped(_milliliter, (m) => '${m[1]}毫升')
+      .replaceAllMapped(_milligram, (m) => '${m[1]}毫克')
+      .replaceAllMapped(_kilogram, (m) => '${m[1]}公斤')
+      .replaceAllMapped(_centimeter, (m) => '${m[1]}厘米')
+      .replaceAllMapped(_millimeter, (m) => '${m[1]}毫米')
+      .replaceAllMapped(_kilometer, (m) => '${m[1]}公里')
+      // 6. Common aspect ratios before clock times, then clock times and percentages.
+      .replaceAllMapped(_ratioPair, (m) {
+        final pair = '${m[1]}:${m[2]}';
+        return _knownRatios.contains(pair) ? '${m[1]}比${m[2]}' : m[0]!;
+      })
+      .replaceAllMapped(_clockTime, (m) {
+        final hour = int.parse(m[1]!);
+        final minute = m[2]!;
+        return minute == '00' ? '$hour点' : '$hour点$minute分';
+      })
+      .replaceAllMapped(_percent, (m) => '百分之${m[1]}')
+      // 7. Middle dot, brackets/quotes, emoji & box-drawing decorations.
+      .replaceAll(_middleDot, ' ')
+      .replaceAll(_spokenBrackets, '')
+      .replaceAll(_emojiAndDecor, '');
+  return s.replaceAll(_multiSpace, ' ').trim();
+}
 
 /// [markdown] as it should sound: no code blocks, tables, images, links'
 /// addresses or formatting marks. (DeepSeek also filters on its side; other
@@ -120,11 +223,11 @@ String speakable(String markdown) {
       .replaceAllMapped(_inlineCode, (m) => m[1]!)
       .replaceAll(_lineMarks, '');
   s = s.replaceAllMapped(_emphasis, (m) => m[2]!);
-  return s.replaceAll(RegExp(r'\n{2,}'), '\n').trim();
+  return normalizeSpeechText(s.replaceAll(RegExp(r'\n{2,}'), '\n'));
 }
 
-final _sentenceEnd = RegExp(r'[。！？!?…~～；;\n]+|[.](?=\s)');
-final _pause = RegExp(r'[，,、：:）)」』]');
+final _sentenceEnd = RegExp(r'[。！？!?…；;\n]+|(?:(?<![\d~～])[~～]+|[~～]+(?![\d~～]))|[.](?=\s)');
+final _pause = RegExp(r'[，、：）)」』]|[,:](?=\s)');
 
 /// Where the first piece may end before its sentence does: a comma or a colon
 /// (an ASCII one only before a space, so 1,000 and 3:30 stay whole).
@@ -167,7 +270,7 @@ class SpeechChunker {
         if (!final_) break;
         cut = rest.length;
       }
-      final piece = rest.substring(0, cut).trim();
+      final piece = normalizeSpeechText(rest.substring(0, cut));
       rest = rest.substring(cut);
       if (piece.isNotEmpty && RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(piece)) {
         out.add(piece);
