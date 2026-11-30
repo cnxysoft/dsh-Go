@@ -48,6 +48,22 @@
         }
       }
     },
+    "android-request-image-lru.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js": {
+          "after": "51b45f84df1a8436064bf5406b976012cb6850e2f0b588e3998e2f2da250c9e4",
+          "before": "ca9e55f18d72cf0561da0a7220286a52e63d7cf3e660cff9e9241d578f48cd29"
+        },
+        "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
+          "after": "09748282114b6aa5b887678792cdcd2805b38b3ffb70ea347ffa2773ee9a2eb8",
+          "before": "a4a8c45b2eff368403f54d7d5bfec0dbcaf3e0b986664f6c22092ec64d0fb3c1"
+        },
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "ea54bb5b76b3d369e58ddcca5457bfaacbae1a82e211478a3e6e194e84bca94f",
+          "before": "012ab6f8d7ff0eb5dad7d838fd520d235ada0aa566cf743c6720a23ef849c374"
+        }
+      }
+    },
     "android-request-preview.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js": {
@@ -61,6 +77,14 @@
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
           "after": "2bcd47623eac9a43c422e4686d58d71f30ff54d20e47670513a5211db6b5ae6b",
           "before": "e344108b2a9061faffb23bbcd5c342525f8f98e91fb1806cc1258224a58b53c4"
+        }
+      }
+    },
+    "android-responses-before-stringify.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js": {
+          "after": "85a31f2f63578310e1b4e5efab5192ac0ef0e19421bb4666ead0eac353256261",
+          "before": "904b218cb90ab1d2a3ba98ef1f2791660484e8444d358601d33156949b121b2b"
         }
       }
     },
@@ -3282,7 +3306,9 @@
       "android-session-team-mode.diff",
       "android-request-preview.diff",
       "android-phone-prompt-correlation.diff",
-      "android-long-session-history-cache.diff"
+      "android-long-session-history-cache.diff",
+      "android-request-image-lru.diff",
+      "android-responses-before-stringify.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",

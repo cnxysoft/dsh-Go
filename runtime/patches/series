@@ -235,6 +235,8 @@ android-session-team-mode.diff
 android-request-preview.diff
 android-phone-prompt-correlation.diff
 android-long-session-history-cache.diff
+android-request-image-lru.diff
+android-responses-before-stringify.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.
 ohos-attachment-publication.diff
 ohos-attachment-diagnostic.diff

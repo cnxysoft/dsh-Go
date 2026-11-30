@@ -1,0 +1,137 @@
+# Bounded in-memory LRU cache for verified request images and WeakMap base64 reuse on Android.
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -943,6 +943,9 @@
+ const DEFAULT_IMAGE_COMPRESSION_CONCURRENCY = 2;
+ /** Maximum configurable native image transformations per store. */
+ const MAX_IMAGE_COMPRESSION_CONCURRENCY = 8;
++/** Bounded in-memory LRU cache for verified request images across warm turns. */
++const REQUEST_IMAGE_MEMORY_CACHE_MAX_BYTES = 32 * 1024 * 1024;
++const REQUEST_IMAGE_MEMORY_CACHE_MAX_ENTRIES = 128;
+ function abortReason(signal) {
+ 	const reason = signal.reason;
+ 	return reason instanceof Error ? reason : new Error("Attachment request cancelled with a non-Error reason.", { cause: reason });
+@@ -1015,6 +1018,8 @@
+ 	cacheRoot;
+ 	compression;
+ 	requestInflight = /* @__PURE__ */ new Map();
++	requestMemoryCache = /* @__PURE__ */ new Map();
++	requestMemoryCacheBytes = 0;
+ 	constructor(ctx, config) {
+ 		super(ctx);
+ 		const dshHome = resolveDshHome(config.dshHome);
+@@ -1078,10 +1083,49 @@
+ 	async readImageRequest(ref, target, signal) {
+ 		return this.requestVersion(ref, target, void 0, signal);
+ 	}
++	getCachedRequestVersion(key, ref) {
++		const entry = this.requestMemoryCache.get(key);
++		if (entry === void 0) return void 0;
++		if (entry.refMediaType !== ref.mediaType || entry.refWidth !== ref.width || entry.refHeight !== ref.height || entry.refBytes !== ref.bytes) return void 0;
++		this.requestMemoryCache.delete(key);
++		this.requestMemoryCache.set(key, entry);
++		return entry.result.attachment === ref ? entry.result : {
++			...entry.result,
++			attachment: ref
++		};
++	}
++	setCachedRequestVersion(key, ref, result) {
++		const bytes = result.data.byteLength;
++		if (bytes > REQUEST_IMAGE_MEMORY_CACHE_MAX_BYTES) return;
++		const existing = this.requestMemoryCache.get(key);
++		if (existing !== void 0) {
++			this.requestMemoryCache.delete(key);
++			this.requestMemoryCacheBytes -= existing.bytes;
++		}
++		while (this.requestMemoryCache.size > 0 && (this.requestMemoryCacheBytes + bytes > REQUEST_IMAGE_MEMORY_CACHE_MAX_BYTES || this.requestMemoryCache.size >= REQUEST_IMAGE_MEMORY_CACHE_MAX_ENTRIES)) {
++			const oldestKey = this.requestMemoryCache.keys().next().value;
++			const oldest = this.requestMemoryCache.get(oldestKey);
++			this.requestMemoryCache.delete(oldestKey);
++			this.requestMemoryCacheBytes -= oldest.bytes;
++		}
++		this.requestMemoryCache.set(key, {
++			refMediaType: ref.mediaType,
++			refWidth: ref.width,
++			refHeight: ref.height,
++			refBytes: ref.bytes,
++			bytes,
++			result
++		});
++		this.requestMemoryCacheBytes += bytes;
++	}
+ 	requestVersion(ref, target, stored, signal) {
+ 		signal?.throwIfAborted();
+ 		const variantId = requestImageVariantId(ref, target);
+ 		const key = String(variantId);
++		if (stored === void 0) {
++			const cached = this.getCachedRequestVersion(key, ref);
++			if (cached !== void 0) return Promise.resolve(cached);
++		}
+ 		let operation = this.requestInflight.get(key);
+ 		if (operation?.controller.signal.aborted) {
+ 			this.requestInflight.delete(key);
+@@ -1089,7 +1133,9 @@
+ 		}
+ 		if (operation === void 0) {
+ 			const shared = new SharedRequest((sharedSignal) => this.compression.run(async () => {
+-				return await readRequestImageFile(this.cacheRoot, stored ?? await this.readImage(ref, sharedSignal), target, sharedSignal);
++				const result = await readRequestImageFile(this.cacheRoot, stored ?? await this.readImage(ref, sharedSignal), target, sharedSignal);
++				if (stored === void 0) this.setCachedRequestVersion(key, ref, result);
++				return result;
+ 			}));
+ 			operation = shared;
+ 			this.requestInflight.set(key, shared);
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -1608,6 +1608,15 @@
+ }
+ const __dshDeepSeekAssistantCache = /* @__PURE__ */ new WeakMap();
+ const __dshDeepSeekTextInputCache = /* @__PURE__ */ new WeakMap();
++const __dshDeepSeekImageBase64Cache = /* @__PURE__ */ new WeakMap();
++function imageBytesBase64(data) {
++	let encoded = __dshDeepSeekImageBase64Cache.get(data);
++	if (encoded === void 0) {
++		encoded = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
++		__dshDeepSeekImageBase64Cache.set(data, encoded);
++	}
++	return encoded;
++}
+ function assistant(message, model, onReplayDegrade) {
+ 	const frozen = Object.isFrozen(message);
+ 	if (frozen) {
+@@ -1689,7 +1698,7 @@
+ 				source: {
+ 					type: "base64",
+ 					media_type: version.mediaType,
+-					data: Buffer.from(version.data).toString("base64")
++					data: imageBytesBase64(version.data)
+ 				}
+ 			} : {
+ 				type: "image",
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1240,6 +1240,15 @@
+ 		if (Object.isFrozen(message)) __dshValidHistoryCache.add(message);
+ 	}
+ }
++const __dshImageBase64Cache = /* @__PURE__ */ new WeakMap();
++function imageBytesBase64(data) {
++	let encoded = __dshImageBase64Cache.get(data);
++	if (encoded === void 0) {
++		encoded = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
++		__dshImageBase64Cache.set(data, encoded);
++	}
++	return encoded;
++}
+ function userContent(blocks, requestImages, resolveImageAccess) {
+ 	const cachedText = __dshPlainUserContentCache.get(blocks);
+ 	if (cachedText !== void 0) return cachedText;
+@@ -1259,7 +1268,7 @@
+ 			});
+ 			content.push({
+ 				type: "image",
+-				data: Buffer.from(version.data).toString("base64"),
++				data: imageBytesBase64(version.data),
+ 				mimeType: version.mediaType
+ 			});
+ 			break;

@@ -388,7 +388,9 @@ class PatchDsh(unittest.TestCase):
         # Android compatibility, native phone attribution, and long-session cache must not change the OHOS runtime.
         android_only = ["android-session-team-mode.diff", "android-request-preview.diff",
                         "android-phone-prompt-correlation.diff",
-                        "android-long-session-history-cache.diff"]
+                        "android-long-session-history-cache.diff",
+                        "android-request-image-lru.diff",
+                        "android-responses-before-stringify.diff"]
         self.assertEqual([name for name in android if name not in ohos], android_only)
         shared = [name for name in android if name not in android_only]
         self.assertEqual(ohos[:len(shared)], shared)

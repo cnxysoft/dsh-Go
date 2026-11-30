@@ -81,6 +81,13 @@ jobs:
         run: runtime/build-runtime.sh arm64-v8a
       - name: Verify the runtime
         run: python3 -I tooling/check_runtime_bundle.py arm64
+      - name: Runtime patch pins and Android cache/hook tests
+        run: |
+          python3 -I runtime/tests/test_patch_dsh.py
+          DSH_PREFIX=runtime/.work/arm64-v8a/dsh-prefix node --test \
+            runtime/tests/android-long-session-history-cache.test.mjs \
+            runtime/tests/android-request-image-lru.test.mjs \
+            runtime/tests/android-responses-before-stringify.test.mjs
       - name: Save runtime downloads
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
