@@ -129,6 +129,7 @@ const accountName = english ? 'Account menu' : '账号菜单';
 let activeId = s.active ?? sections[0]?.id ?? 'general';
 let dialogRequestedAt = s.opened ? t0 - (s.dialogMs ?? 16) : null;
 let menuRequestedAt = null;
+let drawerOpen = !s.inertSidebar;
 let pageEl;
 let dialogEl = null;
 const readyAfter = (at, ms) => at !== null && ms !== null && now - at >= (ms ?? 16);
@@ -163,9 +164,30 @@ function render() {
   if (entryReady && (s.entry || 'direct') === 'direct') {
     sidebarKids.push(button(settingsName, 'direct', openDialog, { 'aria-label': settingsName }));
   }
-  if (booted()) kids.push(new El('aside', { 'data-slot': 'sidebar' }, sidebarKids));
   if (entryReady && s.entry === 'account') {
-    kids.push(button(accountName, 'account', () => { menuRequestedAt = now; }, { 'aria-label': accountName }));
+    const accountBtn = button(accountName, 'account', () => {
+      // Mirrors DSH 0.2.2+ primitives Menu: dismisses immediately when its anchor sits inside [inert].
+      if (s.inertSidebar && !drawerOpen) return;
+      menuRequestedAt = now;
+    }, { 'aria-label': accountName });
+    if (s.inertSidebar) sidebarKids.push(accountBtn);
+    else kids.push(accountBtn);
+  }
+  if (booted()) {
+    const sidebarEl = new El('aside', { 'data-slot': 'sidebar' }, sidebarKids);
+    if (s.inertSidebar) {
+      kids.push(new El('div', drawerOpen ? {} : { inert: '' }, [sidebarEl]));
+      if (!s.noOpener) {
+        kids.push(button(
+          english ? 'Open sidebar' : '打开侧边栏',
+          'sidebar opener',
+          () => { setTimer(() => { drawerOpen = true; render(); }, s.drawerMs ?? 16); },
+          { 'data-sidebar-opener': 'true', 'aria-label': english ? 'Open sidebar' : '打开侧边栏' },
+        ));
+      }
+    } else {
+      kids.push(sidebarEl);
+    }
   }
   if (readyAfter(menuRequestedAt, s.menuMs)) {
     kids.push(new El('div', { role: 'menu' }, [button(settingsName, 'menu settings', openDialog, { role: 'menuitem' })]));

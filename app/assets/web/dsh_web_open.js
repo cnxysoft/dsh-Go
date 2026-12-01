@@ -230,17 +230,40 @@
     return value !== null && value !== 'false';
   }
 
+  function isInert(el) {
+    for (var p = el; p; p = p.parentElement) {
+      if (p.hasAttribute && (p.hasAttribute('inert') || p.hasAttribute('hidden'))) return true;
+    }
+    return false;
+  }
+
+  function settingsEntry() {
+    if (settingsDialog()) return { opened: true };
+    var direct = byName(sidebar(), 'button', LABELS.settingsButton);
+    if (direct) return { button: direct };
+    var account = byName(document, 'button', LABELS.accountMenu);
+    return account ? { button: account, menu: true } : null;
+  }
+
   async function openSettings(r, key, names, pkg) {
     // The sidebar can mount before remote access registers either launcher.
     // Wait for both alternatives, rather than committing to the account menu.
-    var way = await waitFor(function () {
-      if (settingsDialog()) return { opened: true };
-      var direct = byName(sidebar(), 'button', LABELS.settingsButton);
-      if (direct) return { button: direct };
-      var account = byName(document, 'button', LABELS.accountMenu);
-      return account ? { button: account, menu: true } : null;
-    }, 8000, r);
+    var way = await waitFor(settingsEntry, 8000, r);
     if (!way) return false;
+    if (!way.opened && isInert(way.button)) {
+      // DSH 0.2.2+ below 768px keeps the collapsed sidebar drawer inert, and
+      // primitives' Menu dismisses itself immediately when its anchor sits
+      // inside [inert] / [hidden]. Open the official drawer before pressing it.
+      var opener = document.querySelector('button[data-sidebar-opener]') ||
+        byName(document, 'button', LABELS.openSidebar);
+      if (opener && press(r, opener)) {
+        var ready = await waitFor(function () {
+          var next = settingsEntry();
+          return next && (next.opened || !isInert(next.button)) ? next : null;
+        }, 2000, r);
+        if (ready) way = ready;
+      }
+    }
     if (!way.opened) {
       if (!press(r, way.button)) return false;
       if (way.menu) {

@@ -160,7 +160,9 @@ object ChrootLaunch {
             appendLine("no_sym \"\$ROOTFS\"")
             appendLine("[ -d \"\$ROOTFS\" ] || { echo \"chroot: rootfs missing\" >&2; exit 1; }")
             // Sever mount propagation so private binds never leak into Android's host mount table.
-            appendLine("$MOUNT_BIN --make-rslave / 2>/dev/null || $MOUNT_BIN -o rslave / 2>/dev/null || $MOUNT_BIN --make-rprivate / 2>/dev/null || $MOUNT_BIN -o rprivate / 2>/dev/null")
+            // Android toybox mount rejects 1-arg `--make-rslave /` ("bad /etc/fstab"); `-t none -o rslave none /`
+            // passes MS_SLAVE|MS_REC directly to mount(2) without reading fstab or creating a bind mount.
+            appendLine("$MOUNT_BIN -t none -o rslave none / 2>/dev/null || $MOUNT_BIN -t none -o rprivate none / 2>/dev/null || $MOUNT_BIN --make-rslave / 2>/dev/null || $MOUNT_BIN --make-rprivate / 2>/dev/null")
             appendLine("set -f")
             appendLine("while IFS= read -r _mi; do")
             appendLine("  set -- \$_mi")

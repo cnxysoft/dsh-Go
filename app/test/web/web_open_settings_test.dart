@@ -80,7 +80,25 @@ void main() {
         expect(pressed(out), ['account', 'menu settings', 'section:memo']);
         expect((presses(out)[1]['at']! as int) - (presses(out)[0]['at']! as int), greaterThanOrEqualTo(500));
       }, skip: skip);
+
+      test('$locale inert mobile sidebar drawer opens before pressing account menu', () async {
+        final out = await page({
+          'entry': 'account',
+          'inertSidebar': true,
+          'drawerMs': 120,
+          'menuMs': 100,
+          'locale': locale,
+        });
+        landed(out, 'memo');
+        expect(pressed(out), ['sidebar opener', 'account', 'menu settings', 'section:memo']);
+      }, skip: skip);
     }
+
+    test('inert mobile sidebar drawer without opener fails cleanly instead of hanging', () async {
+      final out = await page({'entry': 'account', 'inertSidebar': true, 'noOpener': true});
+      missed(out);
+      expect(pressed(out), ['account']);
+    }, skip: skip);
 
     test('an already open dialog is reused without pressing an opener', () async {
       final out = await page({'opened': true});

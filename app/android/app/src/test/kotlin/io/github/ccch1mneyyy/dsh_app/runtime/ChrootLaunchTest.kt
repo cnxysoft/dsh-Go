@@ -56,6 +56,7 @@ class ChrootLaunchTest {
         assertFalse(plan.argv.joinToString(" ").contains("sk-secret-123"))
         assertEquals(mapOf("PATH" to "/system/bin:/system/xbin", "HOME" to "/files"), plan.environment)
 
+        assertTrue(plan.stdinScript.contains("-t none -o rslave none /"))
         assertTrue(plan.stdinScript.contains("--make-rslave"))
         assertFalse(plan.stdinScript.contains("--make-rprivate / 2>/dev/null || true"))
         assertTrue(plan.stdinScript.contains("/proc/self/mountinfo"))

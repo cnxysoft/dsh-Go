@@ -57,6 +57,12 @@
 ## 变更日志
 
 ### 2026-12-01
+- **修复手机窄屏（`< 768px`）插件 WebUI 设置页（`settings.section` 网页岛）与设置深链打不开**：
+  - 根因：DSH `0.2.2-rc.1` 在 `< 768px` 启用内置移动侧栏抽屉并将折叠态 `sidebarCol` 标记为 `inert`，而 `@deepseek-ai/dsh-client-ui-primitives` 的 `Menu` 在锚点位于 `[inert], [hidden]` 内时会首帧立即自闭；导致 `dsh_web_open.js` 的 `openSettings` 点击账号菜单后菜单瞬间关闭，所有 `settings.section` 网页岛 15 秒超时回退「在网页版打开」。
+  - 修复：[dsh_web_open.js](app/assets/web/dsh_web_open.js) 在设置入口位于 `[inert]` / `[hidden]` 内时先点官方抽屉按钮（`button[data-sidebar-opener]`）展开侧栏，等解除 `inert` 后再点账号菜单打开设置；补充 [settings_page_harness.mjs](app/test/web/support/settings_page_harness.mjs) 与 [web_open_settings_test.dart](app/test/web/web_open_settings_test.dart) 单测。
+- **修复 Android 17 `toybox mount` 传播隔离兼容（Root `chroot` 启动）**：
+  - 根因：Android 17 `toybox 0.8.13-android` 对单参数 `mount --make-rslave /` 与 `mount -o rslave /` 会报 `bad /etc/fstab` 失败，导致开启挂载传播隔离检查后 `chroot` 退出并回退 `tawcroot`。
+  - 修复：[ChrootLaunch.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/ChrootLaunch.kt) 优先使用不依赖 `/etc/fstab` 的 `mount -t none -o rslave none /`（并保留 `rprivate` 与 util-linux `--make-rslave/--make-rprivate` 回退）解除挂载传播，并更新 [ChrootLaunchTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/ChrootLaunchTest.kt)。
 - **全量安全审计加固（1 P0 + 13 P1 + 12 P2）+ TTS 三类符号归并升级**：
   - **Root `chroot` 与宿主安全**：用 App 私有 `SharedPreferences`（`chrootDirty` / `chrootRootfsTouched`）替代 Guest 可写 PID 文件作为 `su` 清理触发源；在 `ChrootLaunch.prepare()`、`cleanupScript()` 与 `HostMounts` 逐级校验 `[ ! -L ... ]` 拒绝符号链接劫持；移除挂载传播解耦 `|| true` 并逐条校验 `/proc/self/mountinfo` 中 `/` 及 `$ROOTFS` 全部前缀挂载点不再含 `shared:`；移除 `awk` 依赖、`reset` 启用 `fullRootfs = true`（含顶层隐藏目录）并校验清理返回值；`stopAndCleanup()` 输出重定向 `/dev/null` 防管道写满死锁；回退 PRoot 时立即撤销 `PhoneBridge` / `SiwcStoreBridge` 的 `allowRootPeer`；[GuestFiles.resolve()](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/files/GuestFiles.kt) 移除 `hostMounts`/`phoneRoot` 符号链接早退绕过，统一重映射后走段校验与 `NOFOLLOW_LINKS`。
   - **唤醒策略与宿主生命周期**：修复 `DshService` `ACTION_INSTALL` 过早调用 `evaluateWakePolicy` 导致安装期未持 WakeLock；全链路改用 `SystemClock.elapsedRealtime()` 单调时钟与 `inFlightProbes` 计数；`ACTION_STOP` 与冷启失败同步清持久化闹钟并屏蔽过期探针回调；桥接失败不再重挂过期时间戳；`MainActivity.onStop()` 核对当前实例防旧实例覆盖；`NotifyChimePlayer` 补齐 `close()` 与并发节流。
