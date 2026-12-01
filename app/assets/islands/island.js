@@ -90,7 +90,7 @@
         try { el = find(); } catch (e) {}
         if (el) return resolve(el);
         if (Date.now() > until) return resolve(null);
-        setTimeout(tick, 120);
+        setTimeout(tick, 40);
       })();
     });
   }
@@ -1326,7 +1326,7 @@
       if (opened === 'hop') return; // the page reloads into the conversation
       // A keyed slot swaps its occupant a render after the click: let it, so
       // the previous one (the conversation in `main`) isn't taken for ours.
-      if (cfg.target && (cfg.target.web || cfg.target.then)) await sleep(cfg.settleMs || 150);
+      if (cfg.target && (cfg.target.web || cfg.target.then)) await sleep(cfg.settleMs || 60);
       st.phase = 'waiting';
       step('opened ' + opened);
       outlet = await waitFor(function () { return findAny(cfg); }, attempt < 2 ? 1500 : (cfg.slotMs || 3000));

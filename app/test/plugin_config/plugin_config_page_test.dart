@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/plugins/seams/seams.dart' show SeatInventory, SlotOccupant, Slots, seatInventoryProvider;
 import 'package:dsh_app/state/plugin_config/plugin_config_memory.dart';
 import 'package:dsh_app/state/plugin_config/plugin_config_state.dart';
 import 'package:dsh_app/state/plugins_state.dart' show installedPluginsProvider;
@@ -171,9 +172,40 @@ void main() {
 
     await _open(tester, 'nested', api);
     expect(find.text('暂不支持在这里设置'), findsOneWidget);
+    expect(find.text('在网页版设置'), findsNothing);
     expect(api.calls, isNot(contains(('read', 'nested'))), reason: 'not asked for a form it cannot give');
     await _open(tester, 'clock', api);
     expect(find.text('插件没有在运行'), findsOneWidget);
+  });
+
+  testWidgets('an unsupported entry with a web settings slot offers 在网页版设置', (tester) async {
+    final api = MemoryPluginConfigApi([translatorEntry()], lazy: true)
+      ..unavailable['weather'] = ('unsupported', 'unsupported-schema');
+    final opened = <DshWebTarget>[];
+    await pumpPage(
+      tester,
+      const PluginConfigPage(ns: 'weather'),
+      overrides: [
+        ...configOverrides(api),
+        seatInventoryProvider.overrideWithValue(
+          const SeatInventory(
+            webReachable: true,
+            occupancy: {
+              Slots.settingsSection: [
+                SlotOccupant(slot: Slots.settingsSection, package: '@acme/dsh-weather', cell: 'weather'),
+              ],
+            },
+          ),
+        ),
+        seatWebOpenerProvider.overrideWithValue((context, ref, target) => opened.add(target)),
+      ],
+    );
+    expect(find.text('暂不支持在这里设置'), findsOneWidget);
+    final openWeb = find.text('在网页版设置');
+    expect(openWeb, findsOneWidget);
+    await tester.tap(openWeb);
+    await settle(tester);
+    expect(opened.single.pluginItem, ['天气', 'Weather', '@acme/dsh-weather']);
   });
 
   testWidgets('DSH\'s own entry, listed and configurable on the Host: not drawn, not read', (tester) async {

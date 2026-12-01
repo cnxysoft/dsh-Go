@@ -28,7 +28,7 @@ abstract final class IslandBudgetRules {
 
   /// An island off screen stays warm this long (back and forth between a
   /// page and its island costs no reload).
-  static const hiddenGrace = Duration(seconds: 30);
+  static const hiddenGrace = Duration(seconds: 120);
 
   /// In the background islands pause, then all of them go.
   static const backgroundGrace = Duration(seconds: 60);

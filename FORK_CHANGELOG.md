@@ -57,6 +57,12 @@
 ## 变更日志
 
 ### 2026-12-01
+- **插件 WebUI 设置页通用自动适配（`SchemaConfigAdapter` 回退网页岛）+ 网页岛打开提速**：
+  - 根因：当插件通过 `/dsh-go/v1/plugin-config` 返回不可原生配置（如 schema 含 `z.any()` 报 `unsupported-schema`）或只读锁定（如 `cordis.patch.yml` 覆盖报 `overridden`）时，`SeatInventory.from` 仅查了 `settings/describe` 的 volatile 字段，仍被 `SchemaConfigAdapter` 抢占跳进 `PluginConfigPage`，导致出现「全灰无法点击」或死胡同「暂不支持在这里设置」，无法直达插件自带 WebUI。
+  - 修复：
+    - [seat_inventory.dart](app/lib/plugins/seams/seat_inventory.dart) 与 [seat_state.dart](app/lib/plugins/seams/seat_state.dart) 接入 `pluginConfigProvider` 条目状态：对 `!configurable` 或「本机/SSH 可达 Web 且 `readOnly`」的插件命名空间自动让出原生表单，使 `SeatPlanner` 自动回退到插件自带 WebUI 网页岛（无需手动配置 `ui.json`；Relay 离线无法开 Web 时保留只读原生页）。
+    - [plugin_config_page.dart](app/lib/ui/plugins/config/plugin_config_page.dart) 在 `_unavailable`（「暂不支持在这里设置」）页对带 WebUI 占位的插件提供「在网页版设置」直达按钮，避免死胡同。
+    - 提速网页岛与设置跳转：[dsh_web_open.js](app/assets/web/dsh_web_open.js) 与 [island.js](app/assets/islands/island.js) `waitFor` 轮询步进从 `120ms` 降至 `40ms`、`settleMs` 默认从 `150ms` 降至 `60ms`，[island_budget.dart](app/lib/ui/plugins/islands/island_budget.dart) 前台离屏保活 `hiddenGrace` 从 `30s` 延至 `120s`（后台清理与内存压力淘汰策略不变），显著缩短首次与重复进入延迟；补充 [seat_inventory_test.dart](app/test/plugins/seams/seat_inventory_test.dart) 与 [plugin_config_page_test.dart](app/test/plugin_config/plugin_config_page_test.dart) 单测并纳入 Fork CI。
 - **修复手机窄屏（`< 768px`）插件 WebUI 设置页（`settings.section` 网页岛）与设置深链打不开**：
   - 根因：DSH `0.2.2-rc.1` 在 `< 768px` 启用内置移动侧栏抽屉并将折叠态 `sidebarCol` 标记为 `inert`，而 `@deepseek-ai/dsh-client-ui-primitives` 的 `Menu` 在锚点位于 `[inert], [hidden]` 内时会首帧立即自闭；导致 `dsh_web_open.js` 的 `openSettings` 点击账号菜单后菜单瞬间关闭，所有 `settings.section` 网页岛 15 秒超时回退「在网页版打开」。
   - 修复：[dsh_web_open.js](app/assets/web/dsh_web_open.js) 在设置入口位于 `[inert]` / `[hidden]` 内时先点官方抽屉按钮（`button[data-sidebar-opener]`）展开侧栏，等解除 `inert` 后再点账号菜单打开设置；补充 [settings_page_harness.mjs](app/test/web/support/settings_page_harness.mjs) 与 [web_open_settings_test.dart](app/test/web/web_open_settings_test.dart) 单测。

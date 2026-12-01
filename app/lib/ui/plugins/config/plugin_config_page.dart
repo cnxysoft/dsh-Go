@@ -229,7 +229,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
 
   /// Why there is no form: the Host's reason for an entry it lists, else the
   /// plugin is not running.
-  Widget _unavailable(BuildContext context, PluginConfigEntry? entry) {
+  Widget _unavailable(BuildContext context, PluginConfigEntry? entry, {required String title, List<PluginBundle>? bundles}) {
     final l10n = context.l10n;
     return switch ((entry?.state, entry?.reason)) {
       (null, _) || ('inactive', _) || (_, 'not-active') => FeatureMessage(
@@ -238,14 +238,16 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
         body: l10n.engineSettingsEnablePlugin,
       ),
       ('failed', _) => FeatureMessage(icon: AppIcons.error, title: l10n.pluginConfigNotStarted),
-      _ => FeatureMessage(icon: AppIcons.unsupported, title: l10n.pluginConfigUnsupported),
+      _ => FeatureMessage(
+        icon: AppIcons.unsupported,
+        title: l10n.pluginConfigUnsupported,
+        action: _hasWebSlot(bundles) ? (l10n.pluginConfigOpenWeb, () => unawaited(_openWeb(title, bundles))) : null,
+      ),
     };
   }
 
-  /// The plugin ships a settings page of its own in DSH Web (it said so, or
-  /// the web client reported it in a config slot).
-  bool _hasWebPage(PluginConfigForm form, List<PluginBundle>? bundles) {
-    if (form.prefersOwnPage) return true;
+  /// The web client reported this bundle in a config slot.
+  bool _hasWebSlot(List<PluginBundle>? bundles) {
     final owner = pluginConfigBundleOf(bundles, ns);
     if (owner == null) return false;
     final occupancy = ref.watch(seatInventoryProvider)?.occupancy;
@@ -256,6 +258,10 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
       ...?occupancy[Slots.settingsSection],
     ].any((o) => o.package == owner.name && (o.slot != Slots.rowConfig || o.cell.endsWith('#$ns')));
   }
+
+  /// The plugin ships a settings page of its own in DSH Web (it said so, or
+  /// the web client reported it in a config slot).
+  bool _hasWebPage(PluginConfigForm form, List<PluginBundle>? bundles) => form.prefersOwnPage || _hasWebSlot(bundles);
 
   /// A save is reloading the plugin, or a live write is on its way.
   bool _busy(PluginConfigState? state) =>
@@ -427,7 +433,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
           else if (state.lazy && (state.entries[ns]?.configurable ?? false))
             const FeatureLoading()
           else
-            _unavailable(context, state.entries[ns]),
+            _unavailable(context, state.entries[ns], title: title, bundles: bundles),
         ],
       );
     }

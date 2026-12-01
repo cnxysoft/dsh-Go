@@ -1,4 +1,6 @@
 import 'package:dsh_app/plugins/seams/seams.dart';
+import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/plugin_config/plugin_config_api.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -112,6 +114,89 @@ void main() {
       ]);
       expect(inventory.routeGuard, isTrue);
       expect(inventory.occupancyStale, isFalse);
+    });
+
+    test('unsupported or read-only bridge entries yield to web islands when web is reachable', () {
+      final combined = ClientInventory.combine(bundles: _bundles, boot: _boot, bridge: _bridge());
+      final namespaces = {'pet': _ns('pet'), 'pet-voice': _ns('pet-voice'), 'cost-meter': _ns('cost-meter')};
+
+      final unsupported = SeatInventory.from(
+        combined,
+        namespaces: namespaces,
+        pluginConfigEntries: const {
+          'pet': PluginConfigEntry(
+            'pet',
+            package: 'dsh-pet',
+            state: 'unsupported',
+            configurable: false,
+            reason: 'unsupported-schema',
+          ),
+          'pet-voice': PluginConfigEntry('pet-voice', package: 'dsh-pet', configurable: true, writable: true),
+          'cost-meter': PluginConfigEntry(
+            'cost-meter',
+            package: 'dsh-cost-meter',
+            configurable: true,
+            writable: false,
+            reason: 'overridden',
+          ),
+        },
+        webReachable: true,
+      );
+      expect(unsupported.infoOf('dsh-pet').configNamespaces, ['pet-voice']);
+      expect(unsupported.infoOf('dsh-pet').fallbackNamespaces, ['pet']);
+      expect(unsupported.infoOf('dsh-cost-meter').configNamespaces, isEmpty);
+      expect(unsupported.infoOf('dsh-cost-meter').fallbackNamespaces, ['cost-meter']);
+
+      // When all rows of a settings.section occupant are blocked, SchemaConfigAdapter yields to an island.
+      final blockedPet = SeatInventory.from(
+        combined,
+        namespaces: {'pet': _ns('pet')},
+        pluginConfigEntries: const {
+          'pet': PluginConfigEntry(
+            'pet',
+            package: 'dsh-pet',
+            state: 'unsupported',
+            configurable: false,
+            reason: 'unsupported-schema',
+          ),
+        },
+        webReachable: true,
+      );
+      final sectionPlan = SlotAdapterRegistry.standard().plan(
+        Slots.settingsSection,
+        blockedPet.occupantsFor(Slots.settingsSection),
+        const SeatContext(host: HostRef.local, placement: SeatPlacement.page, webAvailable: true),
+        budget: const OpenIslandBudget(),
+        overrides: SeatOverrides.none,
+        inventory: blockedPet,
+      );
+      expect(sectionPlan, hasLength(1));
+      expect(sectionPlan.single.mode, SeatMode.island);
+
+      // On relay (!webReachable), read-only entries keep native read-only forms while unsupported ones stay excluded.
+      final relay = SeatInventory.from(
+        combined,
+        namespaces: {'pet': _ns('pet'), 'cost-meter': _ns('cost-meter')},
+        pluginConfigEntries: const {
+          'pet': PluginConfigEntry(
+            'pet',
+            package: 'dsh-pet',
+            state: 'unsupported',
+            configurable: false,
+            reason: 'unsupported-schema',
+          ),
+          'cost-meter': PluginConfigEntry(
+            'cost-meter',
+            package: 'dsh-cost-meter',
+            configurable: true,
+            writable: false,
+            reason: 'overridden',
+          ),
+        },
+        webReachable: false,
+      );
+      expect(relay.infoOf('dsh-pet').configNamespaces, isEmpty);
+      expect(relay.infoOf('dsh-cost-meter').configNamespaces, ['cost-meter']);
     });
   });
 

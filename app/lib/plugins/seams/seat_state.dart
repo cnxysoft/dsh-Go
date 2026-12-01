@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/connection_state.dart';
 import '../../state/engine_settings_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/plugin_config/plugin_config_state.dart' show pluginConfigProvider;
 import '../../state/plugins_state.dart';
 import '../../ui/plugins/islands/island_host.dart' show liveIslandBudgetProvider;
 import '../../ui/plugins/seats/seat_island.dart';
@@ -61,9 +62,11 @@ final seatInventoryProvider = Provider.autoDispose<SeatInventory?>((ref) {
   final boot = ref.watch(webBootProvider.select((s) => s.value));
   final bridge = ref.watch(bridgeInventoryProvider.select((s) => s.value));
   final namespaces = ref.watch(engineSettingsProvider.select((s) => s.value?.namespaces));
+  final pluginConfigEntries = ref.watch(pluginConfigProvider.select((s) => s.value?.entries));
   return SeatInventory.from(
     ClientInventory.combine(bundles: bundles, boot: boot, bridge: bridge),
     namespaces: namespaces,
+    pluginConfigEntries: pluginConfigEntries,
     webReachable: client.canReadWebBoot,
     nativePanels: ref.watch(nativePanelsProvider),
   );

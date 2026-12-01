@@ -5,6 +5,7 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../state/plugin_config/plugin_config_api.dart' show PluginConfigEntry;
 import '../../ui/engine_settings/engine_settings_page.dart' show isPluginForm;
 import '../../ui/engine_settings/schema_form.dart' show schemaSections;
 import '../native/native_model.dart' show NativePanel;
@@ -35,11 +36,23 @@ class SeatInventory {
   static String? nativePanelId(String cell) =>
       cell.startsWith(nativeCellPrefix) ? cell.substring(nativeCellPrefix.length) : null;
 
+  /// Whether the native plugin-config page cannot edit [entry]: either the
+  /// bridge cannot represent its schema (`!configurable`, e.g. `z.any()`), or
+  /// the entry is read-only (e.g. overridden by `cordis.patch.yml`) while the
+  /// host can still serve the plugin's own WebUI.
+  static bool _nativeConfigBlocked(PluginConfigEntry? entry, {required bool webReachable}) {
+    if (entry == null) return false;
+    if (!entry.configurable) return true;
+    return webReachable && entry.readOnly;
+  }
+
   /// [inventory] with each package's drawable settings namespaces taken from
-  /// [namespaces] (`settings/describe`, null while unknown).
+  /// [namespaces] (`settings/describe`, null while unknown) and filtered by
+  /// [pluginConfigEntries] (`/dsh-go/v1/plugin-config`, null while unknown).
   factory SeatInventory.from(
     ClientInventory inventory, {
     Map<String, SettingsNamespaceView>? namespaces,
+    Map<String, PluginConfigEntry>? pluginConfigEntries,
     bool webReachable = false,
     String locale = 'zh',
     List<NativePanel> nativePanels = const [],
@@ -62,12 +75,19 @@ class SeatInventory {
             configNamespaces: [
               if (namespaces != null)
                 for (final row in p.rowIds)
-                  if (namespaces[row] case final view? when isPluginForm(view)) row,
+                  if (namespaces[row] case final view?
+                      when isPluginForm(view) &&
+                          !_nativeConfigBlocked(pluginConfigEntries?[row], webReachable: webReachable))
+                    row,
             ],
             fallbackNamespaces: [
               if (namespaces != null)
                 for (final row in p.rowIds)
-                  if (namespaces[row] case final view? when !isPluginForm(view) && schemaSections(view).isNotEmpty) row,
+                  if (namespaces[row] case final view?
+                      when (!isPluginForm(view) ||
+                              _nativeConfigBlocked(pluginConfigEntries?[row], webReachable: webReachable)) &&
+                          schemaSections(view).isNotEmpty)
+                    row,
             ],
             panels: p.panels,
             pet: p.pet,

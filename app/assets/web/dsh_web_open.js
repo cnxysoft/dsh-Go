@@ -109,7 +109,7 @@
         try { el = find(); } catch (e) {}
         if (el) return resolve(el);
         if (Date.now() > until) return resolve(null);
-        setTimeout(tick, 120);
+        setTimeout(tick, 40);
       })();
     });
   }

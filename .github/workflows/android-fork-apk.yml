@@ -59,9 +59,11 @@ jobs:
             curl -fLsS --retry 2 --max-time 60 "$base/NotoSansCJK-$face.ttc" -o "$dir/NotoSansCJK-$face.ttc"
           done
           echo "DSH_TEST_FONT_DIR=$dir" >> "$GITHUB_ENV"
-      - name: Android Shell, artifact fallback, and speech tests
+      - name: Android Shell, artifact fallback, speech, and plugin seam tests
         working-directory: app
-        run: flutter test --no-pub test/phone/android_shell test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart test/speech/speech_out_test.dart test/companion/companion_voice_test.dart
+        run: |
+          flutter analyze --no-pub lib/plugins/seams lib/ui/plugins/config lib/ui/plugins/islands test/plugins/seams/seat_inventory_test.dart test/plugin_config/plugin_config_page_test.dart
+          flutter test --no-pub test/phone/android_shell test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart test/speech/speech_out_test.dart test/companion/companion_voice_test.dart test/plugins/seams/seat_inventory_test.dart test/plugins/seams/issue44_schema_routing_test.dart test/plugins/seams/wave7_schema_routing_boundaries_test.dart test/plugins/seams/add6_schema_fallback_test.dart test/plugin_config/plugin_config_page_test.dart test/plugin_config/plugin_config_web_jump_test.dart test/plugin_config/plugin_config_r7_widgets_test.dart test/plugins/islands/island_view_test.dart test/plugins/islands/island_logic_test.dart test/plugins/islands/island_view_target_test.dart test/web/web_open_settings_test.dart
 
   runtime:
     runs-on: ubuntu-24.04
