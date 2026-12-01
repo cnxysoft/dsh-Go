@@ -43,6 +43,7 @@ import '../../l10n/l10n.dart';
 import '../../links/launcher_entries.dart';
 import '../../notify/chat_alerts.dart' show CompanionAlertDelivery, companionHostKey;
 import '../../pets/pet_mood.dart' show PetEvent, PetEventKind;
+import '../../speech/speech_out.dart' show normalizeSpeechText;
 import '../../pets/pet_signals.dart' show petEventBusProvider;
 import '../../pets/pet_state.dart';
 import '../../speech/speech_settings.dart';
@@ -1607,11 +1608,12 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// Reads [text] aloud when her voice is on; false when it isn't (then her
   /// mouth keeps the text's rhythm). [flush] replaces whatever she is saying.
   bool _speakAloud(String text, {bool flush = false}) {
-    if (!_attachment.isAttached || !_voiceOn || text.trim().isEmpty) return false;
+    final spoken = normalizeSpeechText(text);
+    if (!_attachment.isAttached || !_voiceOn || spoken.isEmpty) return false;
     if (flush) _ttsPending.clear();
     // Native completion can follow the old window's stop after a new window
     // speaks. Reuse the room identity so its receipt cannot consume our ID.
-    final parts = _ttsSource == CompanionVoiceSource.system ? companionSystemSpeechParts(text) : [text];
+    final parts = _ttsSource == CompanionVoiceSource.system ? companionSystemSpeechParts(spoken) : [spoken];
     var replace = flush;
     for (final part in parts) {
       final id = 'v$_page-${++_ttsSerial}';

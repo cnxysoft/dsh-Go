@@ -116,6 +116,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        current = WeakReference(this)
         started = true
         RemoteBackgroundService.onHostStarted(applicationContext)
         val protection = AndroidBackgroundProtection.get(this)
@@ -127,14 +128,16 @@ class MainActivity : FlutterActivity() {
     override fun onStop() {
         started = false
         keepScreenHeld = false
-        keepScreenHeldFlag = false
         cancelDimAndRestore()
         unregisterPowerReceiver()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val protection = AndroidBackgroundProtection.get(this)
-        protection.onKeepScreenChanged = null
-        RemoteBackgroundService.onHostStopped()
-        protection.setAppVisible(false)
+        if (current?.get() === this) {
+            keepScreenHeldFlag = false
+            val protection = AndroidBackgroundProtection.get(this)
+            protection.onKeepScreenChanged = null
+            RemoteBackgroundService.onHostStopped()
+            protection.setAppVisible(false)
+        }
         super.onStop()
         finishAssistantYield(true)
     }
@@ -156,7 +159,7 @@ class MainActivity : FlutterActivity() {
     private fun setWindowDimmed(dim: Boolean) {
         if (screenDimmed == dim) return
         screenDimmed = dim
-        isScreenDimmed = dim
+        if (current?.get() === this) isScreenDimmed = dim
         val attrs = window.attributes
         attrs.screenBrightness = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = attrs

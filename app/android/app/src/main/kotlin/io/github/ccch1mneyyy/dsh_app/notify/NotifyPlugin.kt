@@ -59,6 +59,7 @@ class NotifyPlugin :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        if (::chime.isInitialized) chime.close()
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
         actions.setStreamHandler(null)

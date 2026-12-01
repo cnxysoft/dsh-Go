@@ -255,4 +255,30 @@ class GuestFilesTest {
         Files.createSymbolicLink(File(mountedDir, "escape").toPath(), Paths.get("tawcroot:link:789"))
         assertNull(GuestFiles.resolve(root, "/mnt/host/proj/escape", phone.absolutePath, mounts))
     }
+
+    @Test fun hostMountAndPhoneSymlinksCannotEscapeViaDotDotOrNestedLinks() {
+        val privateSecret = File(temp.root, "app-private-secret.xml").apply { writeText("secret") }
+        val phoneSibling = File(temp.root, "phone-sibling").apply { mkdirs() }
+        val siblingSecret = File(phoneSibling, "leak.txt").apply { writeText("sibling leak") }
+        val mountedDir = File(temp.root, "mounted").apply { mkdirs() }
+        val nestedLink = File(mountedDir, "nested-escape")
+        Files.createSymbolicLink(nestedLink.toPath(), privateSecret.toPath())
+        val mounts = listOf(io.github.ccch1mneyyy.dsh_app.runtime.HostMounts.Entry("proj", mountedDir.absolutePath))
+
+        // 1. Traversal via symlink pointing at hostMount with `..` in target or pending path.
+        link("root/escape-mount-target", "${mountedDir.absolutePath}/../app-private-secret.xml")
+        link("root/escape-mount-dir", mountedDir.absolutePath)
+        assertNull(GuestFiles.resolve(root, "/root/escape-mount-target", phone.absolutePath, mounts))
+        assertNull(GuestFiles.resolve(root, "/root/escape-mount-dir/../app-private-secret.xml", phone.absolutePath, mounts))
+
+        // 2. Nested symlink inside hostMount targeting host-private file.
+        link("root/escape-nested", "${mountedDir.absolutePath}/nested-escape")
+        assertNull(GuestFiles.resolve(root, "/root/escape-nested", phone.absolutePath, mounts))
+
+        // 3. Traversal via phoneRoot and prefix-collision sibling directory.
+        link("root/escape-phone-dotdot", "${phone.absolutePath}/../app-private-secret.xml")
+        link("root/escape-phone-sibling", siblingSecret.absolutePath)
+        assertNull(GuestFiles.resolve(root, "/root/escape-phone-dotdot", phone.absolutePath, mounts))
+        assertNull(GuestFiles.resolve(root, "/root/escape-phone-sibling", phone.absolutePath, mounts))
+    }
 }

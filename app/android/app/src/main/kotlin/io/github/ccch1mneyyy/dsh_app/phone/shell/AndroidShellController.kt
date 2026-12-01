@@ -99,6 +99,7 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
             return mapOf("ok" to false, "errorCode" to "invalidArguments")
         }
         synchronized(guard) {
+            if (allowWhenLocked == true && !enabled) return mapOf("ok" to false, "errorCode" to "disabled")
             val edit = preferences.edit()
             if (maxCommandBytes != null) { this.maxCommandBytes = maxCommandBytes; edit.putInt("maxCommandBytes", maxCommandBytes) }
             if (maxTimeoutMs != null) { this.maxTimeoutMs = maxTimeoutMs; edit.putLong("maxTimeoutMs", maxTimeoutMs) }
@@ -132,18 +133,34 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
         onChanged()
     }
 
+    fun resetAllowWhenLocked() {
+        val changed = synchronized(guard) {
+            if (!allowWhenLocked) false else {
+                allowWhenLocked = false
+                preferences.edit().remove("allowWhenLocked").commit()
+                true
+            }
+        }
+        if (changed) onChanged()
+    }
+
     fun configure(enabled: Boolean, backend: String): Map<String, Any?> {
         if (backend !in ShellProtocol.backends) return mapOf("ok" to false, "errorCode" to "invalidArguments")
         val changed = synchronized(guard) {
             if (this.enabled == enabled && this.backend == backend) false else {
+                val resetLocked = !enabled || this.backend != backend
                 restorePending = false
                 restoreError = null
                 // Commit the selected transport and its cleared reconnect/approval preferences together.
                 this.enabled = enabled; this.backend = backend; ++generation
+                if (resetLocked) allowWhenLocked = false
                 active?.cancelled = true
                 approval.resetToEvery()
                 clearLinksLocked()
-                preferences.edit().remove("restoreOnOpen").remove("approvalMode").putBoolean("enabled", enabled).putString("backend", backend).commit()
+                val edit = preferences.edit().remove("restoreOnOpen").remove("approvalMode")
+                    .putBoolean("enabled", enabled).putString("backend", backend)
+                if (resetLocked) edit.remove("allowWhenLocked")
+                edit.commit()
                 true
             }
         }

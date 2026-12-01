@@ -13,6 +13,7 @@ import android.os.SystemClock
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import java.util.Calendar
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Plays a short, gentle in-app chime over Android's notification stream when a task finishes
@@ -43,7 +44,14 @@ internal class NotifyChimePlayer(private val app: Context) {
         Thread(r, "dsh-notify-chime").apply { isDaemon = true }
     }
     private val guard = Any()
+    private val playing = AtomicBoolean(false)
+    @Volatile private var closed = false
     private var lastPlayedAtMs = 0L
+
+    fun close() {
+        closed = true
+        worker.shutdownNow()
+    }
 
     fun maybePlay(
         modeWire: String?,
@@ -51,6 +59,7 @@ internal class NotifyChimePlayer(private val app: Context) {
         quietHoursEnabled: Boolean,
         preview: Boolean = false,
     ): Boolean {
+        if (closed) return false
         val mode = NotifyChimeMode.parse(modeWire)
         val volume = NotifyChimeVolume.parse(volumeWire)
         val nowMs = SystemClock.elapsedRealtime()
@@ -84,8 +93,14 @@ internal class NotifyChimePlayer(private val app: Context) {
             ok
         }
         if (!allowed) return false
-        worker.execute { playOnce(volume) }
-        return true
+        if (!playing.compareAndSet(false, true)) return false
+        return try {
+            worker.execute { playOnce(volume) }
+            true
+        } catch (_: Exception) {
+            playing.set(false)
+            false
+        }
     }
 
     private fun playOnce(volume: NotifyChimeVolume) {
@@ -118,6 +133,7 @@ internal class NotifyChimePlayer(private val app: Context) {
         } catch (_: Exception) {
             // Best-effort chime: never crash on audio-server contention.
         } finally {
+            playing.set(false)
             runCatching { track?.stop() }
             runCatching { track?.release() }
         }

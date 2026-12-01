@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.runtime
 
+import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -21,6 +22,35 @@ object ChrootLaunch {
     const val NO_CHROOT = "chrootNoChroot"
     const val NO_MOUNT = "chrootNoMount"
     const val PID_FILE = "tmp/dsh-chroot.pid"
+    private const val PREFS = "dsh_runtime"
+    private const val K_CHROOT_DIRTY = "chrootDirty"
+    private const val K_CHROOT_ROOTFS_TOUCHED = "chrootRootfsTouched"
+
+    /** True when Kotlin launched chroot and has not yet completed a verified stop + ownership repair. */
+    fun isDirty(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(K_CHROOT_DIRTY, false)
+
+    /** True when chroot has ever launched against this rootfs since the last full repair/reset. */
+    fun isRootfsTouched(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getBoolean(K_CHROOT_DIRTY, false) || prefs.getBoolean(K_CHROOT_ROOTFS_TOUCHED, false)
+    }
+
+    /** Persists the app-private chroot dirty flag synchronously before spawning or after verified cleanup. */
+    fun markDirty(context: Context, dirty: Boolean) {
+        val edit = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(K_CHROOT_DIRTY, dirty)
+        if (dirty) edit.putBoolean(K_CHROOT_ROOTFS_TOUCHED, true)
+        edit.commit()
+    }
+
+    /** Clears both chroot dirty flags after a verified full rootfs repair or reset. */
+    fun clearRootfsTouched(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(K_CHROOT_DIRTY, false)
+            .putBoolean(K_CHROOT_ROOTFS_TOUCHED, false)
+            .commit()
+    }
 
     private const val UNSHARE_BIN = "/system/bin/unshare"
     private const val CHROOT_BIN = "/system/bin/chroot"
@@ -126,8 +156,25 @@ object ChrootLaunch {
         val script = buildString {
             appendLine("set -e")
             appendLine("ROOTFS=${shQuote(rootfs)}")
+            appendLine("no_sym() { [ ! -L \"\$1\" ] || { echo \"chroot: symlink rejected: \$1\" >&2; exit 1; }; }")
+            appendLine("no_sym \"\$ROOTFS\"")
+            appendLine("[ -d \"\$ROOTFS\" ] || { echo \"chroot: rootfs missing\" >&2; exit 1; }")
             // Sever mount propagation so private binds never leak into Android's host mount table.
-            appendLine("$MOUNT_BIN --make-rslave / 2>/dev/null || $MOUNT_BIN -o rslave / 2>/dev/null || $MOUNT_BIN --make-rprivate / 2>/dev/null || true")
+            appendLine("$MOUNT_BIN --make-rslave / 2>/dev/null || $MOUNT_BIN -o rslave / 2>/dev/null || $MOUNT_BIN --make-rprivate / 2>/dev/null || $MOUNT_BIN -o rprivate / 2>/dev/null")
+            appendLine("set -f")
+            appendLine("while IFS= read -r _mi; do")
+            appendLine("  set -- \$_mi")
+            appendLine("  if [ -n \"\$5\" ]; then")
+            appendLine("    _match=0")
+            appendLine("    if [ \"\$5\" = \"/\" ]; then _match=1; else case \"\$ROOTFS/\" in \"\$5\"/*) _match=1 ;; esac; fi")
+            appendLine("    if [ \"\$_match\" = \"1\" ]; then")
+            appendLine("      _opt=\"\${_mi%% - *}\"")
+            appendLine("      case \" \$_opt \" in *\" shared:\"*) echo \"chroot: mount still shared (\$5)\" >&2; exit 1 ;; esac")
+            appendLine("    fi")
+            appendLine("  fi")
+            appendLine("done < /proc/self/mountinfo")
+            appendLine("set +f")
+            appendLine("for _d in dev dev/pts dev/shm proc sys tmp root system apex var var/lib var/lib/dsh-app var/lib/dsh-app/empty var/lib/dsh-app/shm; do no_sym \"\$ROOTFS/\$_d\"; done")
             appendLine("mkdir -p \"\$ROOTFS/dev\" \"\$ROOTFS/dev/pts\" \"\$ROOTFS/proc\" \"\$ROOTFS/sys\" \"\$ROOTFS/tmp\" \"\$ROOTFS/root\"")
             appendLine("$MOUNT_BIN -o bind /dev \"\$ROOTFS/dev\"")
             appendLine("if [ -d /dev/pts ]; then $MOUNT_BIN -o bind /dev/pts \"\$ROOTFS/dev/pts\" 2>/dev/null || true; fi")
@@ -141,6 +188,11 @@ object ChrootLaunch {
             for ((guest, host) in extraBinds) {
                 val qHost = shQuote(host)
                 val qTarget = shQuote(rootfs + guest)
+                if (guest.startsWith("${HostMounts.GUEST_PREFIX}/")) {
+                    appendLine("no_sym \"\$ROOTFS/mnt\"")
+                    appendLine("no_sym \"\$ROOTFS/mnt/host\"")
+                }
+                appendLine("no_sym $qTarget")
                 appendLine("mkdir -p $qTarget")
                 if (guest == "/storage") {
                     appendLine("$MOUNT_BIN -o rbind $qHost $qTarget 2>/dev/null || $MOUNT_BIN -o bind $qHost $qTarget")
@@ -149,6 +201,9 @@ object ChrootLaunch {
                 }
             }
             appendLine("umask 0022")
+            appendLine("no_sym \"\$ROOTFS/tmp\"")
+            appendLine("rm -f \"\$ROOTFS/$PID_FILE\" 2>/dev/null || true")
+            appendLine("no_sym \"\$ROOTFS/$PID_FILE\"")
             appendLine("echo \$\$ > \"\$ROOTFS/$PID_FILE\"")
             val quotedGuest = guestCmd.joinToString(" ") { shQuote(it) }
             appendLine("exec $CHROOT_BIN \"\$ROOTFS\" /bin/sh -c 'cd /root && exec \"\$@\"' -- $quotedGuest < /dev/null")
@@ -165,20 +220,23 @@ object ChrootLaunch {
     /**
      * Generates a fast, toybox-compatible root cleanup script that terminates ONLY processes
      * whose `/proc/<pid>/root` points at [rootfs], removes stale pid markers, and restores
-     * ownership of any root-owned files under `root/`, `tmp/`, and `etc/` (plus engine upgrade
-     * paths `opt/`, `usr/local/`, and pending upgrade journals when [includeEnginePaths] is true)
-     * back to `[appUid]:[appGid]`.
+     * ownership + SELinux context of root-owned files back to `[appUid]:[appGid]`.
+     *
+     * Every traversed parent and target path is checked with `[ ! -L ... ]` so a guest-planted
+     * symlink can never redirect `uid 0` `chown`/`chcon` outside [rootfs].
      */
     fun cleanupScript(
         rootfs: String,
         appUid: Int,
         appGid: Int,
         includeEnginePaths: Boolean = false,
+        fullRootfs: Boolean = false,
     ): String {
         require(absolutePath(rootfs) && appUid >= 0 && appGid >= 0)
         val qRoot = shQuote(rootfs)
         return buildString {
             appendLine("ROOTFS=$qRoot")
+            appendLine("[ ! -L \"\$ROOTFS\" ] && [ -d \"\$ROOTFS\" ] || exit 1")
             appendLine("pids() {")
             appendLine("  /system/bin/ls -ld /proc/[0-9]*/root 2>/dev/null | while IFS= read -r line; do")
             appendLine("    case \"\$line\" in")
@@ -202,33 +260,60 @@ object ChrootLaunch {
             appendLine("  done")
             appendLine("  [ -n \"\$list\" ] && kill -KILL \$list 2>/dev/null || true")
             appendLine("fi")
-            appendLine("rm -f \"\$ROOTFS/$PID_FILE\" \"\$ROOTFS/tmp/dsh-web.pid\" 2>/dev/null || true")
-            val base = if (includeEnginePaths) rootfs.substringBeforeLast('/').takeIf { it.isNotEmpty() } else null
+            appendLine("if [ ! -L \"\$ROOTFS/tmp\" ] && [ -d \"\$ROOTFS/tmp\" ]; then")
+            appendLine("  rm -f \"\$ROOTFS/$PID_FILE\" \"\$ROOTFS/tmp/dsh-web.pid\" 2>/dev/null || true")
+            appendLine("fi")
+            val base = if (includeEnginePaths || fullRootfs) rootfs.substringBeforeLast('/').takeIf { it.isNotEmpty() } else null
             val qBase = base?.let(::shQuote)
-            appendLine("CTX=\$(/system/bin/ls -dZ \"\$ROOTFS\" 2>/dev/null | awk '{print \$1}')")
-            if (includeEnginePaths) {
-                appendLine("/system/bin/chown -h $appUid:$appGid \"\$ROOTFS\" \"\$ROOTFS/usr\" 2>/dev/null || true")
-            }
-            val targets = buildList {
-                add("\"\$ROOTFS/root\"")
-                add("\"\$ROOTFS/home\"")
-                add("\"\$ROOTFS/tmp\"")
-                add("\"\$ROOTFS/etc\"")
-                if (includeEnginePaths) {
-                    add("\"\$ROOTFS/opt\"")
-                    add("\"\$ROOTFS/usr/local\"")
-                    if (qBase != null) {
-                        add("$qBase/engine.upgrade")
-                        add("$qBase/engine.done")
-                    }
-                }
-            }.joinToString(" ")
-            appendLine("for d in $targets; do")
-            appendLine("  if [ -e \"\$d\" ]; then")
-            appendLine("    /system/bin/chown -Rh $appUid:$appGid \"\$d\" 2>/dev/null || true")
-            appendLine("    [ -n \"\$CTX\" ] && [ \"\$CTX\" != \"?\" ] && /system/bin/chcon -Rh \"\$CTX\" \"\$d\" 2>/dev/null || true")
+            appendLine("set -f")
+            appendLine("set -- \$(/system/bin/ls -dZ \"\$ROOTFS\" 2>/dev/null || true)")
+            appendLine("CTX=\"\$1\"")
+            appendLine("set +f")
+            appendLine("repair() {")
+            appendLine("  if [ ! -L \"\$1\" ] && [ -e \"\$1\" ]; then")
+            appendLine("    /system/bin/chown -Rh $appUid:$appGid \"\$1\" 2>/dev/null || true")
+            appendLine("    [ -n \"\$CTX\" ] && [ \"\$CTX\" != \"?\" ] && /system/bin/chcon -Rh \"\$CTX\" \"\$1\" 2>/dev/null || true")
             appendLine("  fi")
-            appendLine("done")
+            appendLine("}")
+            if (includeEnginePaths || fullRootfs) {
+                appendLine("/system/bin/chown -h $appUid:$appGid \"\$ROOTFS\" 2>/dev/null || true")
+                appendLine("[ ! -L \"\$ROOTFS/usr\" ] && /system/bin/chown -h $appUid:$appGid \"\$ROOTFS/usr\" 2>/dev/null || true")
+            }
+            if (fullRootfs) {
+                // Reset: repair every top-level rootfs child (including dotfiles) except symlinks and host/pseudo mount targets.
+                appendLine("for d in \"\$ROOTFS\"/* \"\$ROOTFS\"/.[!.]* \"\$ROOTFS\"/..?*; do")
+                appendLine("  [ -e \"\$d\" ] || [ -L \"\$d\" ] || continue")
+                appendLine("  case \"\${d##*/}\" in dev|proc|sys|system|apex|sdcard|storage|mnt) continue ;; esac")
+                appendLine("  repair \"\$d\"")
+                appendLine("done")
+                if (qBase != null) {
+                    appendLine("repair $qBase/engine.upgrade")
+                    appendLine("repair $qBase/engine.done")
+                }
+            } else {
+                val targets = buildList {
+                    add("\"\$ROOTFS/root\"")
+                    add("\"\$ROOTFS/home\"")
+                    add("\"\$ROOTFS/tmp\"")
+                    add("\"\$ROOTFS/etc\"")
+                    if (includeEnginePaths) {
+                        add("\"\$ROOTFS/opt\"")
+                        add("\"\$ROOTFS/var\"")
+                        if (qBase != null) {
+                            add("$qBase/engine.upgrade")
+                            add("$qBase/engine.done")
+                        }
+                    }
+                }.joinToString(" ")
+                appendLine("for d in $targets; do")
+                appendLine("  repair \"\$d\"")
+                appendLine("done")
+                if (includeEnginePaths) {
+                    appendLine("if [ ! -L \"\$ROOTFS/usr\" ] && [ -d \"\$ROOTFS/usr\" ]; then")
+                    appendLine("  repair \"\$ROOTFS/usr/local\"")
+                    appendLine("fi")
+                }
+            }
         }
     }
 
@@ -240,15 +325,22 @@ object ChrootLaunch {
         appGid: Int,
         timeoutMs: Long = 15_000L,
         includeEnginePaths: Boolean = false,
+        fullRootfs: Boolean = false,
     ): Boolean {
         val canonical = runCatching { rootfs.canonicalPath }.getOrNull() ?: return false
         if (!absolutePath(su) || !absolutePath(canonical) || appUid < 0 || appGid < 0) return false
         return try {
-            val proc = ProcessBuilder(su, "-c", "cd / && exec $SH_BIN")
-                .redirectErrorStream(true)
-                .start()
+            val pb = ProcessBuilder(su, "-c", "cd / && exec $SH_BIN")
+            val devNull = File("/dev/null")
+            if (devNull.exists()) {
+                pb.redirectOutput(devNull)
+                pb.redirectError(devNull)
+            } else {
+                pb.redirectErrorStream(true)
+            }
+            val proc = pb.start()
             proc.outputStream.use { out ->
-                out.write(cleanupScript(canonical, appUid, appGid, includeEnginePaths).toByteArray(Charsets.UTF_8))
+                out.write(cleanupScript(canonical, appUid, appGid, includeEnginePaths, fullRootfs).toByteArray(Charsets.UTF_8))
                 out.flush()
             }
             val finished = proc.waitFor(timeoutMs.coerceAtLeast(1000L), TimeUnit.MILLISECONDS)

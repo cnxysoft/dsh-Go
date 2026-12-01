@@ -162,3 +162,31 @@ test("awaits schedule.initialized and degrades gracefully when schedule service 
   assert.equal(resLate.response.body.nextWakeAtMs, Date.parse("2026-11-29T02:00:00.000Z"));
   late.route.dispose();
 });
+
+test("treats null/false runtime.running as idle and returns 503 on synchronous runtime faults", async () => {
+  const idleNull = createHarness({
+    schedule: { runtime: { tasks: () => [], executing: new Set(), running: null, requestDrive() {} } },
+  });
+  const snapNull = (await idleNull.call("GET")).response;
+  assert.equal(snapNull.status, 200);
+  assert.equal(snapNull.body.activeSchedules, 0);
+  assert.equal(snapNull.body.busy, false);
+  idleNull.route.dispose();
+
+  const broken = createHarness({
+    schedule: {
+      runtime: {
+        tasks() { throw new Error("storage closed"); },
+        executing: new Set(),
+        requestDrive() { throw new Error("drive crashed"); },
+      },
+    },
+  });
+  const getErr = (await broken.call("GET")).response;
+  assert.equal(getErr.status, 503);
+  assert.equal(getErr.body.error.code, "unavailable");
+  const postErr = (await broken.call("POST")).response;
+  assert.equal(postErr.status, 503);
+  assert.equal(postErr.body.error.code, "unavailable");
+  broken.route.dispose();
+});

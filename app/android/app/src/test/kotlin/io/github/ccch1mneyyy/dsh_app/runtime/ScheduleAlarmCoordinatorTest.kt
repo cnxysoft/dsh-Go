@@ -115,5 +115,11 @@ class ScheduleAlarmCoordinatorTest {
         val suppressed = coordinator.rearmPersisted(BackgroundWakeMode.ALWAYS_ON, nowMs = now)
         assertFalse(suppressed.armed)
         assertNull(backend.activeTriggerAtMs)
+
+        coordinator.sync(BackgroundWakeMode.SMART, holdingWakeLock = false, nextWakeAtMs = now + 60_000L, nowMs = now)
+        coordinator.clearAndCancel()
+        assertNull(store.value)
+        assertNull(backend.activeTriggerAtMs)
+        assertFalse(coordinator.rearmPersisted(BackgroundWakeMode.SMART, nowMs = now).armed)
     }
 }

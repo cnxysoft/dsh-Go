@@ -85,6 +85,7 @@ const _rows = {
   'pet-overlay-framing',
   'auto-safe',
   'chroot-engine',
+  'managed-agents-md',
 };
 
 final _zh = lookupL10n(AppLocale.zhCN);

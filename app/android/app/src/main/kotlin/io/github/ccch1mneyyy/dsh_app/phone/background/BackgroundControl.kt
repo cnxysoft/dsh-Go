@@ -731,7 +731,16 @@ class BackgroundControl private constructor(context: Context) {
         if (peer == null && keep.enabled && allowed()) {
             // Auto-reconnect (keep.enabled) skips implicit reconnect inside activeChannel();
             // trigger the rate-limited keep restorer when a killed/crashed helper needs respawning.
-            restoreKeptChannel()?.let { runCatching { it.get(10, TimeUnit.SECONDS) } }
+            restoreKeptChannel()?.let { future ->
+                try {
+                    future.get(10, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                } catch (_: Exception) {
+                    // Best-effort restore; activeChannel() below checks the live peer.
+                }
+            }
             if (allowed()) peer = activeChannel(::allowed)
         }
         if (peer == null) return null

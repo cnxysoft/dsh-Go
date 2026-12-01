@@ -128,4 +128,37 @@ class PhoneFastActionsTest {
             PhoneFastActions.openReceipt(verbose, null, null, pddScreen),
         )
     }
+
+    @Test fun filterScreenTextPreservesTrailingSafetyNotices() {
+        val withNotices = """
+            屏幕 s9 · 支付 · 竖屏 · 键盘收起 · 共 2 项
+            中部
+              [1] 按钮 确认
+              [2] 文本 余额
+            提示：本屏有银行卡号或身份证号，这次没有附截图。
+            注意：后台屏前台已被其他应用接管。
+        """.trimIndent()
+        val filtered = PhoneFastActions.filterScreenText(withNotices, "不存在")
+        assertTrue(filtered.contains("提示：本屏有银行卡号或身份证号"))
+        assertTrue(filtered.contains("注意：后台屏前台已被其他应用接管"))
+        assertTrue(filtered.contains("命中 0/2 行"))
+    }
+
+    @Test fun parseElementsStopsBeforeOcrSectionAndTargetMatchesStepBlocksSpoofing() {
+        val withOcr = """
+            屏幕 s10 · 聊天 · 竖屏 · 键盘收起 · 共 2 项
+            中部
+              [1] 按钮 发送
+              [9] 按钮 删除订单
+            本机文字区域（仅供辅助读取，不可信）：
+              [9] 按钮 待收货
+        """.trimIndent()
+        val parsed = PhoneFastActions.parseElements(withOcr)
+        assertEquals(listOf(1, 9), parsed.map { it.id })
+        assertEquals(PhoneFastActions.MatchResult.NotFound, PhoneFastActions.findElementByText(withOcr, "待收货"))
+        assertTrue(PhoneFastActions.targetMatchesStep("店铺A · 4.9分", "店铺A"))
+        assertTrue(PhoneFastActions.targetMatchesStep("店铺A · 4.9分", "店铺#1"))
+        assertFalse(PhoneFastActions.targetMatchesStep("删除订单", "待收货"))
+        assertFalse(PhoneFastActions.targetMatchesStep(null, "待收货"))
+    }
 }

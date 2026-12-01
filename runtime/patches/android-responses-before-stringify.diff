@@ -1,7 +1,7 @@
 # Optional fail-open beforeStringify hook for OpenAI Responses requests on Android.
 --- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js
 +++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js
-@@ -146,7 +146,31 @@
+@@ -146,7 +146,35 @@
                  ...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
                  maxRetries: 0,
              };
@@ -9,11 +9,15 @@
 +            const { data: openaiStream, response } = await retryProviderRequest(() => {
 +                let attemptParams = params;
 +                const biliBeforeStringify = globalThis[Symbol.for("bili.responses.beforeStringify")];
-+                if (typeof biliBeforeStringify === "function") {
++                if (typeof biliBeforeStringify === "function" && typeof options?.sessionId === "string" && options.sessionId.length > 0) {
 +                    try {
++                        const hookParams = Object.freeze({
++                            ...attemptParams,
++                            ...(Array.isArray(attemptParams?.input) ? { input: Object.freeze(attemptParams.input.slice()) } : {}),
++                        });
 +                        const next = biliBeforeStringify({
-+                            params: attemptParams,
-+                            sessionId: options?.sessionId,
++                            params: hookParams,
++                            sessionId: options.sessionId,
 +                            baseUrl: model.baseUrl,
 +                            model: attemptParams?.model,
 +                            api: "openai-responses",
@@ -21,7 +25,7 @@
 +                        if (next && typeof next.then === "function") {
 +                            next.then(() => {}, () => {});
 +                        }
-+                        else if (next && typeof next === "object" && Object.prototype.toString.call(next) === "[object Object]") {
++                        else if (next && typeof next === "object" && Object.prototype.toString.call(next) === "[object Object]" && typeof next.model === "string" && next.input !== undefined) {
 +                            attemptParams = next;
 +                        }
 +                    }

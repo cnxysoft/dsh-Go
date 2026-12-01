@@ -71,6 +71,7 @@ void main() {
       channel: const FilesChannel(),
       cacheRoot: () async => cache,
       operatingSystem: 'android',
+      chrootEngineActive: true,
     );
     const artifact = Artifact(
       path: '/root/.dsh/workspaces/incoming/wk/report.md',
@@ -82,6 +83,38 @@ void main() {
     expect(materialized.path, startsWith('${cache.path}/artifacts/'));
     expect(materialized.readAsBytesSync(), payload);
     expect(carrier.calls, contains('workspaceFiles/readBytes'));
+  });
+
+  test('local Android artifact does not fall back to engine client when chroot is inactive', () async {
+    final cache = Directory.systemTemp.createTempSync('artifact-local-no-chroot-');
+    addTearDown(() => cache.deleteSync(recursive: true));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _filesChannel,
+      (call) async => null,
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        _filesChannel,
+        null,
+      ),
+    );
+
+    final carrier = _LocalFallbackCarrier(content: Uint8List.fromList(utf8.encode('secret')));
+    final conn = HostConnection(client: DshClient.withCarrier(carrier), label: '本机', isLocal: true);
+    final files = ArtifactFiles(
+      connection: conn,
+      channel: const FilesChannel(),
+      cacheRoot: () async => cache,
+      operatingSystem: 'android',
+      chrootEngineActive: false,
+    );
+    const artifact = Artifact(path: '/root/workspace/report.md', origin: ArtifactOrigin.written, turn: 1);
+
+    await expectLater(
+      files.materialize('s1', artifact),
+      throwsA(isA<ArtifactError>().having((e) => e.code, 'code', 'missing')),
+    );
+    expect(carrier.calls, isEmpty);
   });
 
   test('local Android artifact still reports missing when fallback engine also cannot find the file', () async {
@@ -107,6 +140,7 @@ void main() {
       channel: const FilesChannel(),
       cacheRoot: () async => cache,
       operatingSystem: 'android',
+      chrootEngineActive: true,
     );
     const artifact = Artifact(path: '/root/workspace/gone.md', origin: ArtifactOrigin.written, turn: 1);
 
@@ -114,5 +148,38 @@ void main() {
       files.materialize('s1', artifact),
       throwsA(isA<ArtifactError>().having((e) => e.code, 'code', 'missing')),
     );
+  });
+
+  test('local chroot fallback preserves non-missing errors instead of masking them as missing', () async {
+    final cache = Directory.systemTemp.createTempSync('artifact-local-errors-');
+    addTearDown(() => cache.deleteSync(recursive: true));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _filesChannel,
+      (call) async => null,
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        _filesChannel,
+        null,
+      ),
+    );
+
+    for (final err in <Object>[
+      const DshRemoteException('workspace-file/not-allowed', 'denied'),
+      const DshTransportException('offline'),
+    ]) {
+      final carrier = _LocalFallbackCarrier(error: err);
+      final conn = HostConnection(client: DshClient.withCarrier(carrier), label: '本机', isLocal: true);
+      final files = ArtifactFiles(
+        connection: conn,
+        channel: const FilesChannel(),
+        cacheRoot: () async => cache,
+        operatingSystem: 'android',
+        chrootEngineActive: true,
+      );
+      const artifact = Artifact(path: '/root/workspace/report.md', origin: ArtifactOrigin.written, turn: 1);
+
+      await expectLater(files.materialize('s1', artifact), throwsA(same(err)));
+    }
   });
 }

@@ -30,11 +30,15 @@ internal class SiwcStoreBridge private constructor(
     private val directory: File,
     private val address: String,
     private val secret: ByteArray,
-    private val allowRootPeer: Boolean = false,
+    @Volatile private var allowRootPeer: Boolean = false,
 ) : AutoCloseable {
     private val server = LocalServerSocket(address)
     @Volatile private var closed = false
     private var active: LocalSocket? = null
+
+    fun revokeRootPeer() {
+        allowRootPeer = false
+    }
 
     // DshProcess redacts this environment variable (SECRET_KEY). It contains no OAuth data.
     val endpoint: String get() = address + ":" + secret.joinToString("") { "%02x".format(it) }

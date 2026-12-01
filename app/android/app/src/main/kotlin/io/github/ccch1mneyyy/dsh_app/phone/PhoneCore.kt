@@ -93,6 +93,7 @@ class PhoneCore(
         val app: String? = null,
         val summary: String? = null,
         val decision: String? = null,
+        val readRefused: Boolean = false,
     )
 
     /** One invocation's plan; MAIN system launches are refreshed after resource admission. */
@@ -628,10 +629,10 @@ class PhoneCore(
         if (!current(owner) || !tasks.setAppIfCurrent(owner, app.label)) return stoppedOut("open")
         if (!current(owner)) return stoppedOut("open")
         val bgSummary = ui.get("phone_log_open_background", "后台屏打开 %1\$s", app.packageName) // l10n:keep test default
-        val openedScreen = res.screen?.let { returnedScreen(driver, it, owner) }
-        val openedRefused = res.screen != null && openedScreen !== res.screen
-        val openedOut = Out(res.message, error = !res.ok, screen = openedScreen, app = app.label,
-            summary = bgSummary, decision = if (res.ok) decision else "failed")
+        val openedResult = res.screen?.let { returnedScreenResult(driver, it, owner) }
+        val openedRefused = openedResult?.readRefused == true
+        val openedOut = Out(res.message, error = !res.ok, screen = openedResult?.snapshot, app = app.label,
+            summary = bgSummary, decision = if (res.ok) decision else "failed", readRefused = openedRefused)
         if (!res.ok || openedRefused) return openedOut
         return postOpenFastActions(openedOut, PhoneScreen.BACKGROUND, app.packageName, app.label, thenSteps, waitFor, query, bgSummary, scope, owner, driver)
     }
@@ -649,7 +650,7 @@ class PhoneCore(
         owner: PhoneTasks.Owner,
         knownDriver: PhoneDriver? = null,
     ): Out {
-        if (opened.error || (thenSteps.isEmpty() && waitFor.isNullOrBlank() && query.isNullOrBlank())) return opened
+        if (opened.error || opened.readRefused || (thenSteps.isEmpty() && waitFor.isNullOrBlank() && query.isNullOrBlank())) return opened
         val initialScreen = opened.screen ?: return opened
         if (initialScreen.secure) return opened
         val driver = knownDriver ?: env.driver(which, owner)?.takeIf { runCatching { it.availability().ok }.getOrDefault(false) }
@@ -664,13 +665,18 @@ class PhoneCore(
             )
         }
         val waited = waitForText(driver, initialScreen, false, waitFor, owner)
-        val delivered = if (waited.refused || waited.timedOut) waited.screen else waited.screen?.let { PhoneFastActions.filterSnapshot(it, query) }
-        val receipt = PhoneFastActions.openReceipt(opened.text, targetPackage, targetLabel, if (waited.refused) null else waited.screen)
-        val note = if (waited.timedOut) {
-            // l10n:keep agent tool result
-            "\n等待「$waitFor」超时（5 秒），返回当前屏。"
-        } else ""
-        return Out(receipt + note, error = false, screen = delivered, app = opened.app, summary = summary, decision = opened.decision)
+        val delivered = if (waited.refused || waited.timedOut || waited.locked) waited.screen else waited.screen?.let { PhoneFastActions.filterSnapshot(it, query) }
+        val receipt = PhoneFastActions.openReceipt(opened.text, targetPackage, targetLabel, if (waited.refused || waited.locked) null else waited.screen)
+        val note = when {
+            waited.locked ->
+                // l10n:keep agent tool result
+                "\n手机已锁屏，停止等待「$waitFor」。"
+            waited.timedOut ->
+                // l10n:keep agent tool result
+                "\n等待「$waitFor」超时（5 秒），返回当前屏。"
+            else -> ""
+        }
+        return Out(receipt + note, error = false, screen = delivered, app = opened.app, summary = summary, decision = opened.decision, readRefused = waited.refused)
     }
 
     /** The handler is a dispatch fact. Only the following read describes the actual foreground UI. */
@@ -712,23 +718,25 @@ class PhoneCore(
                     error = true, app = r.appLabel, summary = summary, decision = "review-timeout")
             }
         }
-        val screen = try {
+        val observed = try {
             if (r.ok) {
                 if (!current(owner)) return stoppedAfterSystem(r, summary)
                 say(owner, ui.get("phone_reading_screen", "DSH 正在看屏幕")) // l10n:keep test default
-                mainScreenAfter(owner, SETTLE_AFTER_LAUNCH_MS)
+                mainScreenAfterResult(owner, SETTLE_AFTER_LAUNCH_MS)
             } else null
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return stoppedAfterSystem(r, summary)
         }
+        val screen = observed?.snapshot
         if (!current(owner)) return stoppedAfterSystem(r, summary)
         val expected = (r.target as? SystemTarget.Known)?.app
         val observation = if (r.ok && expected != null && screen?.packageName != expected.packageName)
             ui.get("phone_system_handler_unconfirmed", "后续读屏未确认原处理应用位于前台；不会重复启动。") // l10n:keep test default
         else ""
         return Out(r.message + reviewNote + if (observation.isEmpty()) "" else "\n$observation", error = !r.ok,
-            screen = screen, app = screen?.appLabel ?: r.appLabel, summary = summary, decision = if (r.ok) "ok" else "failed")
+            screen = screen, app = screen?.appLabel ?: r.appLabel, summary = summary,
+            decision = if (r.ok) "ok" else "failed", readRefused = observed?.readRefused == true)
     }
 
     /** A later stop does not retract the platform call or replace its attempted target. */
@@ -740,7 +748,10 @@ class PhoneCore(
         decision = "stopped",
     )
 
-    private fun mainScreenAfter(owner: PhoneTasks.Owner, settleMs: Long): ScreenSnapshot? {
+    private fun mainScreenAfter(owner: PhoneTasks.Owner, settleMs: Long): ScreenSnapshot? =
+        mainScreenAfterResult(owner, settleMs)?.snapshot
+
+    private fun mainScreenAfterResult(owner: PhoneTasks.Owner, settleMs: Long): ReturnedScreen? {
         if (!current(owner)) return null
         val d = env.driver(PhoneScreen.MAIN, owner) ?: return null
         if (!d.availability().ok) return null
@@ -750,7 +761,7 @@ class PhoneCore(
             if (!current(owner)) return null
             val snap = d.observe(detail = false, image = false)
             if (!current(owner)) return null
-            returnedScreen(d, snap, owner)
+            returnedScreenResult(d, snap, owner)
         } catch (e: InterruptedException) {
             throw e
         } catch (_: Exception) {
@@ -950,14 +961,20 @@ class PhoneCore(
         // l10n:keep agent tool result
         Out("手机锁着屏，DSH 不在锁屏状态下操作。请用户解锁后再说一声。", error = true, summary = summary, decision = "refused:locked")
 
+    private data class ReturnedScreen(val snapshot: ScreenSnapshot, val readRefused: Boolean)
+
     /** Every returned observation passes the final read policy before a driver candidate is
      * committed. This also covers post-action and stale-refresh frames, not just screen(). */
     private fun returnedScreen(driver: PhoneDriver, snapshot: ScreenSnapshot, owner: PhoneTasks.Owner,
-                               policy: PhonePolicies = env.policies()): ScreenSnapshot {
-        val shown = safety.filterScreen(snapshot, policy)
+                               policy: PhonePolicies = env.policies()): ScreenSnapshot =
+        returnedScreenResult(driver, snapshot, owner, policy).snapshot
+
+    private fun returnedScreenResult(driver: PhoneDriver, snapshot: ScreenSnapshot, owner: PhoneTasks.Owner,
+                                     policy: PhonePolicies = env.policies()): ReturnedScreen {
+        val filtered = safety.filterScreenResult(snapshot, policy)
         if (!current(owner)) throw InterruptedException()
-        if (shown === snapshot) driver.acceptVisualObservation(shown.id)
-        return shown
+        if (filtered.snapshot === snapshot) driver.acceptVisualObservation(filtered.snapshot.id)
+        return ReturnedScreen(filtered.snapshot, filtered.readRefused)
     }
 
     private fun screen(a: Args, owner: PhoneTasks.Owner): Out {
@@ -975,10 +992,11 @@ class PhoneCore(
         val snap = driver.observe(detail = a.bool("detail") == true, image = a.strictBool("image") == true,
             automaticImage = !a.provided("image"))
         if (!current(owner) || !tasks.setAppIfCurrent(owner, snap.appLabel)) return stoppedOut(summary)
-        val shown = returnedScreen(driver, snap, owner)
-        val refused = shown !== snap
+        val shown = returnedScreenResult(driver, snap, owner)
+        val refused = shown.readRefused
         val waitFor = a.str("wait_for")
-        val waited = if (refused) WaitOutcome(shown, true, false) else waitForText(driver, shown, false, waitFor, owner)
+        val waited = if (refused) WaitOutcome(shown.snapshot, true, false) else waitForText(driver, shown.snapshot, false, waitFor, owner)
+        if (waited.locked) return locked(summary)
         val finalRefused = refused || waited.refused
         val delivered = if (finalRefused || waited.timedOut) waited.screen else waited.screen?.let { PhoneFastActions.filterSnapshot(it, a.str("query")) }
         val text = when {
@@ -995,6 +1013,7 @@ class PhoneCore(
             app = delivered?.appLabel ?: snap.appLabel ?: snap.packageName,
             summary = "$summary ${delivered?.id ?: snap.id}",
             decision = if (finalRefused) "refused:read" else "ok",
+            readRefused = finalRefused,
         )
     }
 
@@ -1320,18 +1339,24 @@ class PhoneCore(
             } ?: result
         }
         if (!res.ok && res.staleSnapshot) return stale(driver, sid, summary, owner, res.message)
-        val firstScreen = res.screen?.let { returnedScreen(driver, it, owner) }
-        val firstRefused = res.screen != null && firstScreen !== res.screen
+        val firstResult = res.screen?.let { returnedScreenResult(driver, it, owner) }
+        val firstScreen = firstResult?.snapshot
+        val firstRefused = firstResult?.readRefused == true
         if (res.ok && thenSteps.isNotEmpty()) {
             return runTapChain(driver, which, firstScreen, firstRefused, res.message, thenSteps, waitFor, query, app, summary, decision, scope, owner)
         }
         val waited = if (res.ok && !firstRefused) waitForText(driver, firstScreen, false, waitFor, owner)
             else WaitOutcome(firstScreen, firstRefused, false)
-        val finalScreen = if (waited.refused || waited.timedOut) waited.screen else waited.screen?.let { PhoneFastActions.filterSnapshot(it, query) }
-        val waitNote = if (waited.timedOut) {
-            // l10n:keep agent tool result
-            "\n等待「$waitFor」超时（5 秒），返回当前屏。"
-        } else ""
+        val finalScreen = if (waited.refused || waited.timedOut || waited.locked) waited.screen else waited.screen?.let { PhoneFastActions.filterSnapshot(it, query) }
+        val waitNote = when {
+            waited.locked ->
+                // l10n:keep agent tool result
+                "\n手机已锁屏，停止等待「$waitFor」。"
+            waited.timedOut ->
+                // l10n:keep agent tool result
+                "\n等待「$waitFor」超时（5 秒），返回当前屏。"
+            else -> ""
+        }
         return Out(
             res.message + waitNote,
             error = !res.ok,
@@ -1339,6 +1364,7 @@ class PhoneCore(
             app = app,
             summary = summary,
             decision = if (res.ok) decision else policyFailure.get()?.decision ?: "failed",
+            readRefused = waited.refused,
         )
     }
 
@@ -1346,6 +1372,7 @@ class PhoneCore(
         val screen: ScreenSnapshot?,
         val refused: Boolean,
         val timedOut: Boolean,
+        val locked: Boolean = false,
     )
 
     private fun waitForText(
@@ -1365,13 +1392,14 @@ class PhoneCore(
         var refused = false
         repeat(PhoneFastActions.WAIT_FOR_MAX_POLLS) {
             env.sleep(PhoneFastActions.WAIT_FOR_POLL_MS)
-            if (!current(owner) || env.isLocked()) return WaitOutcome(cur, refused, timedOut = false)
+            if (!current(owner)) throw InterruptedException()
+            if (env.isLocked()) return WaitOutcome(cur, refused, timedOut = false, locked = true)
             val obs = driver.observe(detail = false, image = false)
-            val shown = returnedScreen(driver, obs, owner)
-            cur = shown
-            refused = shown !== obs
-            if (refused || shown.secure) return WaitOutcome(cur, refused, timedOut = false)
-            if (PhoneFastActions.matchesWaitFor(shown.text, waitFor)) {
+            val shown = returnedScreenResult(driver, obs, owner)
+            cur = shown.snapshot
+            refused = shown.readRefused
+            if (refused || cur.secure) return WaitOutcome(cur, refused, timedOut = false)
+            if (PhoneFastActions.matchesWaitFor(cur.text, waitFor)) {
                 return WaitOutcome(cur, refused = false, timedOut = false)
             }
         }
@@ -1399,6 +1427,7 @@ class PhoneCore(
         var curScreen = initialScreen
         var curRefused = initialRefused
         var lastApp = initialApp
+        var finalDecision = initialDecision
         val totalSteps = 1 + thenSteps.size
         var done = 1
         val trace = mutableListOf("1.✓ $firstMessage")
@@ -1406,7 +1435,13 @@ class PhoneCore(
         for ((index, stepLabel) in thenSteps.withIndex()) {
             val stepNo = index + 2
             if (!current(owner)) return stoppedOut(summary)
+            if (tasks.isPaused) {
+                // l10n:keep agent tool result
+                trace += "$stepNo.✗ 任务已暂停，未点「$stepLabel」"
+                break
+            }
             if (env.isLocked()) {
+                finalDecision = "refused:locked"
                 // l10n:keep agent tool result
                 trace += "$stepNo.✗ 手机已锁屏，未点「$stepLabel」"
                 break
@@ -1422,15 +1457,21 @@ class PhoneCore(
                 retries++
                 env.sleep(PhoneFastActions.CHAIN_RETRY_DELAY_MS)
                 if (!current(owner)) return stoppedOut(summary)
-                if (env.isLocked()) break
+                if (tasks.isPaused || env.isLocked()) break
                 val obs = driver.observe(detail = false, image = false)
-                val shown = returnedScreen(driver, obs, owner)
-                curScreen = shown
-                curRefused = shown !== obs
-                if (curRefused || shown.secure) break
-                match = PhoneFastActions.findElementByText(shown.text, stepLabel)
+                val shown = returnedScreenResult(driver, obs, owner)
+                curScreen = shown.snapshot
+                curRefused = shown.readRefused
+                if (curRefused || curScreen.secure) break
+                match = PhoneFastActions.findElementByText(curScreen.text, stepLabel)
+            }
+            if (tasks.isPaused) {
+                // l10n:keep agent tool result
+                trace += "$stepNo.✗ 任务已暂停，未点「$stepLabel」"
+                break
             }
             if (env.isLocked()) {
+                finalDecision = "refused:locked"
                 // l10n:keep agent tool result
                 trace += "$stepNo.✗ 手机已锁屏，未点「$stepLabel」"
                 break
@@ -1456,7 +1497,7 @@ class PhoneCore(
                     val snap = curScreen
                     val elem = resolved.element
                     val nextTarget = driver.target(snap.id, elem.id)
-                    if (nextTarget == null) {
+                    if (nextTarget == null || !PhoneFastActions.targetMatchesStep(nextTarget.label, stepLabel)) {
                         // l10n:keep agent tool result
                         trace += "$stepNo.✗ 页面已变化，未点「$stepLabel」"
                         break
@@ -1469,15 +1510,30 @@ class PhoneCore(
                     val stepConfirmed = verdict is SafetyGate.Verdict.Confirm
                     when (val gateRes = safety.resolve(verdict, scope, owner)) {
                         is SafetyGate.Result.No -> {
+                            finalDecision = gateRes.decision
                             // l10n:keep agent tool result
                             trace += "$stepNo.✗ 「$stepLabel」未获准执行：${gateRes.message}"
                             break
                         }
-                        is SafetyGate.Result.Go -> Unit
+                        is SafetyGate.Result.Go -> if (gateRes.decision != "allowed") finalDecision = gateRes.decision
                     }
                     val stepFailure = AtomicReference<SafetyGate.Result.No?>(null)
                     fun stepPolicyAllowed(): Boolean {
                         if (stepFailure.get() != null) return false
+                        if (!current(owner)) {
+                            stepFailure.compareAndSet(null, SafetyGate.Result.No(PhoneTasks.STOPPED_MESSAGE + "。", "stopped"))
+                            return false
+                        }
+                        if (tasks.isPaused) {
+                            // l10n:keep agent tool result
+                            stepFailure.compareAndSet(null, SafetyGate.Result.No("任务已暂停，未继续执行。", "paused"))
+                            return false
+                        }
+                        if (env.isLocked()) {
+                            // l10n:keep agent tool result
+                            stepFailure.compareAndSet(null, SafetyGate.Result.No("手机锁着屏，DSH 不在锁屏状态下操作。", "refused:locked"))
+                            return false
+                        }
                         val refusal = when (val latest = nextVerdict()) {
                             is SafetyGate.Verdict.Refuse -> SafetyGate.Result.No(latest.message, "refused:${latest.rule}")
                             is SafetyGate.Verdict.Confirm -> if (stepConfirmed) null else SafetyGate.Result.No(
@@ -1488,7 +1544,9 @@ class PhoneCore(
                         return stepFailure.get() == null
                     }
                     if (!stepPolicyAllowed()) {
-                        trace += "$stepNo.✗ ${checkNotNull(stepFailure.get()).message}"
+                        val failed = checkNotNull(stepFailure.get())
+                        finalDecision = failed.decision
+                        trace += "$stepNo.✗ ${failed.message}"
                         break
                     }
                     if (!current(owner) || !tasks.setAppIfCurrent(owner, lastApp)) return stoppedOut(summary)
@@ -1501,15 +1559,17 @@ class PhoneCore(
                         return stepFailure.get() == null
                     }
                     val stepRes = driver.perform(PhoneAction.Tap(snap.id, elem.id, long = false), ::stepPolicyAllowed, null, ::stepSourcesAllowed)
-                    val nextScreen = stepRes.screen?.let { returnedScreen(driver, it, owner) }
-                    curRefused = stepRes.screen != null && nextScreen !== stepRes.screen
-                    curScreen = nextScreen ?: curScreen
+                    val nextResult = stepRes.screen?.let { returnedScreenResult(driver, it, owner) }
+                    curRefused = nextResult?.readRefused == true
+                    curScreen = nextResult?.snapshot
                     val failedPolicy = stepFailure.get()
                     if (failedPolicy != null) {
+                        finalDecision = failedPolicy.decision
                         trace += "$stepNo.✗ ${failedPolicy.message}"
                         break
                     }
                     if (!stepRes.ok) {
+                        finalDecision = "failed"
                         // l10n:keep agent tool result
                         trace += "$stepNo.✗ 点「${elem.label}」未完成：${stepRes.message}"
                         break
@@ -1524,19 +1584,23 @@ class PhoneCore(
         val allCompleted = done == totalSteps
         val waited = if (allCompleted && !curRefused) waitForText(driver, curScreen, false, waitFor, owner)
             else WaitOutcome(curScreen, curRefused, timedOut = false)
-        if (waited.timedOut) {
+        if (waited.locked) {
+            finalDecision = "refused:locked"
+            // l10n:keep agent tool result
+            trace += "手机已锁屏，停止等待「$waitFor」"
+        } else if (waited.timedOut) {
             // l10n:keep agent tool result
             trace += "等待「$waitFor」超时（5 秒），返回当前屏"
         }
-        // Only apply destination `query` when the chain finished and `wait_for` did not time out;
-        // on early stop or timeout, return the unfiltered current screen so recovery controls stay visible.
-        val finalScreen = if (!allCompleted || waited.refused || waited.timedOut) {
+        // Only apply destination `query` when the chain finished and `wait_for` did not time out or lock;
+        // on early stop, lock, or timeout, return the unfiltered current screen so recovery controls stay visible.
+        val finalScreen = if (!allCompleted || waited.refused || waited.timedOut || waited.locked) {
             waited.screen
         } else {
             waited.screen?.let { PhoneFastActions.filterSnapshot(it, query) }
         }
         if (firstMessageForScreen != null) {
-            trace[0] = "1.✓ ${firstMessageForScreen(if (waited.refused) null else waited.screen)}"
+            trace[0] = "1.✓ ${firstMessageForScreen(if (waited.refused || waited.locked) null else waited.screen)}"
         }
         // l10n:keep agent tool result
         val header = if (allCompleted) "连点完成（$done/$totalSteps 步）：" else "连点中途停止（已完成 $done/$totalSteps 步；已执行的步骤不会撤销，请勿重跑已完成步骤）："
@@ -1547,7 +1611,8 @@ class PhoneCore(
             app = lastApp,
             // l10n:keep test default
             summary = if (done > 1) "$summary（连点 $done 步）" else summary,
-            decision = initialDecision,
+            decision = finalDecision,
+            readRefused = waited.refused,
         )
     }
 

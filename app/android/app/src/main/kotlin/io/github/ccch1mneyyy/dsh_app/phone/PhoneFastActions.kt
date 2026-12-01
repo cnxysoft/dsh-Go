@@ -20,6 +20,8 @@ internal object PhoneFastActions {
     private val ORDINAL_SUFFIX = Regex("""^(.+?)#(-?[1-9]\d*)$""")
     private val DETAIL_COORD = Regex("""\s+@\d+,\d+$""")
     private val LIST_HEADER = Regex("""^\s*列表\s*\[\d+]""")
+    private val MULTI_SPACE = Regex("""\s+""")
+    private val OCR_SECTION_PREFIX = "本机文字区域（"
     private val KNOWN_ROLES = listOf(
         "按钮", "标签", "开关", "勾选框", "单选", "滑块", "下拉框", "链接", "输入框", "标题", "图片", "文本",
     )
@@ -109,6 +111,7 @@ internal object PhoneFastActions {
         val lines = text.lines()
         if (lines.isEmpty()) return text
         val out = ArrayList<String>(lines.size)
+        val notices = ArrayList<String>()
         out += lines[0]
         var inPreamble = true
         var pendingZone: String? = null
@@ -122,12 +125,18 @@ internal object PhoneFastActions {
             if (trimmed.isEmpty()) continue
             val isZone = trimmed == "顶部" || trimmed == "中部" || trimmed == "底部" || trimmed.startsWith("弹窗")
             val isList = LIST_HEADER.containsMatchIn(line)
-            val hasElement = !isList && trimmed.contains('[') && trimmed.contains(']')
+            val isNotice = trimmed.startsWith("提示：") || trimmed.startsWith("注意：") ||
+                trimmed.startsWith("（本页含敏感") || trimmed.startsWith("截图坐标范围：")
+            val hasElement = !isList && !isNotice && trimmed.contains('[') && trimmed.contains(']')
             if (inPreamble && !isZone && !isList && !hasElement) {
                 out += line
                 continue
             }
             inPreamble = false
+            if (isNotice) {
+                notices += line
+                continue
+            }
             if (isZone) {
                 pendingZone = line
                 pendingList = null
@@ -147,6 +156,7 @@ internal object PhoneFastActions {
                 matchedLines++
             }
         }
+        out += notices
         if (matchedLines == 0) {
             // l10n:keep model screen format
             out += "（已按「$rawQuery」筛选，命中 0/$totalElements 行；本屏共有 $totalElements 行元素，省略 query 可读全屏）"
@@ -161,6 +171,7 @@ internal object PhoneFastActions {
         val result = ArrayList<ParsedElement>()
         for (line in screenText.lines()) {
             val trimmed = line.trim()
+            if (trimmed.startsWith(OCR_SECTION_PREFIX)) break
             if (trimmed.isEmpty() || trimmed.startsWith("屏幕 ") || trimmed.startsWith("提示：") ||
                 trimmed.startsWith("…") || trimmed.startsWith("（") || LIST_HEADER.containsMatchIn(line)) continue
             for (chunk in trimmed.split(ROW_SPLIT)) {
@@ -234,5 +245,24 @@ internal object PhoneFastActions {
         if (hits.isEmpty()) return MatchResult.NotFound
         val idx = if (ordinal > 0) ordinal - 1 else hits.size + ordinal
         return hits.getOrNull(idx)?.let { MatchResult.Found(it) } ?: MatchResult.NotFound
+    }
+
+    /**
+     * Verifies that the real structured [targetLabel] from `driver.target(snap.id, elem.id)` still
+     * matches the requested [stepLabel], blocking forged `[id]` tokens embedded inside untrusted UI text.
+     */
+    fun targetMatchesStep(targetLabel: String?, stepLabel: String): Boolean {
+        val label = targetLabel?.replace(MULTI_SPACE, " ")?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val raw = stepLabel.trim()
+        if (raw.isEmpty()) return false
+        fun matchesNeedle(needle: String): Boolean {
+            if (needle.isEmpty()) return false
+            val unquoted = needle.removeSurrounding("\"")
+            return label.contains(needle, ignoreCase = true) ||
+                (unquoted.isNotEmpty() && label.contains(unquoted, ignoreCase = true))
+        }
+        if (matchesNeedle(raw)) return true
+        val base = ORDINAL_SUFFIX.matchEntire(raw)?.groupValues?.get(1)?.trim() ?: return false
+        return matchesNeedle(base)
     }
 }

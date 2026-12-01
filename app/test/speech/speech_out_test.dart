@@ -59,18 +59,25 @@ print('不读');
           '150毫升 200毫克 1.5公斤 12厘米 3毫米 5公里 400千卡');
       expect(normalizeSpeechText('设置 → 通知；30分 → 45分；20:00 -> 21:00'),
           '设置，通知；30分 到 45分；20点 到 21点');
+      expect(normalizeSpeechText('今天/某天 干了啥，收 / 发 消息，台账/待办，«说明»/«指南»，《A》/《B》，（甲）/（乙）'),
+          '今天，某天 干了啥，收，发 消息，台账，待办，«说明»/«指南»，A/B，甲，乙');
       expect(normalizeSpeechText('1920×1080，10÷2，3+5，你&我，50%，10%–20%'),
           '1920 乘 1080，10 除以 2，3 加 5，你和我，百分之50，百分之10 到 百分之20');
       expect(normalizeSpeechText('屏幕 16:9，比例 4:3、21:9 和 16:10'), '屏幕 16比9，比例 4比3、21比9 和 16比10');
       expect(normalizeSpeechText('2026-11-30 装 0.9.32 ✅ ⚠️'), '2026-11-30 装 0.9.32');
       expect(normalizeSpeechText('（注意）先读《说明书》【重点】「提示」· 测试'), '注意先读说明书重点提示 测试');
-      // False-positive guards: dates, identifiers, tags, single-letter units, durations, DSH Go+.
+      expect(normalizeSpeechText('台账 | 待办 —— 今天/某天 · 备注'), '台账，待办，今天，某天 备注');
+      expect(normalizeSpeechText('左|右，左｜右，左│右，左—右，左…右，左~右，左 ~ 右，[标签]{字段} ＃注 #标 ─└├'),
+          '左，右，左，右，左，右，左，右，左，右，左，右，左，右，标签字段 注 标');
+      expect(normalizeSpeechText('—— | 开头合并，，停顿；好吧……。真的吗…？'), '开头合并，停顿；好吧。真的吗？');
+      expect(normalizeSpeechText('第一段说完……\n第二段开始。'), '第一段说完，\n第二段开始。');
+      // False-positive guards: dates, rates, identifiers, tags, single-letter units, durations, DSH Go+, C#.
       expect(
-        normalizeSpeechText('html/xml 5G 01:23:45 3:30 pm utf-8 sha-256 x86-64 10m 3s 5g 2L DSH Go+ <div>'),
-        'html/xml 5G 01:23:45 3:30 pm utf-8 sha-256 x86-64 10m 3s 5g 2L DSH Go+ <div>',
+        normalizeSpeechText('html/xml 3次/天 3 次/天 30°C/分钟 2026/11/30 C# 5G 01:23:45 3:30 pm utf-8 sha-256 x86-64 10m 3s 5g 2L DSH Go+ <div>'),
+        'html/xml 3次/天 3 次/天 30摄氏度/分钟 2026/11/30 C# 5G 01:23:45 3:30 pm utf-8 sha-256 x86-64 10m 3s 5g 2L DSH Go+ <div>',
       );
-      // Idempotent across double normalization (markdown cleanup + chunker/speaker).
-      const sample = '先坐起来（30–45°），20:47 喝 150ml 温水（>= 37.5°C），-5℃ 别出门 ✅';
+      // Idempotent across double normalization (including 3-char converted units before '/').
+      const sample = '先坐起来（30–45°），20:47 喝 150ml 温水（>= 37.5°C），30°C/分钟，-5℃ 别出门 ✅';
       expect(normalizeSpeechText(normalizeSpeechText(sample)), normalizeSpeechText(sample));
     });
   });
@@ -137,6 +144,16 @@ print('不读');
       final tildeChunker = SpeechChunker(first: 4);
       tildeChunker.add('角度 30～45°就够了~');
       expect(tildeChunker.take(), ['角度 30 到 45度就够了~']);
+
+      final splitTildeChunker = SpeechChunker(first: 6);
+      splitTildeChunker.add('先坐起来 30～');
+      expect(splitTildeChunker.take(), isEmpty);
+      splitTildeChunker.add('45°。');
+      expect(splitTildeChunker.take(), ['先坐起来 30 到 45度。']);
+
+      final spacedTildeChunker = SpeechChunker(first: 6);
+      spacedTildeChunker.add('角度 30 ～ 45°。');
+      expect(spacedTildeChunker.take(), ['角度 30 到 45度。']);
     });
 
     test('pieces with no letters or digits are dropped', () {

@@ -106,6 +106,7 @@ class PhoneTaskSessions(
     private val mainWorker = legacyCore.worker
     private val lock = Object()
     private var epoch = 0L
+    private var screenStopEpoch = 0L
     private var callerLaunch = 0L
     private var modernCallerSeen = false
 
@@ -190,8 +191,8 @@ class PhoneTaskSessions(
     fun admit(attribution: PhoneCaller?, allowScreenOffBypass: Boolean = false): Admission {
         val startedAt = clock()
         // Platform state reads may use Binder; bind their result to the current stop epoch.
-        val readinessEpoch = synchronized(lock) { epoch }
-        val screenReady = attribution?.runLifecycle == 1 && (allowScreenOffBypass || screenRecoveryReady())
+        val readinessEpoch = synchronized(lock) { screenStopEpoch }
+        val screenReady = attribution?.runLifecycle == 1 && screenRecoveryReady()
         return synchronized(lock) {
             if (attribution?.runLifecycle == 1) modernCallerSeen = true
             // l10n:keep agent resource admission
@@ -205,18 +206,36 @@ class PhoneTaskSessions(
             if (caller != null) {
                 if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt)
                 if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt)
-                if (caller.sessionId in stoppedSessions && !recoverScreenStop(key, screenReady && readinessEpoch == epoch))
+                if (caller.sessionId in stoppedSessions &&
+                    !recoverScreenStop(key, screenReady && readinessEpoch == screenStopEpoch) &&
+                    !(allowScreenOffBypass && canBypassScreenStop(key))
+                ) {
                     return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt)
+                }
                 if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt)
             }
             val task = entries.getOrPut(key) {
                 val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, idSource = idSource)
                 Task(caller!!.sessionId, caller.runId, tasks, create(tasks, caller.sessionId))
             }
+            if (allowScreenOffBypass && !task.usedNonShell) task.shellOnlyTask = true
             if (!blocked(task) && !task.closing) lastAdmitted[task.sessionId] = task
             task.pending++
             Admission(task, epoch, startedAt = startedAt)
         }
+    }
+
+    // Registry lock held. Allows a locked-screen android_shell call in a screen-stopped session
+    // without lifting the session's SCREEN_OFF fence for GUI/system tools.
+    private fun canBypassScreenStop(key: Key): Boolean {
+        val sessionId = key.sessionId ?: return false
+        if (sessionId !in screenStoppedSessions) return false
+        val existing = entries[key]
+        if (existing != null) return !existing.stopped && existing.shellOnlyTask && !existing.usedNonShell
+        val records = (entries.values + retiring).filter { it.sessionId == sessionId }
+        return records.none { it.pending > 0 || it.running || it.closing || it.cancelling || it.cleanupFailed ||
+            it.journalFailed || !it.resourcesReleased || it.skillScope?.settled == false ||
+            it.journalRecord != null || it.ending || it.endRequested && !it.endSettled || it.tasks.isActive }
     }
 
     // Registry lock held. Never clear a stopped Task or its old admission/owner fence.
@@ -277,7 +296,9 @@ class PhoneTaskSessions(
                     lock.wait(minOf(left, 1_000))
                 }
                 if (remainingMs(admission) <= 0) return deadlineOutput()
-                if (!live(admission) || blocked(task) || task.closing) return stopped()
+                if (!live(admission) || blocked(task) || task.closing ||
+                    (name != PhoneToolCatalog.ANDROID_SHELL && task.sessionId != null && task.sessionId in stoppedSessions)
+                ) return stopped()
                 task.running = true
                 task.activeTool = name
                 if (name == PhoneToolCatalog.ANDROID_SHELL) {
@@ -434,7 +455,9 @@ class PhoneTaskSessions(
     }
 
     private fun live(a: Admission) = a.epoch == epoch && a.task?.let { entries[Key(it.sessionId, it.runId)] === it } == true
-    private fun blocked(task: Task) = task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || task.sessionId in stoppedSessions)
+    private fun sessionStoppedForTask(task: Task): Boolean =
+        task.sessionId in stoppedSessions && !(task.shellOnlyTask && !task.usedNonShell && task.sessionId in screenStoppedSessions)
+    private fun blocked(task: Task) = task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || sessionStoppedForTask(task))
     private fun stopped() = ToolOutput(PhoneTasks.STOPPED_MESSAGE + "。", isError = true)
 
     private fun appBlockers(task: Task, known: PhoneAppIdentity?, unknown: Boolean): List<Task> =
@@ -739,7 +762,7 @@ class PhoneTaskSessions(
             "waitingForMs" to task.waitingSince?.let { (at - it).coerceAtLeast(0L) }, "pendingCalls" to task.pending,
             "retiring" to (task.retired != null), "settling" to task.closing, "cleanupFailed" to task.cleanupFailed,
             "finishing" to (task.closing || task.cleanupFailed || task.retired != null || task.endRequested && !task.endSettled), "draining" to (task.running && task.pending == 0),
-            "stopped" to (task.retired != null || task.stopped || state.stopped || task.sessionId in stoppedSessions), "generation" to state.lifecycle,
+            "stopped" to (task.retired != null || task.stopped || state.stopped || sessionStoppedForTask(task)), "generation" to state.lifecycle,
             "completion" to task.completion, "endedRunId" to task.finished?.let { task.runId }, "endedGeneration" to task.finished?.lifecycle) }
         state.toMap() + extra + if (task.retired != null) mapOf("active" to false) else emptyMap()
     }
@@ -912,12 +935,15 @@ class PhoneTaskSessions(
             val preserveShell = source == PhoneTasks.StopSource.SCREEN_OFF && keepAndroidShell
             val targets = if (preserveShell) {
                 entries.values.filterNot { task ->
-                    task !in backgroundHolders &&
-                        (task.activeTool == PhoneToolCatalog.ANDROID_SHELL || (task.shellOnlyTask && !task.usedNonShell))
+                    !task.usedNonShell &&
+                        task.shellOnlyTask &&
+                        task !in backgroundHolders &&
+                        task.heldApps.isEmpty()
                 }
             } else {
                 entries.values.toList()
             }
+            screenStopEpoch++
             if (targets.size == entries.size) epoch++
             selfCheck?.sealed = true
             if (source != PhoneTasks.StopSource.SCREEN_OFF) screenStoppedSessions.clear()

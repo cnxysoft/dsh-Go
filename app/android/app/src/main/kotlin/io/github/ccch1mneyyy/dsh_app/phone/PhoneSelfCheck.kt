@@ -83,12 +83,14 @@ internal class PhoneSelfCheck(
         val run = try {
             Run(client, live, lease, borrow, profile, host)
         } catch (_: IllegalStateException) {
-            background.releaseSelfCheckBorrow(borrow)
-            sessions.releaseSelfCheck(lease)
+            worker.execute {
+                try { background.releaseSelfCheckBorrow(borrow) } finally { sessions.releaseSelfCheck(lease) }
+            }
             return abandonStart(ticket, Reason.TARGET_CLEANUP_PENDING)
         } catch (_: Throwable) {
-            background.releaseSelfCheckBorrow(borrow)
-            sessions.releaseSelfCheck(lease)
+            worker.execute {
+                try { background.releaseSelfCheckBorrow(borrow) } finally { sessions.releaseSelfCheck(lease) }
+            }
             return abandonStart(ticket, Reason.UNAVAILABLE)
         }
         val accepted = synchronized(lock) {

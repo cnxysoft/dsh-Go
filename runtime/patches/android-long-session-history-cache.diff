@@ -125,7 +125,7 @@
  		const wireRole = message.role === "tool" ? "user" : message.role;
 --- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
-@@ -240,11 +240,33 @@
+@@ -240,11 +240,27 @@
  *   state falls back to provider-neutral conversion.
  * @returns a native pi-ai assistant message reconstructed from durable content.
  */
@@ -140,28 +140,22 @@
 +	}
  	const source = message.source;
 -	if (source.replayState === void 0) return foreignAssistant(message);
-+	if (source.replayState === void 0) {
-+		const assistant = foreignAssistant(message);
-+		if (frozen) {
++	const cacheAssistant = (assistant) => {
++		if (frozen && !assistant.content.some((block) => block.type === "toolCall" && block.name === "")) {
 +			Object.freeze(assistant.content);
 +			Object.freeze(assistant);
 +			__dshPiAssistantCache.set(message, assistant);
 +		}
 +		return assistant;
-+	}
++	};
++	if (source.replayState === void 0) return cacheAssistant(foreignAssistant(message));
  	try {
 -		return replayedAssistant(message, source, source.replayState);
-+		const assistant = replayedAssistant(message, source, source.replayState);
-+		if (frozen) {
-+			Object.freeze(assistant.content);
-+			Object.freeze(assistant);
-+			__dshPiAssistantCache.set(message, assistant);
-+		}
-+		return assistant;
++		return cacheAssistant(replayedAssistant(message, source, source.replayState));
  	} catch (error) {
  		/* v8 ignore next -- replayedAssistant throws only INVALID_REPLAY_STATE LlmErrors; the
  		guard keeps a future non-replay failure loud instead of silently degrading it */
-@@ -1211,12 +1233,16 @@
+@@ -1211,12 +1227,16 @@
  /** Reject misplaced tool-change blocks and unsupported image roles before replay or image offloading. */
  function assertSupportedHistory(messages) {
  	for (const message of messages) {
@@ -178,7 +172,7 @@
  	const content = [];
  	for (const block of blocks) switch (block.type) {
  		case "text":
-@@ -1240,7 +1266,11 @@
+@@ -1240,7 +1260,11 @@
  		}
  		default: break;
  	}
@@ -216,7 +210,7 @@
              const isSameModel = isSameProviderAndApi && assistantMsg.model === model.id;
              const isDifferentModel = isSameProviderAndApi && assistantMsg.model !== model.id;
 +            const hasGrammar = (options?.grammarToolInputProperties?.size ?? 0) > 0;
-+            const cacheKey = hasGrammar || !Object.isFrozen(assistantMsg) ? null : `${model.provider}\0${model.api}\0${model.id}`;
++            const cacheKey = hasGrammar || !Object.isFrozen(assistantMsg) ? null : `${model.provider}\0${model.api}\0${model.id}\0${allowedToolCallProviders.has(model.provider) ? 1 : 0}`;
 +            const cachedAsst = cacheKey !== null ? __dshResponsesAsstCache.get(assistantMsg) : undefined;
 +            if (cachedAsst !== undefined && cachedAsst.key === cacheKey) {
 +                if (cachedAsst.items.length === 0)
@@ -245,11 +239,14 @@
                      }
                      else if (msgId.length > 64) {
                          msgId = `msg_${shortHash(msgId)}`;
-@@ -297,6 +321,21 @@
+@@ -297,6 +321,24 @@
                      }
                  }
              }
 +            if (cacheKey !== null && !usedFallbackId) {
++                for (let ci = 0; ci < output.length; ci++)
++                    Object.freeze(output[ci]);
++                Object.freeze(output);
 +                __dshResponsesAsstCache.set(assistantMsg, { key: cacheKey, items: output });
 +                if (output.length === 0)
 +                    continue;

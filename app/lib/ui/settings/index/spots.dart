@@ -792,6 +792,7 @@ abstract final class Spots {
     title: (l) => l.hubSettingsManagedAgentsMd,
     keywords: (l) => l.searchKwManagedAgentsMd,
     condition: SpotCondition.localHost,
+    androidOnly: true,
   );
 
   // 手机操控.

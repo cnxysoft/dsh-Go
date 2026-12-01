@@ -126,6 +126,14 @@ test('pi-ai transformMessages & convertResponsesMessages preserve frozen refs an
   const u2 = convertResponsesMessages(modelA, { messages: [{ role: 'user', content: 'prefix' }, unsignedAssistant] }, allowed);
   assert.equal(u1[0].id, 'msg_pi_0');
   assert.equal(u2[1].id, 'msg_pi_1');
+
+  // Cached Responses items are frozen (preventing in-place mutation) and keyed by allowedToolCallProviders membership
+  assert.equal(Object.isFrozen(r1[0]), true);
+  assert.equal(Object.isFrozen(r1[2]), true);
+  assert.equal(r1[0], r2[0]);
+  const rDisallowed = convertResponsesMessages(modelA, { messages: [signedAssistant] }, new Set());
+  assert.notEqual(rDisallowed[0], r1[0]);
+  assert.equal(Object.isFrozen(rDisallowed[0]), true);
 });
 
 test('dsh-llm-pi-ai toPiAssistant caches frozen valid messages and never caches unfrozen or degraded ones', () => {
@@ -187,6 +195,20 @@ test('dsh-llm-pi-ai toPiAssistant caches frozen valid messages and never caches 
   toPiAssistant(badReplay, () => degrades++);
   toPiAssistant(badReplay, () => degrades++);
   assert.equal(degrades, 2);
+
+  // Assistant containing an empty tool-call name must NOT be cached (empty-tool-name-replay mutates name on openai-completions)
+  const emptyToolMsg = Object.freeze({
+    role: 'assistant',
+    content: Object.freeze([
+      Object.freeze({ type: 'tool-call', id: 'call_empty', name: '', arguments: '{}' }),
+    ]),
+    source: Object.freeze({ kind: 'model', provider: 'openai', model: 'gpt-5.4' }),
+  });
+  const e1 = toPiAssistant(emptyToolMsg);
+  e1.content[0].name = 'unknown';
+  const e2 = toPiAssistant(emptyToolMsg);
+  assert.notEqual(e1, e2);
+  assert.equal(e2.content[0].name, '');
 });
 
 test('dsh-llm-deepseek serialize caches frozen assistant/user blocks safely across consecutive merges and model switches', () => {

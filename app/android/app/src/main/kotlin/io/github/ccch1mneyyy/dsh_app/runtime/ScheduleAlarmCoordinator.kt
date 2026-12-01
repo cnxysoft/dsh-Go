@@ -59,6 +59,12 @@ internal class ScheduleAlarmCoordinator(
         backend.cancel()
     }
 
+    /** Clears persisted wake state and cancels any registered alarm (used on explicit stop / failed cold-start). */
+    fun clearAndCancel() {
+        store.writeNextWakeAtMs(null)
+        backend.cancel()
+    }
+
     private fun arm(nextWakeAtMs: Long, nowMs: Long): ScheduleAlarmSyncResult {
         val triggerAtMs = RuntimeWakePolicy.computeAlarmTriggerAtMs(nextWakeAtMs, nowMs)
         val exact = backend.canScheduleExact()

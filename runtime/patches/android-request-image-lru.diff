@@ -110,7 +110,7 @@
  				type: "image",
 --- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
-@@ -1240,6 +1240,15 @@
+@@ -1234,6 +1234,15 @@
  		if (Object.isFrozen(message)) __dshValidHistoryCache.add(message);
  	}
  }
@@ -126,7 +126,7 @@
  function userContent(blocks, requestImages, resolveImageAccess) {
  	const cachedText = __dshPlainUserContentCache.get(blocks);
  	if (cachedText !== void 0) return cachedText;
-@@ -1259,7 +1268,7 @@
+@@ -1253,7 +1262,7 @@
  			});
  			content.push({
  				type: "image",

@@ -105,9 +105,10 @@ final _tableRow = RegExp(r'^\s*\|.*\|\s*$', multiLine: true);
 final _rule = RegExp(r'^\s*([-*_]\s*){3,}$', multiLine: true);
 
 final _numericArrow = RegExp(
-  r'((?:\d+(?:\.\d+)?(?::\d{2})?)\s*(?:[分秒点时天周月年度℃°%]|°\s*[CcFf]|(?:ml|mL|mg|kg|cm|mm|km|kcal))?)\s*(?:->|=>|[→➔➜➡])\s*(?=\d)',
+  r'((?:\d+(?:\.\d+)?(?::\d{2})?)[ \t]*(?:[分秒点时天周月年度℃°%]|°[ \t]*[CcFf]|(?:ml|mL|mg|kg|cm|mm|km|kcal))?)[ \t]*(?:->|=>|[→➔➜➡])[ \t]*(?=\d)',
 );
-final _textArrow = RegExp(r'\s*(?:->|=>|[→➔➜➡])\s*');
+final _textArrow = RegExp(r'[ \t]*(?:->|=>|[→➔➜➡])[ \t]*');
+final _slashBetweenCjk = RegExp(r'(?<!\d[ \t]*[\u4e00-\u9fff]{1,3})(?<=[\u4e00-\u9fff])[ \t]*/[ \t]*(?=[\u4e00-\u9fff])');
 final _numberRange = RegExp(
   r'(?<![\dA-Za-z._/-])(\d+(?:\.\d+)?)\s*(?:[–—~～]|-(?!\d+(?:\.\d+)?-))\s*(\d+(?:\.\d+)?)(?![\d._/-])',
 );
@@ -137,12 +138,18 @@ const _knownRatios = {
 final _ratioPair = RegExp(r'(?<![\d:])(\d{1,2}):(\d{1,2})(?![\d:])');
 final _clockTime = RegExp(r'(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:]|\s*[aApP]\.?[mM]\b)');
 final _percent = RegExp(r'(\d+(?:\.\d+)?)\s*%');
-final _middleDot = RegExp(r'\s*·\s*');
-final _spokenBrackets = RegExp(r'[（）《》【】「」『』“”‘’]');
+final _spokenSeparators = RegExp(
+  r'[ \t]*(?:[—–―…﹏|｜│]+|(?<=[\u4e00-\u9fffA-Za-z0-9])[ \t]*[~～]+[ \t]*(?=[\u4e00-\u9fffA-Za-z0-9]))[ \t]*',
+);
+final _middleDot = RegExp(r'[ \t]*·[ \t]*');
+final _spokenBrackets = RegExp(r'[（）《》【】「」『』“”‘’\[\]{}＃]|(?<![A-Za-z0-9])#');
 final _emojiAndDecor = RegExp(
   r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2500}-\u{25FF}\u{2022}\u{FE0E}\u{FE0F}\u{200D}]',
   unicode: true,
 );
+final _pauseBeforeStop = RegExp(r'[ \t]*[，,]+(?=[。！？!?；;])');
+final _repeatedPause = RegExp(r'[ \t]*[，,](?:[ \t]*[，,])+');
+final _leadingPause = RegExp(r'^[ \t，,]+');
 final _multiSpace = RegExp(r'[ \t]{2,}');
 
 /// Normalizes symbols, ranges, comparisons, units, clock times and decorative
@@ -200,10 +207,16 @@ String normalizeSpeechText(String text) {
         return minute == '00' ? '$hour点' : '$hour点$minute分';
       })
       .replaceAllMapped(_percent, (m) => '百分之${m[1]}')
-      // 7. Middle dot, brackets/quotes, emoji & box-drawing decorations.
+      // 7. Separators -> pause (before box-drawing strip so `│` pauses), middle dot,
+      //    brackets/quotes, emoji & box-drawing decorations, and pause collapsing.
+      .replaceAll(_spokenSeparators, '，')
       .replaceAll(_middleDot, ' ')
       .replaceAll(_spokenBrackets, '')
-      .replaceAll(_emojiAndDecor, '');
+      .replaceAll(_emojiAndDecor, '')
+      .replaceAll(_slashBetweenCjk, '，')
+      .replaceAll(_pauseBeforeStop, '')
+      .replaceAll(_repeatedPause, '，')
+      .replaceAll(_leadingPause, '');
   return s.replaceAll(_multiSpace, ' ').trim();
 }
 
@@ -226,7 +239,7 @@ String speakable(String markdown) {
   return normalizeSpeechText(s.replaceAll(RegExp(r'\n{2,}'), '\n'));
 }
 
-final _sentenceEnd = RegExp(r'[。！？!?…；;\n]+|(?:(?<![\d~～])[~～]+|[~～]+(?![\d~～]))|[.](?=\s)');
+final _sentenceEnd = RegExp(r'[。！？!?…；;\n]+|(?<!\d[ \t]*)[~～]+(?![ \t]*[\d~～])|[.](?=\s)');
 final _pause = RegExp(r'[，、：）)」』]|[,:](?=\s)');
 
 /// Where the first piece may end before its sentence does: a comma or a colon

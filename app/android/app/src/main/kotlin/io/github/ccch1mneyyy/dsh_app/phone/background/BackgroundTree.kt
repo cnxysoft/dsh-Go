@@ -118,7 +118,7 @@ object BackgroundTree {
     }
 
     fun cap(text: String, max: Int = LINE_CAP): String {
-        val clean = text.replace('\n', ' ').trim()
+        val clean = text.replace(Regex("""\s+"""), " ").trim()
         return if (clean.length <= max) clean else clean.take(max - 1) + "…"
     }
 

@@ -57,6 +57,11 @@ class ChrootLaunchTest {
         assertEquals(mapOf("PATH" to "/system/bin:/system/xbin", "HOME" to "/files"), plan.environment)
 
         assertTrue(plan.stdinScript.contains("--make-rslave"))
+        assertFalse(plan.stdinScript.contains("--make-rprivate / 2>/dev/null || true"))
+        assertTrue(plan.stdinScript.contains("/proc/self/mountinfo"))
+        assertTrue(plan.stdinScript.contains("no_sym"))
+        assertTrue(plan.stdinScript.contains("no_sym \"\$ROOTFS/mnt\""))
+        assertTrue(plan.stdinScript.contains("no_sym \"\$ROOTFS/mnt/host\""))
         assertTrue(plan.stdinScript.contains("/system/bin/mount -o bind /dev"))
         assertTrue(plan.stdinScript.contains("/system/bin/mount -o bind /proc"))
         assertTrue(plan.stdinScript.contains("/system/bin/mount -o bind '/storage/emulated/0' '$root/sdcard'"))
@@ -87,19 +92,28 @@ class ChrootLaunchTest {
     @Test fun cleanupScriptSweepsOnlyRootfsChrootProcessesAndRepairsOwnership() {
         val script = ChrootLaunch.cleanupScript(root, 10234, 10234)
         assertTrue(script.contains("ROOTFS='$root'"))
+        assertTrue(script.contains("[ ! -L \"\$ROOTFS\" ]"))
         assertTrue(script.contains("/system/bin/ls -ld /proc/[0-9]*/root"))
         assertTrue(script.contains("/system/bin/chown -Rh 10234:10234"))
         assertTrue(script.contains("/system/bin/chcon -Rh"))
+        assertFalse(script.contains("awk"))
         assertTrue(script.contains("\$ROOTFS/home"))
         assertTrue(script.contains(ChrootLaunch.PID_FILE))
         assertFalse(script.contains("\$ROOTFS/opt"))
 
         val upgradeScript = ChrootLaunch.cleanupScript(root, 10234, 10234, includeEnginePaths = true)
         assertTrue(upgradeScript.contains("\$ROOTFS/opt"))
+        assertTrue(upgradeScript.contains("\$ROOTFS/var"))
+        assertTrue(upgradeScript.contains("[ ! -L \"\$ROOTFS/usr\" ]"))
         assertTrue(upgradeScript.contains("\$ROOTFS/usr/local"))
         assertTrue(upgradeScript.contains("'$runtime'/engine.upgrade"))
         assertTrue(upgradeScript.contains("'$runtime'/engine.done"))
         assertTrue(upgradeScript.contains("/system/bin/chown -Rh 10234:10234"))
         assertTrue(upgradeScript.contains("/system/bin/chcon -Rh"))
+
+        val resetScript = ChrootLaunch.cleanupScript(root, 10234, 10234, includeEnginePaths = true, fullRootfs = true)
+        assertTrue(resetScript.contains("for d in \"\$ROOTFS\"/* \"\$ROOTFS\"/.[!.]* \"\$ROOTFS\"/..?*; do"))
+        assertTrue(resetScript.contains("dev|proc|sys|system|apex|sdcard|storage|mnt"))
+        assertTrue(resetScript.contains("'$runtime'/engine.upgrade"))
     }
 }

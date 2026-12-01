@@ -27,4 +27,17 @@ class LocalPromptReceiptsTest {
         assertFalse(r.matches("A", "p1", "next"))
         assertFalse(r.matches("A", "p128", "next"))
     }
+
+    @Test fun unboundReceiptsExpireAfterTtlWhileBoundReceiptsStayValidForTheirRun() {
+        var now = 1_000L
+        val r = LocalPromptReceipts(ttlMs = 60_000L, clockMs = { now })
+        r.remember("A", "p-stale")
+        r.remember("A", "p-bound")
+        assertTrue(r.matches("A", "p-bound", "run1"))
+
+        now += 61_000L
+        assertFalse(r.matches("A", "p-stale", "run2"))
+        assertTrue(r.matches("A", "p-bound", "run1"))
+        assertFalse(r.matches("A", "p-bound", "run2"))
+    }
 }

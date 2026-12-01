@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../l10n/l10n.dart';
+import '../runtime/runtime_state.dart' show localRuntimeProvider;
 import 'android_features.dart' show operatingSystemProvider;
 import 'artifacts.dart';
 import 'connection_state.dart';
@@ -74,10 +75,12 @@ class ArtifactFiles {
     Future<Directory> Function()? cacheRoot,
     ImageSnapshots? snapshots,
     String? operatingSystem,
+    bool chrootEngineActive = false,
   }) : _share = share ?? _systemShare,
        _cacheRoot = cacheRoot ?? getTemporaryDirectory,
        snapshots = snapshots ?? ImageSnapshots(root: cacheRoot),
-       _operatingSystem = operatingSystem ?? Platform.operatingSystem;
+       _operatingSystem = operatingSystem ?? Platform.operatingSystem,
+       _chrootEngineActive = chrootEngineActive;
 
   final HostConnection? connection;
   final FilesChannel channel;
@@ -85,6 +88,7 @@ class ArtifactFiles {
   final Future<void> Function(ShareParams params) _share;
   final Future<Directory> Function() _cacheRoot;
   final String _operatingSystem;
+  final bool _chrootEngineActive;
 
   static Future<void> _systemShare(ShareParams params) async {
     await SharePlus.instance.share(params);
@@ -165,10 +169,11 @@ class ArtifactFiles {
         }
 
         final sessionCopy = conn.isLocal && _operatingSystem == 'ohos' && artifact.path.startsWith('/workspaces/');
+        final chrootFallback = conn.isLocal && !sessionCopy && _chrootEngineActive;
         String? directHost;
         if (conn.isLocal && !sessionCopy) {
           directHost = await channel.resolveGuest(artifact.path);
-          if (directHost == null && !conn.client.canReadFileBytes) {
+          if (directHost == null && (!chrootFallback || !conn.client.canReadFileBytes)) {
             throw const ArtifactError('missing');
           }
         }
@@ -193,9 +198,8 @@ class ArtifactFiles {
                   ? null
                   : (received, total) => onProgress(total == null || total == 0 ? null : received / total),
             );
-          } on DshException catch (e) {
-            if (conn.isLocal && !sessionCopy) {
-              if (e is DshRemoteException && e.code == 'workspace-file/too-large') rethrow;
+          } on DshRemoteException catch (e) {
+            if (chrootFallback && (e.code == 'workspace-file/not-found' || e.code == 'gateway/not-found')) {
               throw const ArtifactError('missing');
             }
             rethrow;
@@ -220,7 +224,7 @@ class ArtifactFiles {
     if (conn.isLocal && !sessionCopy) {
       final host = await channel.resolveGuest(artifact.path);
       if (host != null) return File(host);
-      if (!conn.client.canReadFileBytes) throw const ArtifactError('missing');
+      if (!_chrootEngineActive || !conn.client.canReadFileBytes) throw const ArtifactError('missing');
       try {
         return await _materializeViaClient(
           conn,
@@ -230,9 +234,11 @@ class ArtifactFiles {
           onProgress: onProgress,
           maxBytes: maxBytes,
         );
-      } on DshException catch (e) {
-        if (e is DshRemoteException && e.code == 'workspace-file/too-large') rethrow;
-        throw const ArtifactError('missing');
+      } on DshRemoteException catch (e) {
+        if (e.code == 'workspace-file/not-found' || e.code == 'gateway/not-found') {
+          throw const ArtifactError('missing');
+        }
+        rethrow;
       }
     }
     return _materializeViaClient(
@@ -423,6 +429,7 @@ final artifactFilesProvider = Provider<ArtifactFiles>(
     channel: ref.watch(filesChannelProvider),
     snapshots: ref.watch(imageSnapshotsProvider),
     operatingSystem: ref.watch(operatingSystemProvider),
+    chrootEngineActive: ref.watch(localRuntimeProvider.select((s) => s.status.chrootEngineActive)),
   ),
 );
 

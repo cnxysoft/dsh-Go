@@ -324,12 +324,21 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                     !DshProcess(app, manifest, installer.rootfs, this).killStrays()) {
                     throw RuntimeUpgradeBlocked("running")
                 }
-                if (installer.rootfs.exists() &&
-                    (prefs.getBoolean(K_CHROOT_ENGINE, false) || File(installer.rootfs, ChrootLaunch.PID_FILE).exists())) {
-                    ChrootLaunch.findSu()?.let { su ->
-                        val uid = android.os.Process.myUid()
-                        ChrootLaunch.stopAndCleanup(su, installer.rootfs, uid, uid, timeoutMs = 20_000L, includeEnginePaths = true)
-                    }
+                if (installer.rootfs.exists() && ChrootLaunch.isRootfsTouched(app)) {
+                    val su = ChrootLaunch.findSu()
+                        ?: throw IllegalStateException("chroot rootfs repair requires su")
+                    val uid = android.os.Process.myUid()
+                    val ok = ChrootLaunch.stopAndCleanup(
+                        su,
+                        installer.rootfs,
+                        uid,
+                        uid,
+                        timeoutMs = 20_000L,
+                        includeEnginePaths = true,
+                    )
+                    check(ok) { "chroot rootfs cleanup failed before install" }
+                    // Keep chrootRootfsTouched set until a fullRootfs reset clears it.
+                    ChrootLaunch.markDirty(app, false)
                 }
                 if (dropKept) log("[dsh-app] installing without what could not be kept", "system")
                 installer.install(dropKept) { done, total ->
@@ -734,6 +743,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 p.start(env, extraBinds, safe, phone, direct.requested, direct.failed, searchOverlay, authOverlay, speechOverlay,
                     tawcEngine = tawc.saved == true, tawcFailed = tawc.failed,
                     chrootEngine = chroot.saved == true, chrootFailed = chroot.failed) { actualDirect ->
+                    if (allowRootPeer && !p.chroot) {
+                        PhoneControl.get(app).revokeRootPeer()
+                        launchStore?.revokeRootPeer()
+                    }
                     // SafeMode.prepare writes its own briefing; leave the original home untouched.
                     if (!safe) GuestSetup.writeAgentsMd(
                         installer.rootfs, storage, phone && PhoneControl.switchedOn(app), pendingVisualReplies, actualDirect,
@@ -871,11 +884,21 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 // outlive its launcher; do not retire their rootfs while any still remain.
                 val cleanup = DshProcess(app, manifest, installer.rootfs, this).reapStrays()
                 check(cleanup.complete) { "runtime stop incomplete; retry reset after cleanup" }
-                if (prefs.getBoolean(K_CHROOT_ENGINE, false) || File(installer.rootfs, ChrootLaunch.PID_FILE).exists()) {
-                    ChrootLaunch.findSu()?.let { su ->
-                        val uid = android.os.Process.myUid()
-                        ChrootLaunch.stopAndCleanup(su, installer.rootfs, uid, uid, timeoutMs = 20_000L, includeEnginePaths = true)
-                    }
+                if (installer.rootfs.exists() && ChrootLaunch.isRootfsTouched(app)) {
+                    val su = ChrootLaunch.findSu()
+                        ?: throw IllegalStateException("chroot rootfs repair requires su")
+                    val uid = android.os.Process.myUid()
+                    val ok = ChrootLaunch.stopAndCleanup(
+                        su,
+                        installer.rootfs,
+                        uid,
+                        uid,
+                        timeoutMs = 20_000L,
+                        includeEnginePaths = true,
+                        fullRootfs = true,
+                    )
+                    check(ok) { "chroot rootfs cleanup failed before reset" }
+                    ChrootLaunch.clearRootfsTouched(app)
                 }
                 lastLaunch = null
                 try {

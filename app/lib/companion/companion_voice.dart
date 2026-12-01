@@ -19,7 +19,7 @@ import 'package:path_provider/path_provider.dart';
 import '../phone/phone_channel.dart';
 import '../speech/deepseek_speech.dart';
 import '../speech/speech_audio.dart';
-import '../speech/speech_out.dart';
+import '../speech/speech_out.dart' show OhosSpeechSpeaker, SpeechChunker;
 import '../state/android_features.dart';
 import 'companion_agent_phone_tools.dart' show companionPhoneWindow;
 import 'companion_voice_source.dart';
@@ -238,13 +238,6 @@ class CompanionSpeaker {
   /// Queues [text] under [id]; [flush] first drops whatever she is saying.
   void speak(String id, String text, {bool flush = false}) {
     if (flush) stop();
-    final spoken = normalizeSpeechText(text);
-    if (spoken.isEmpty) {
-      Future.microtask(() {
-        if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.done, id));
-      });
-      return;
-    }
     if (_settings.source == CompanionVoiceSource.system) {
       // In order, each after the engine is up; a line it won't take ends as
       // an error, or whoever waits for its end would wait for good.
@@ -255,14 +248,14 @@ class CompanionSpeaker {
         if (!_phoneReady) await warmPhone();
         if (generation != _generation ||
             (_ohosOutput != null && !identical(ohosOutput, _ohosOutput())) ||
-            await _voice.speak(id, spoken, flush: flush, ohosCall: ohosCall)) {
+            await _voice.speak(id, text, flush: flush, ohosCall: ohosCall)) {
           return;
         }
         if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.error, id));
       });
       return;
     }
-    _queue.add(_Line(id, spoken, _generation, _fetch(_settings, spoken)));
+    _queue.add(_Line(id, text, _generation, _fetch(_settings, text)));
     unawaited(_pump());
   }
 
@@ -572,7 +565,7 @@ Iterable<String> companionSystemSpeechParts(String text, {int limit = _systemSpe
   }
 }
 
-final _companionSentenceEnd = RegExp(r'[。！？!?…\n]|(?:(?<![\d~～])[~～]+|[~～]+(?![\d~～]))');
+final _companionSentenceEnd = RegExp(r'[。！？!?…\n]|(?<!\d[ \t]*)[~～]+(?![ \t]*[\d~～])');
 
 /// The sentences ready to be read aloud in [words] after [from]: up to the last
 /// sentence end, or all of it once [final_] (a reply that has finished).

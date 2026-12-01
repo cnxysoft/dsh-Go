@@ -116,7 +116,16 @@ object HostMounts {
                 log("[dsh-app] host mount skipped (unreadable): ${entry.hostPath}")
                 continue
             }
+            val mntDir = File(rootfs, "mnt")
+            val hostRoot = File(rootfs, GUEST_PREFIX.removePrefix("/"))
             val mountPoint = File(rootfs, entry.guestPath.removePrefix("/"))
+            if (Files.isSymbolicLink(mntDir.toPath()) ||
+                Files.isSymbolicLink(hostRoot.toPath()) ||
+                Files.isSymbolicLink(mountPoint.toPath())
+            ) {
+                log("[dsh-app] host mount skipped (symlink at ${entry.guestPath}): ${entry.hostPath}")
+                continue
+            }
             if (!mountPoint.isDirectory && !mountPoint.mkdirs() && !mountPoint.isDirectory) {
                 log("[dsh-app] host mount skipped (cannot prepare ${entry.guestPath}): ${entry.hostPath}")
                 continue
@@ -132,8 +141,9 @@ object HostMounts {
      * Never deletes symlinks or non-empty directories, so real files written inside rootfs are safe.
      */
     private fun cleanupStaleMountPoints(rootfs: File, activeNames: Set<String>) {
+        val mntDir = File(rootfs, "mnt")
         val hostRoot = File(rootfs, GUEST_PREFIX.removePrefix("/"))
-        if (!hostRoot.isDirectory || Files.isSymbolicLink(hostRoot.toPath())) return
+        if (Files.isSymbolicLink(mntDir.toPath()) || !hostRoot.isDirectory || Files.isSymbolicLink(hostRoot.toPath())) return
         for (child in hostRoot.listFiles().orEmpty()) {
             if (child.name in activeNames) continue
             if (!Files.isSymbolicLink(child.toPath()) && child.isDirectory && child.list()?.isEmpty() == true) {

@@ -69,16 +69,17 @@ object GuestFiles {
             resolved.removeAt(resolved.size - 1)
             if (target.startsWith("/")) {
                 val root = rootPaths.firstOrNull { target == it || target.startsWith("$it/") }
+                val phonePrefix = phoneRoot.trimEnd('/')
+                val matchedMount = if (root == null) {
+                    hostMounts.firstOrNull { target == it.hostPath || target.startsWith("${it.hostPath}/") }
+                } else null
                 if (root != null) {
                     // PRoot l2s links name the host rootfs, not another guest /data/... path.
                     target = target.removePrefix(root)
-                } else if (
-                    target.startsWith(phoneRoot) ||
-                    hostMounts.any { target == it.hostPath || target.startsWith("${it.hostPath}/") }
-                ) {
-                    val rest = pending.joinToString("/")
-                    val file = if (rest.isEmpty()) File(target) else File(target, rest)
-                    return file.takeIf { it.isFile && it.canRead() }
+                } else if (matchedMount != null) {
+                    target = matchedMount.guestPath + target.removePrefix(matchedMount.hostPath)
+                } else if (phonePrefix.isNotEmpty() && (target == phonePrefix || target.startsWith("$phonePrefix/"))) {
+                    target = PhoneStorage.GUEST_PATH + target.removePrefix(phonePrefix)
                 }
                 resolved.clear()
             }

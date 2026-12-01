@@ -395,14 +395,18 @@ class SafetyGate(
 
     private fun stopped() = Result.No(PhoneTasks.STOPPED_MESSAGE + "。", "stopped")
 
+    data class FilteredScreen(val snapshot: ScreenSnapshot, val readRefused: Boolean)
+
     /**
      * The screen the model gets back: replaced by a one-line refusal for DSH itself, deny-listed
      * apps and secure windows. Images go with the text they belong to; a screen with a bank card or
      * ID number (masked in the text) keeps its text but loses the image.
      */
-    fun filterScreen(s: ScreenSnapshot): ScreenSnapshot = filterScreen(s, policies())
+    fun filterScreen(s: ScreenSnapshot): ScreenSnapshot = filterScreenResult(s, policies()).snapshot
 
-    internal fun filterScreen(s: ScreenSnapshot, p: PhonePolicies): ScreenSnapshot {
+    internal fun filterScreen(s: ScreenSnapshot, p: PhonePolicies): ScreenSnapshot = filterScreenResult(s, p).snapshot
+
+    internal fun filterScreenResult(s: ScreenSnapshot, p: PhonePolicies): FilteredScreen {
         val sourceRefusal = s.readPackages.firstNotNullOfOrNull { checkRead(p, it, null) }
         val refusal = when {
             s.packageName == ownPackage && !p.unlocks.ownApp -> OWN_APP
@@ -412,16 +416,25 @@ class SafetyGate(
             s.secure -> "安全窗口（禁止截屏 / 读取）。要操作请 handoff。"
             s.image != null && s.imageReadPackages.any { checkRead(p, it, null) != null } ->
                 // l10n:keep agent safety result
-                return s.copy(text = s.text + "\n提示：截图范围包含当前不允许读取的应用，这次没有附截图。", image = null, imageMime = null)
+                return FilteredScreen(
+                    s.copy(text = s.text + "\n提示：截图范围包含当前不允许读取的应用，这次没有附截图。", image = null, imageMime = null),
+                    readRefused = false,
+                )
             // l10n:keep agent safety result
             s.image != null && ("«银行卡" in s.text || "«身份证" in s.text) ->
                 // l10n:keep agent safety result
-                return s.copy(text = s.text + "\n提示：本屏有银行卡号或身份证号，这次没有附截图。", image = null, imageMime = null)
-            else -> return s
+                return FilteredScreen(
+                    s.copy(text = s.text + "\n提示：本屏有银行卡号或身份证号，这次没有附截图。", image = null, imageMime = null),
+                    readRefused = false,
+                )
+            else -> return FilteredScreen(s, readRefused = false)
         }
         val app = s.appLabel?.let { " · $it" } ?: ""
         // l10n:keep agent safety result
-        return s.copy(text = "屏幕 ${s.id}$app\n$refusal", image = null, imageMime = null, focus = null)
+        return FilteredScreen(
+            s.copy(text = "屏幕 ${s.id}$app\n$refusal", image = null, imageMime = null, focus = null),
+            readRefused = true,
+        )
     }
 
     private fun describe(kind: WriteKind, t: TargetInfo?, app: String, typed: String?, submit: Boolean, point: Pair<Int, Int>?, coordinate: PhoneAction.TapXY?): String {

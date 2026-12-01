@@ -112,6 +112,11 @@ class PhoneBridge(
     }
 
     @Synchronized
+    fun revokeRootPeer() {
+        allowRootPeer = false
+    }
+
+    @Synchronized
     fun stop() {
         if (!running && local == null && tcp == null) return
         running = false

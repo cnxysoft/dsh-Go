@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
 import '../pets/overlay_channel.dart';
+import '../speech/speech_out.dart' show normalizeSpeechText;
 import '../speech/speech_settings.dart' show companionEffectiveVoiceProvider;
 
 import '../state/companion_agent_state.dart';
@@ -472,6 +473,8 @@ class CompanionAlwaysOnOwner {
   Future<void> _speak(String bubble, String words, int generation, {bool keepUp = false, bool ambient = false}) async {
     final settings = ref.read(companionEffectiveVoiceProvider);
     if (settings?.on != true) return;
+    final spoken = normalizeSpeechText(words);
+    if (spoken.isEmpty) return;
     final ready = await _speaker.ready(settings!);
     if (!ready || !active || generation != _voiceGeneration) return;
     // A screen line never waits behind her reply; it only replaces another screen line.
@@ -481,7 +484,7 @@ class CompanionAlwaysOnOwner {
       _hush();
     }
     // The phone's own synthesizer takes only so much at once, as in her room.
-    final parts = settings.source == CompanionVoiceSource.system ? companionSystemSpeechParts(words) : [words];
+    final parts = settings.source == CompanionVoiceSource.system ? companionSystemSpeechParts(spoken) : [spoken];
     final utterance = _voiceSerial + 1;
     for (final part in parts) {
       final voiceId = 'float:${_status.epoch}:${++_voiceSerial}';

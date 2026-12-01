@@ -46,8 +46,9 @@ test('bili.responses.beforeStringify hook transforms attemptParams safely, prese
     process.off('unhandledRejection', onUnhandled);
   });
 
-  const origInput = Object.freeze([{ role: 'user', content: 'old' }, { role: 'user', content: 'new' }]);
-  const origParams = Object.freeze({ model: 'deepseek/deepseek-v4.1-flash', input: origInput, stream: true });
+  // Unfrozen origParams / origInput verifies the patch itself prevents in-place hook mutation
+  const origInput = [{ role: 'user', content: 'old' }, { role: 'user', content: 'new' }];
+  const origParams = { model: 'deepseek/deepseek-v4.1-flash', input: origInput, stream: true };
   const options = { sessionId: 'session-test-1' };
   const model = { baseUrl: 'http://127.0.0.1:18787/bili/https://example.invalid/v1' };
   const sent = [];
@@ -66,7 +67,16 @@ test('bili.responses.beforeStringify hook transforms attemptParams safely, prese
   attempt();
   assert.equal(sent.at(-1), origParams);
 
-  // 2. Registered hook receives full contract fields and returns shallow replacement without mutating origParams
+  // 2. Missing or empty sessionId (e.g. Companion auxiliary/screen calls) skips hook completely
+  let noSessionCalls = 0;
+  globalThis[HOOK_KEY] = () => { noSessionCalls++; return { ...origParams, input: [] }; };
+  makeAttempt(origParams, {}, model, client, { maxRetries: 0 })();
+  assert.equal(sent.at(-1), origParams);
+  makeAttempt(origParams, { sessionId: '' }, model, client, { maxRetries: 0 })();
+  assert.equal(sent.at(-1), origParams);
+  assert.equal(noSessionCalls, 0);
+
+  // 3. Registered hook receives full contract fields (preserving element references) and returns shallow replacement
   const seen = [];
   globalThis[HOOK_KEY] = payload => {
     seen.push(payload);
@@ -74,28 +84,36 @@ test('bili.responses.beforeStringify hook transforms attemptParams safely, prese
   };
   attempt();
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0], {
-    params: origParams,
-    sessionId: 'session-test-1',
-    baseUrl: 'http://127.0.0.1:18787/bili/https://example.invalid/v1',
-    model: 'deepseek/deepseek-v4.1-flash',
-    api: 'openai-responses',
-  });
+  assert.equal(seen[0].sessionId, 'session-test-1');
+  assert.equal(seen[0].baseUrl, 'http://127.0.0.1:18787/bili/https://example.invalid/v1');
+  assert.equal(seen[0].model, 'deepseek/deepseek-v4.1-flash');
+  assert.equal(seen[0].api, 'openai-responses');
+  assert.equal(seen[0].params.input[0], origInput[0]);
+  assert.equal(seen[0].params.input[1], origInput[1]);
   assert.equal(sent.at(-1).input.length, 1);
   assert.equal(origParams.input.length, 2);
 
-  // 3. Retry attempt still sees untouched origParams (never double-sliced)
+  // 4. Retry attempt still sees untouched origParams (never double-sliced)
   attempt();
   assert.equal(seen.length, 2);
-  assert.equal(seen[1].params, origParams);
+  assert.deepEqual(seen[1].params, origParams);
   assert.equal(sent.at(-1).input.length, 1);
 
-  // 4. Throwing hook fails open with original params
+  // 5. In-place mutation by hook fails fast into fail-open without corrupting origParams or origInput
+  globalThis[HOOK_KEY] = payload => {
+    payload.params.input.pop();
+    return payload.params;
+  };
+  attempt();
+  assert.equal(sent.at(-1), origParams);
+  assert.equal(origParams.input.length, 2);
+
+  // 6. Throwing hook fails open with original params
   globalThis[HOOK_KEY] = () => { throw new Error('hook boom'); };
   attempt();
   assert.equal(sent.at(-1), origParams);
 
-  // 5. Async / thenable hooks fail open without replacing params or leaking unhandled rejections
+  // 7. Async / thenable hooks fail open without replacing params or leaking unhandled rejections
   globalThis[HOOK_KEY] = async payload => ({ ...payload.params, input: [] });
   attempt();
   assert.equal(sent.at(-1), origParams);
@@ -111,8 +129,12 @@ test('bili.responses.beforeStringify hook transforms attemptParams safely, prese
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(unhandled, 0, 'rejected async hook must not trigger unhandledRejection');
 
-  // 6. Invalid / non-plain return types fail open with original params
-  for (const bad of [undefined, null, 'str', 42, ['not', 'an', 'object'], new Date(), new Map(), new Set(), /re/]) {
+  // 8. Invalid / non-plain / incomplete return types fail open with original params
+  for (const bad of [
+    undefined, null, 'str', 42, ['not', 'an', 'object'],
+    new Date(), new Map(), new Set(), /re/,
+    {}, { model: 'deepseek/deepseek-v4.1-flash' }, { input: [] },
+  ]) {
     globalThis[HOOK_KEY] = () => bad;
     attempt();
     assert.equal(sent.at(-1), origParams);

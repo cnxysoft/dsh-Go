@@ -212,7 +212,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         else if (call.name == PhoneCore.REPLAY) replayWork(call) else {
         val admission = sessions.admit(
             call.caller,
-            allowScreenOffBypass = call.name == PhoneToolCatalog.ANDROID_SHELL && shell.allowWhenLocked(),
+            allowScreenOffBypass = isEnabled() && call.name == PhoneToolCatalog.ANDROID_SHELL && shell.allowWhenLocked(),
         )
         val nativeReplyCommit = PhoneReplyCommit()
         PhoneCallWork(
@@ -398,6 +398,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         if (!enabled) {
             shell.setRestoreOnOpen(false)
             shell.resetApproval()
+            shell.resetAllowWhenLocked()
             // l10n:keep agent stop reason
             sessions.stopAll("手机操控已关闭")
             retireSkills()
@@ -487,6 +488,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             stopBridge()
             false
         }
+    }
+
+    /** Revokes uid-0 bridge admission when a chroot launch falls back to an unprivileged backend. */
+    fun revokeRootPeer() {
+        bridge.revokeRootPeer()
     }
 
     /** After the launch command was built: [mounted] false means this runtime's template had no `dsh web` to add the overlay to. */

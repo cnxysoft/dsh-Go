@@ -92,13 +92,14 @@ class DshProcess(
      */
     fun start(guestEnv: Map<String, String>, binds: List<String> = emptyList(), safe: Boolean = false, phone: Boolean = false, directEngine: Boolean = false, directFailed: Boolean = false, searchOverlay: Boolean = false, authOverlay: Boolean = false, speechOverlay: Boolean = false, tawcEngine: Boolean = false, tawcFailed: Boolean = false, chrootEngine: Boolean = false, chrootFailed: Boolean = false, onLaunchMethod: ((Boolean) -> Unit)? = null) {
         check(process == null) { "already started" }
-        // If a previous chroot launch left a marker or root-owned credentials behind, clean up root strays & ownership first.
-        val needsChrootRepair = File(rootfs, ChrootLaunch.PID_FILE).exists() ||
-            File(rootfs, "root/.dsh/.credentials.yaml").let { it.exists() && !it.canRead() }
+        // Only trigger root cleanup when app-private prefs record an unclean Kotlin-initiated chroot launch.
+        val needsChrootRepair = ChrootLaunch.isDirty(context)
         if (needsChrootRepair) {
             ChrootLaunch.findSu()?.let { su ->
                 val uid = AndroidProcess.myUid()
-                ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)
+                if (ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)) {
+                    ChrootLaunch.markDirty(context, false)
+                }
             }
         }
         // Priority: opt-in chroot > tawcroot > direct > proot. All three need PRoot's fake hard links gone.
@@ -227,10 +228,12 @@ class DshProcess(
             check(cleanup.complete) { "runtime cleanup incomplete; stop the engine and retry" }
             // Repair any root-owned or missing-SELinux-category entries (e.g. from an earlier chroot run)
             // before walking rootfs/root as the unprivileged app UID.
-            if (chroot && !needsChrootRepair) {
+            if (chroot && ChrootLaunch.isDirty(context)) {
                 ChrootLaunch.findSu()?.let { su ->
                     val uid = AndroidProcess.myUid()
-                    ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)
+                    if (ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)) {
+                        ChrootLaunch.markDirty(context, false)
+                    }
                 }
             }
             untangleTawcroot()
@@ -266,6 +269,7 @@ class DshProcess(
             return
         }
         onLaunchMethod?.invoke(direct)
+        if (chrootPlan != null) ChrootLaunch.markDirty(context, true)
         val p = builder.start()
         process = p
         launchDiagnostics.spawned()
@@ -401,9 +405,10 @@ class DshProcess(
         if (stopper != null) return
         val p = process ?: return
         stopper = thread(name = "dsh-stop", isDaemon = true) {
+            var chrootCleaned = false
             try {
                 if (chroot) {
-                    cleanupChrootIfUsed()
+                    chrootCleaned = cleanupChrootIfUsed()
                     waitExit(p, 2000)
                 } else {
                     val node = if (p.isAlive) guestRecord() else null
@@ -415,12 +420,13 @@ class DshProcess(
                     if (!tawc) waitExit(p, 2000)
                 }
             } finally {
+                val neededForce = p.isAlive
                 try {
-                    if (p.isAlive) p.destroyForcibly()
+                    if (neededForce) p.destroyForcibly()
                 } finally {
                     // Reap tracees before waiting: an OEM Process.waitFor may not
                     // return until they exit. The waiter still retains this owner.
-                    if (chroot) cleanupChrootIfUsed()
+                    if (chroot && (!chrootCleaned || neededForce)) cleanupChrootIfUsed()
                     killStrays()
                     p.waitFor()
                 }
@@ -428,11 +434,13 @@ class DshProcess(
         }
     }
 
-    private fun cleanupChrootIfUsed() {
-        if (!chroot && !File(rootfs, ChrootLaunch.PID_FILE).exists()) return
-        val su = chrootSu ?: ChrootLaunch.findSu() ?: return
+    private fun cleanupChrootIfUsed(): Boolean {
+        if (!chroot) return false
+        val su = chrootSu ?: ChrootLaunch.findSu() ?: return false
         val uid = AndroidProcess.myUid()
-        ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)
+        val ok = ChrootLaunch.stopAndCleanup(su, rootfs, uid, uid)
+        if (ok) ChrootLaunch.markDirty(context, false)
+        return ok
     }
 
     private fun waitExit(p: Process, millis: Long): Boolean {

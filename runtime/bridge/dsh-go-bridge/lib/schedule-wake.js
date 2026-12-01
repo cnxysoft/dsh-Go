@@ -56,7 +56,9 @@ export function createScheduleWake(ctx, { readBody, send, now = Date.now }) {
   async function snapshot() {
     const runtime = await resolveScheduleRuntime();
     const activeTurns = activeSessions.size;
-    const activeSchedules = (runtime?.executing?.size ?? 0) + (runtime?.running !== undefined ? 1 : 0);
+    const activeSchedules =
+      (runtime?.executing?.size ?? 0) +
+      (runtime?.running != null && typeof runtime.running.then === "function" ? 1 : 0);
     return {
       v: 1,
       supported: runtime !== undefined,
@@ -94,7 +96,13 @@ export function createScheduleWake(ctx, { readBody, send, now = Date.now }) {
         return true;
       }
       if (req.method === "GET" || req.method === "HEAD") {
-        send(res, 200, req.method === "HEAD" ? undefined : await snapshot());
+        try {
+          const body = await snapshot();
+          send(res, 200, req.method === "HEAD" ? undefined : body);
+        } catch (error) {
+          ctx.logger?.warn?.("schedule-wake snapshot failed: %s", error?.message ?? String(error));
+          send(res, 503, { error: { code: "unavailable", message: "Schedule runtime is unavailable." } });
+        }
         return true;
       }
       if (req.method !== "POST") {
@@ -121,8 +129,13 @@ export function createScheduleWake(ctx, { readBody, send, now = Date.now }) {
         });
         return true;
       }
-      if (drive) await driveOnce();
-      send(res, 200, await snapshot());
+      try {
+        if (drive) await driveOnce();
+        send(res, 200, await snapshot());
+      } catch (error) {
+        ctx.logger?.warn?.("schedule-wake drive failed: %s", error?.message ?? String(error));
+        send(res, 503, { error: { code: "unavailable", message: "Schedule runtime is unavailable." } });
+      }
       return true;
     },
   };

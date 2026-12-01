@@ -49,7 +49,7 @@ jobs:
         run: >-
           ./gradlew --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
           --tests '*.PhoneAndroidShellTest' --tests '*.phone.shell.*' --tests '*.RootBackendTest'
-          --tests '*.PhoneFastActionsTest' --tests '*.PhoneToolSchemaTest' --tests '*.PhoneTaskSessionsTest' --tests '*.LauncherManifestTest' --tests '*.ChrootLaunchTest' --tests '*.PerformanceRulesTest' --tests '*.RuntimeWakePolicyTest' --tests '*.ScheduleAlarmCoordinatorTest' --tests '*.PrivilegedProcessCompatTest' --tests '*.NotifyChimePolicyTest'
+          --tests '*.PhoneFastActionsTest' --tests '*.PhoneToolSchemaTest' --tests '*.PhoneTaskSessionsTest' --tests '*.PhoneCallerTest' --tests '*.LocalPromptReceiptsTest' --tests '*.LauncherManifestTest' --tests '*.ChrootLaunchTest' --tests '*.PerformanceRulesTest' --tests '*.RuntimeWakePolicyTest' --tests '*.ScheduleAlarmCoordinatorTest' --tests '*.PrivilegedProcessCompatTest' --tests '*.NotifyChimePolicyTest'
       - name: Install widget-test fonts
         run: |
           dir="$RUNNER_TEMP/dsh-test-fonts"
@@ -84,6 +84,7 @@ jobs:
       - name: Runtime patch pins and Android cache/hook tests
         run: |
           python3 -I runtime/tests/test_patch_dsh.py
+          node --test runtime/tests/schedule-wake.test.mjs runtime/tests/bridge-http-errors.test.mjs
           DSH_PREFIX=runtime/.work/arm64-v8a/dsh-prefix node --test \
             runtime/tests/android-long-session-history-cache.test.mjs \
             runtime/tests/android-request-image-lru.test.mjs \
@@ -173,16 +174,20 @@ jobs:
           def esc(value: str) -> str:
               out = (
                   value.replace('\\', '\\\\')
+                  .replace('\r', '\\r')
+                  .replace('\n', '\\n')
+                  .replace('\f', '\\f')
+                  .replace('\t', '\\t')
                   .replace('=', '\\=')
                   .replace(':', '\\:')
                   .replace('#', '\\#')
                   .replace('!', '\\!')
               )
-              if out.startswith((' ', '\t')):
+              if out.startswith(' '):
                   out = '\\' + out
-              return out
+              return ''.join(ch if 0x20 <= ord(ch) <= 0x7e else f'\\u{ord(ch):04x}' for ch in out)
 
-          with open('app/android/key.properties', 'w', encoding='utf-8') as f:
+          with open('app/android/key.properties', 'w', encoding='ascii') as f:
               f.write(f"storeFile={esc(sys.argv[1])}\n")
               f.write(f"storePassword={esc(os.environ['STORE_PASSWORD'])}\n")
               f.write(f"keyAlias={esc(os.environ['KEY_ALIAS'])}\n")

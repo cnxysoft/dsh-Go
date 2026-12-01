@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../share_code/guest_fs.dart';
+import '../../state/android_features.dart' show androidSystemFeaturesProvider;
 import '../../state/engine_control.dart';
 import '../../state/hosts_state.dart';
 import '../../state/settings_state.dart';
@@ -97,12 +98,13 @@ class PersonalizationPage extends ConsumerWidget {
                 value: ref.watch(settingsProvider.select((s) => s.visualReplies)),
                 onChanged: (v) => unawaited(_onVisualReplies(context, ref, v)),
               ),
-              SettingsSwitchTile(
-                spot: Spots.managedAgentsMd,
-                subtitle: l10n.hubSettingsManagedAgentsMdHint,
-                value: ref.watch(settingsProvider.select((s) => s.managedAgentsMd)),
-                onChanged: (v) => unawaited(_onManagedAgentsMd(context, ref, v)),
-              ),
+              if (ref.watch(androidSystemFeaturesProvider))
+                SettingsSwitchTile(
+                  spot: Spots.managedAgentsMd,
+                  subtitle: l10n.hubSettingsManagedAgentsMdHint,
+                  value: ref.watch(settingsProvider.select((s) => s.managedAgentsMd)),
+                  onChanged: (v) => unawaited(_onManagedAgentsMd(context, ref, v)),
+                ),
             ],
           ),
         SettingsSection(
