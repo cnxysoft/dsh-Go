@@ -14,7 +14,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../l10n/l10n.dart';
-import '../runtime/runtime_state.dart' show localRuntimeProvider;
 import 'android_features.dart' show operatingSystemProvider;
 import 'artifacts.dart';
 import 'connection_state.dart';
@@ -75,12 +74,12 @@ class ArtifactFiles {
     Future<Directory> Function()? cacheRoot,
     ImageSnapshots? snapshots,
     String? operatingSystem,
-    bool chrootEngineActive = false,
+    bool? chrootEngineActive,
   }) : _share = share ?? _systemShare,
        _cacheRoot = cacheRoot ?? getTemporaryDirectory,
        snapshots = snapshots ?? ImageSnapshots(root: cacheRoot),
        _operatingSystem = operatingSystem ?? Platform.operatingSystem,
-       _chrootEngineActive = chrootEngineActive;
+       _chrootEngineActive = chrootEngineActive ?? (connection?.chrootEngineActive ?? false);
 
   final HostConnection? connection;
   final FilesChannel channel;
@@ -429,7 +428,6 @@ final artifactFilesProvider = Provider<ArtifactFiles>(
     channel: ref.watch(filesChannelProvider),
     snapshots: ref.watch(imageSnapshotsProvider),
     operatingSystem: ref.watch(operatingSystemProvider),
-    chrootEngineActive: ref.watch(localRuntimeProvider.select((s) => s.status.chrootEngineActive)),
   ),
 );
 

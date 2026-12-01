@@ -31,6 +31,7 @@ class HostConnection {
     this.hostId,
     this.name,
     this.workingDirectory,
+    this.chrootEngineActive = false,
   });
 
   final DshClient client;
@@ -51,6 +52,9 @@ class HostConnection {
   /// Default cwd for new sessions on a remote host (absolute, `~` resolved);
   /// null lets the remote DSH pick.
   final String? workingDirectory;
+
+  /// True only when this local Android engine is running under Root chroot.
+  final bool chrootEngineActive;
 }
 
 typedef LocalClientConnector = Future<DshClient> Function({required Uri baseUri, required String token});
@@ -87,10 +91,10 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     final endpoint = r.watch(
       localRuntimeProvider.select((s) {
         final st = s.status;
-        return st.phase == RuntimePhase.running ? (st.baseUrl, st.token) : (null, null);
+        return st.phase == RuntimePhase.running ? (st.baseUrl, st.token, st.chrootEngineActive) : (null, null, false);
       }),
     );
-    final (baseUrl, token) = endpoint;
+    final (baseUrl, token, chrootEngineActive) = endpoint;
     if (baseUrl == null || token == null) return null;
 
     if (ContainerPaths.enabled) {
@@ -138,7 +142,7 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     if (apiKey.isNotEmpty) await _pushKey(client, apiKey);
     if (!r.mounted) return null;
     if (readyFailure case final failure?) Error.throwWithStackTrace(failure.$1, failure.$2);
-    final connection = HostConnection(client: client, isLocal: true);
+    final connection = HostConnection(client: client, isLocal: true, chrootEngineActive: chrootEngineActive);
     // HTTP is usable now; keep build pending so ready failures retain Riverpod's retry policy.
     state = AsyncData(connection);
     await ready;
