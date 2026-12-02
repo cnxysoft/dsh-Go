@@ -293,4 +293,14 @@ void main() {
     final outcomes = [Haptic.success, Haptic.approval, Haptic.question, Haptic.error].map(strongest);
     expect(texture.reduce((a, b) => a > b ? a : b), lessThan(outcomes.reduce((a, b) => a < b ? a : b)));
   });
+
+  test('cueFilter suppresses filtered sounds while preserving haptics and unfiltered cues', () async {
+    Feel.debugReset(native: true);
+    Feel.cueFilter = (cue) => cue != Cue.done && cue != Cue.settle;
+    Feel.moment(Haptic.success, Cue.done);
+    Feel.moment(Haptic.settle, Cue.settle);
+    Feel.moment(Haptic.send, Cue.send);
+    await pumpEventQueue();
+    expect(native, ['haptic success', 'haptic settle', 'haptic send', 'play send']);
+  });
 }

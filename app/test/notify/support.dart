@@ -129,6 +129,7 @@ class FakeNotifyChannel extends NotifyChannel {
     required NotifyChimeMode mode,
     required NotifyChimeVolume volume,
     required bool quietHours,
+    String cue = 'done',
     bool preview = false,
   }) async => chimes.add(mode);
 

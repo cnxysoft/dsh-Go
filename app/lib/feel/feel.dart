@@ -164,6 +164,9 @@ abstract final class Feel {
   /// The person's choices; the settings rows listen to it.
   static final prefs = ValueNotifier(const FeelPrefs());
 
+  /// Optional per-cue sound filter (e.g. Android task-chime policy owns alert cues).
+  static bool Function(Cue cue)? cueFilter;
+
   static bool _nativeHaptics = false;
   static bool _nativeSounds = false;
   static Future<void>? _soundsLoading;
@@ -332,6 +335,7 @@ abstract final class Feel {
   /// iPhone's silent switch) keeps it quiet.
   static void cue(Cue cue) {
     if (!prefs.value.sounds || !_nativeSounds || !_inFront) return;
+    if (cueFilter case final allow? when !allow(cue)) return;
     unawaited(_channel.invokeMethod<void>('play', cue.file).catchError((Object _) {}));
   }
 
@@ -448,6 +452,7 @@ abstract final class Feel {
   @visibleForTesting
   static void debugReset({bool native = false}) {
     prefs.value = const FeelPrefs();
+    cueFilter = null;
     _nativeHaptics = native;
     _nativeSounds = native;
     _soundsLoading = native ? Future.value() : null;

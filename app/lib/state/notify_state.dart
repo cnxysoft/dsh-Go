@@ -6,6 +6,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../feel/feel.dart' show Cue, Feel;
 import '../notify/chat_alerts.dart';
 import '../notify/answer_native_request.dart';
 import '../notify/notify_channel.dart';
@@ -66,14 +67,15 @@ class NotifyPrefs {
   final bool chimeQuietHours;
   final bool loaded;
 
-  bool allows(AlertKind kind) =>
-      enabled &&
-      switch (kind) {
-        AlertKind.done => done,
-        AlertKind.failed || AlertKind.stopped => failed,
-        AlertKind.approval => approval,
-        AlertKind.question => question,
-      };
+  bool allows(AlertKind kind) => enabled && allowsChime(kind);
+
+  /// Whether [kind] is enabled for the Android in-app task chime (independent of system banners).
+  bool allowsChime(AlertKind kind) => switch (kind) {
+    AlertKind.done => done,
+    AlertKind.failed || AlertKind.stopped => failed,
+    AlertKind.approval => approval,
+    AlertKind.question => question,
+  };
 
   NotifyPrefs copyWith({
     bool? enabled,
@@ -362,12 +364,26 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     ref.onDispose(() {
       _lifetime = Object();
       _cancelPhonePrompt();
+      if (identical(Feel.cueFilter, _allowFeelCue)) Feel.cueFilter = null;
       unawaited(_actions?.cancel());
       for (final (_, tracker) in _trackers.values) {
         unawaited(tracker.dispose());
       }
       _trackers.clear();
     });
+    // On Android, task alert cues are routed through NotifyChimePlayer so our task-chime
+    // mode/volume/quiet-hours switch governs them without double-playing via Feel.
+    ref.listen(
+      notifySystemStatusProvider.select((s) => s.value?.soundSupported ?? false),
+      (_, supported) {
+        if (supported) {
+          Feel.cueFilter = _allowFeelCue;
+        } else if (identical(Feel.cueFilter, _allowFeelCue)) {
+          Feel.cueFilter = null;
+        }
+      },
+      fireImmediately: true,
+    );
     // Watching the phone task from the start, wherever alerts are (web mode too), so the turn
     // that drove the phone is known when it ends (_onAlert).
     ref.listen(phoneTurnEndProvider, (_, _) {});
@@ -835,10 +851,12 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     // The pet hears every alert (it moves for the one on screen too); it
     // speaks up for those that would have reached the person.
     petHearAlert(ref, alert, bubble: delivery == AlertDelivery.pet || delivery == AlertDelivery.system);
-    // In-app gentle chime (Android): native policy decides based on dimmed/keep-awake/background/DND.
+    // In-app task chime (Android): plays upstream WAV cues under mode/volume/quiet-hours/DND policy.
     final soundSupported = ref.read(notifySystemStatusProvider).value?.soundSupported ?? false;
+    final chimeCue = _chimeCueFor(alert.kind);
     if (soundSupported &&
-        prefs.allows(alert.kind) &&
+        chimeCue != null &&
+        prefs.allowsChime(alert.kind) &&
         prefs.chimeMode != NotifyChimeMode.off &&
         delivery != AlertDelivery.pet) {
       unawaited(
@@ -846,6 +864,7 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
           mode: prefs.chimeMode,
           volume: prefs.chimeVolume,
           quietHours: prefs.chimeQuietHours,
+          cue: chimeCue,
         ),
       );
     }
@@ -861,6 +880,17 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
         unawaited(_channel.show(postFor(alert)));
     }
   }
+
+  static const _managedAlertCues = {Cue.done, Cue.settle, Cue.approval, Cue.question, Cue.error};
+  static bool _allowFeelCue(Cue cue) => !_managedAlertCues.contains(cue);
+
+  static String? _chimeCueFor(AlertKind kind) => switch (kind) {
+    AlertKind.done => 'done',
+    AlertKind.approval => 'approval',
+    AlertKind.question => 'question',
+    AlertKind.failed => 'error',
+    AlertKind.stopped => null,
+  };
 
   void _onWithdraw(HostRef host, String sessionId, String key) {
     _cancelPhonePrompt(host: host, eventId: key);

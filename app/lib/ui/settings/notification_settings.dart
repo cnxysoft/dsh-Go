@@ -12,6 +12,7 @@ import '../phone/phone_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'interface_page.dart';
 import 'settings_widgets.dart';
 
 /// Re-reads what the system allows whenever the app comes back (the person may
@@ -301,9 +302,10 @@ class _NotificationSettingsPageState extends ConsumerState<NotificationSettingsP
                   PillSegment(NotifyChimeMode.off, l10n.notifyChimeModeOff),
                   PillSegment(NotifyChimeMode.keepAwake, l10n.notifyChimeModeKeepAwake),
                   PillSegment(NotifyChimeMode.unattended, l10n.notifyChimeModeUnattended),
+                  PillSegment(NotifyChimeMode.always, l10n.backgroundKeepScreenAlways),
                 ],
                 selected: prefs.chimeMode,
-                onChanged: on ? (mode) => unawaited(notifier.setChimeMode(mode)) : null,
+                onChanged: (mode) => unawaited(notifier.setChimeMode(mode)),
               ),
               if (prefs.chimeMode != NotifyChimeMode.off) ...[
                 SettingsSegmentTile<NotifyChimeVolume>(
@@ -315,31 +317,42 @@ class _NotificationSettingsPageState extends ConsumerState<NotificationSettingsP
                     PillSegment(NotifyChimeVolume.high, l10n.notifyChimeVolumeHigh),
                   ],
                   selected: prefs.chimeVolume,
-                  onChanged: on ? (volume) => unawaited(notifier.setChimeVolume(volume)) : null,
+                  onChanged: (volume) => unawaited(notifier.setChimeVolume(volume)),
                 ),
                 SettingsSwitchTile(
                   key: const ValueKey('notify-chime-quiet-hours'),
                   title: l10n.notifyChimeQuietHours,
                   subtitle: l10n.notifyChimeQuietHoursHint,
                   value: prefs.chimeQuietHours,
-                  onChanged: on ? (v) => unawaited(notifier.setChimeQuietHours(v)) : null,
+                  onChanged: (v) => unawaited(notifier.setChimeQuietHours(v)),
                 ),
                 SettingsTile(
                   key: const ValueKey('notify-chime-preview'),
                   title: l10n.notifyChimePreview,
                   chevron: true,
-                  onTap: on
-                      ? () => unawaited(
-                            ref.read(notifyChannelProvider).playChime(
-                                  mode: prefs.chimeMode,
-                                  volume: prefs.chimeVolume,
-                                  quietHours: prefs.chimeQuietHours,
-                                  preview: true,
-                                ),
-                          )
-                      : null,
+                  onTap: () => unawaited(
+                    ref.read(notifyChannelProvider).playChime(
+                      mode: prefs.chimeMode,
+                      volume: prefs.chimeVolume,
+                      quietHours: prefs.chimeQuietHours,
+                      preview: true,
+                    ),
+                  ),
                 ),
               ],
+              SettingsTile(
+                key: const ValueKey('notify-feel-shortcut'),
+                title: l10n.feelSection,
+                subtitle: [
+                  l10n.feelHaptics,
+                  l10n.feelSounds,
+                  l10n.feelLaunchSound,
+                ].join(l10n.shellListSeparator),
+                chevron: true,
+                onTap: () => unawaited(
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const InterfacePage())),
+                ),
+              ),
             ],
           ),
         SettingsSection(

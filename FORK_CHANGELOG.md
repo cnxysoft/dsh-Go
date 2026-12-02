@@ -57,6 +57,12 @@
 ## 变更日志
 
 ### 2026-12-02
+- **统一任务提示音与上游 1.6.1 声音/触感开关，并修复试听无声**：
+  - 根因：原 [NotifyChimePlayer](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt) 使用 `AudioTrack(MODE_STATIC)` 播放极短极轻的合成正弦波，AudioFlinger 路由起音 50ms 期间能量已大幅衰减导致试听听不见；且 `v1.6.1` 合入的上游 `Feel` 声音系统把前台完成/确认/提问/出错音与发送/开关操作音混在同一开关下，与 Fork 的「应用内提示音」彼此独立、互相打架。
+  - 修复：
+    - [NotifyChimePlayer.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt) 改为 `SoundPool` 直接复用上游内置 WAV 音色（`assets/sounds/{done,approval,question,error,settle}.wav`，白名单校验，低/中/高对应 `0.35 / 0.70 / 1.00` 增益），彻底解决试听无声与音色割裂。
+    - [feel.dart](app/lib/feel/feel.dart) 增加可选 `Feel.cueFilter`，Android 上由 [notify_state.dart](app/lib/state/notify_state.dart) 接管全部任务提醒音（`done / settle / approval / question / error`），使其严格受「设置 → 通知 → 应用内提示音」（新增 **始终** 档，共 `关闭 / 仅保亮期间 / 未看屏时 / 始终` 4 档 + 音量 + 夜间静音，且不依赖系统通知横幅总开关）统一管控，不与上游重复发声；发送/开关/长按/模式切换等操作音与震动仍由上游「声音与触感」独立管理，并在 [notification_settings.dart](app/lib/ui/settings/notification_settings.dart) 增加一键直达「声音与触感」入口。
+    - 更新 [NotifyChimePolicyTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePolicyTest.kt)、[feel_test.dart](app/test/feel/feel_test.dart) 与 [test/notify/support.dart](app/test/notify/support.dart)，并纳入 Fork CI 校验。
 - **合并上游 `v1.6.1`（`f990e0694`，含 `v1.6.0` 满月纪念版 + `v1.6.1` 启动自动进首页修复）**：
   - 完整合入上游 **声音与触感**（`FeelPlugin` / 线性马达与界面音效）、**小鲸鱼启动动画**（自动复用 `AppInfo.name` 展示 `DSH Go+`，并包含 `v1.6.1` 播完自动进入首页与壁纸静音修复）、**视频壁纸与带声音启动视频**、**满月纪念卡片**、**侧栏 PR 行识别优化**与鸿蒙图像编解码库配方修复。
   - 解决两处轻量合并冲突：在 [AndroidManifest.xml](app/android/app/src/main/AndroidManifest.xml) 同时保留 `SCHEDULE_EXACT_ALARM` 与 `VIBRATE` 权限，在 [android_features_test.dart](app/test/state/android_features_test.dart) 同时保留 `chroot-engine`、`managed-agents-md` 与 `feel-sounds`、`feel-launch-sound` 校验；同步更新中英文 `README` 基线至 `v1.6.1` 并将 `android_features_test`、`feel_test`、`whale_motion_test`、`launch_cold_test` 纳入 Fork CI 门禁。

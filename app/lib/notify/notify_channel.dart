@@ -13,11 +13,12 @@ import 'package:flutter/services.dart';
 import '../state/hosts_state.dart';
 import 'live_activity.dart';
 
-/// When the Android in-app completion chime is allowed to play.
+/// When the Android in-app task chime is allowed to play.
 enum NotifyChimeMode {
   off('off'),
   keepAwake('keepAwake'),
-  unattended('unattended');
+  unattended('unattended'),
+  always('always');
 
   const NotifyChimeMode(this.wire);
   final String wire;
@@ -26,6 +27,7 @@ enum NotifyChimeMode {
     'off' => off,
     'keepAwake' => keepAwake,
     'unattended' => unattended,
+    'always' => always,
     _ => unattended,
   };
 }
@@ -507,16 +509,18 @@ class NotifyChannel {
     'actionId': ?action.actionId,
   });
 
-  /// Plays the short Android in-app completion chime when allowed by native policy.
+  /// Plays the bundled upstream task WAV cue when allowed by native policy.
   Future<void> playChime({
     required NotifyChimeMode mode,
     required NotifyChimeVolume volume,
     required bool quietHours,
+    String cue = 'done',
     bool preview = false,
   }) => _call('chime', {
     'mode': mode.wire,
     'volume': volume.wire,
     'quietHours': quietHours,
+    'cue': cue,
     'preview': preview,
   });
 

@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 
 class NotifyChimePolicyTest {
     @Test
@@ -13,6 +12,7 @@ class NotifyChimePolicyTest {
         assertEquals(NotifyChimeMode.OFF, NotifyChimeMode.parse("off"))
         assertEquals(NotifyChimeMode.KEEP_AWAKE, NotifyChimeMode.parse("keepAwake"))
         assertEquals(NotifyChimeMode.UNATTENDED, NotifyChimeMode.parse("unattended"))
+        assertEquals(NotifyChimeMode.ALWAYS, NotifyChimeMode.parse("always"))
 
         assertEquals(NotifyChimeVolume.MEDIUM, NotifyChimeVolume.parse(null))
         assertEquals(NotifyChimeVolume.LOW, NotifyChimeVolume.parse("low"))
@@ -251,12 +251,48 @@ class NotifyChimePolicyTest {
     }
 
     @Test
-    fun `synthesizes non-silent bounded PCM chime`() {
-        val pcm = NotifyChimePolicy.synthesizeChimePcm16(sampleRate = 24_000, durationMs = 380, gain = 0.58f)
-        assertEquals(9120, pcm.size)
-        val peak = pcm.maxOf { abs(it.toInt()) }
-        assertTrue(peak > 3_000)
-        assertTrue(peak <= Short.MAX_VALUE.toInt())
-        assertEquals(0, pcm[0].toInt())
+    fun `always mode rings on bright foreground and still obeys quiet hours and DND`() {
+        assertTrue(
+            NotifyChimePolicy.shouldPlay(
+                mode = NotifyChimeMode.ALWAYS,
+                quietHoursEnabled = true,
+                hourOfDay = 14,
+                inForeground = true,
+                screenLockedOrOff = false,
+                screenDimmed = false,
+                keepScreenActiveRecently = false,
+                inVoiceOrCall = false,
+                ringerNormal = true,
+                dndBlocking = false,
+                nowMs = 10_000L,
+                lastPlayedAtMs = 0L,
+            ),
+        )
+        assertFalse(
+            NotifyChimePolicy.shouldPlay(
+                mode = NotifyChimeMode.ALWAYS,
+                quietHoursEnabled = true,
+                hourOfDay = 23,
+                inForeground = true,
+                screenLockedOrOff = false,
+                screenDimmed = false,
+                keepScreenActiveRecently = false,
+                inVoiceOrCall = false,
+                ringerNormal = true,
+                dndBlocking = false,
+                nowMs = 10_000L,
+                lastPlayedAtMs = 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun `normalizes allowed cue names and defaults unknown cues to done`() {
+        for (cue in listOf("done", "approval", "question", "error", "settle")) {
+            assertEquals(cue, NotifyChimePolicy.normalizeCue(cue))
+        }
+        assertEquals("done", NotifyChimePolicy.normalizeCue(null))
+        assertEquals("done", NotifyChimePolicy.normalizeCue("../etc/passwd"))
+        assertEquals("done", NotifyChimePolicy.normalizeCue("send"))
     }
 }

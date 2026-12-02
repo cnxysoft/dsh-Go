@@ -170,6 +170,7 @@ class NotifyPlugin :
                     modeWire = call.argument<String>("mode"),
                     volumeWire = call.argument<String>("volume"),
                     quietHoursEnabled = call.argument<Boolean>("quietHours") != false,
+                    cueWire = call.argument<String>("cue"),
                     preview = call.argument<Boolean>("preview") == true,
                 ),
             )
