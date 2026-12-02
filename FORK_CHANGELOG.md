@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v1.5.0` + `25a869721`（于 `2026-11-30` 合并上游 `main`，含 `v1.5.0` 与 Android 本地插件归档导入）
+- **当前上游基线**：`v1.6.1`（`f990e0694`，于 `2026-12-02` 合并上游 `v1.6.1`，含声音与触感、小鲸鱼启动动画与自动进首页修复、视频壁纸与启动视频声音、满月纪念卡片及侧栏 PR 行优化）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -55,6 +55,11 @@
 ---
 
 ## 变更日志
+
+### 2026-12-02
+- **合并上游 `v1.6.1`（`f990e0694`，含 `v1.6.0` 满月纪念版 + `v1.6.1` 启动自动进首页修复）**：
+  - 完整合入上游 **声音与触感**（`FeelPlugin` / 线性马达与界面音效）、**小鲸鱼启动动画**（自动复用 `AppInfo.name` 展示 `DSH Go+`，并包含 `v1.6.1` 播完自动进入首页与壁纸静音修复）、**视频壁纸与带声音启动视频**、**满月纪念卡片**、**侧栏 PR 行识别优化**与鸿蒙图像编解码库配方修复。
+  - 解决两处轻量合并冲突：在 [AndroidManifest.xml](app/android/app/src/main/AndroidManifest.xml) 同时保留 `SCHEDULE_EXACT_ALARM` 与 `VIBRATE` 权限，在 [android_features_test.dart](app/test/state/android_features_test.dart) 同时保留 `chroot-engine`、`managed-agents-md` 与 `feel-sounds`、`feel-launch-sound` 校验；同步更新中英文 `README` 基线至 `v1.6.1` 并将 `android_features_test`、`feel_test`、`whale_motion_test`、`launch_cold_test` 纳入 Fork CI 门禁。
 
 ### 2026-12-01
 - **插件 WebUI 设置页通用自动适配（`SchemaConfigAdapter` 回退网页岛）+ 网页岛打开提速**：
