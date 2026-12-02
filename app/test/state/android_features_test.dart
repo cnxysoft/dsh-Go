@@ -86,6 +86,8 @@ const _rows = {
   'auto-safe',
   'chroot-engine',
   'managed-agents-md',
+  'feel-sounds',
+  'feel-launch-sound',
 };
 
 final _zh = lookupL10n(AppLocale.zhCN);
