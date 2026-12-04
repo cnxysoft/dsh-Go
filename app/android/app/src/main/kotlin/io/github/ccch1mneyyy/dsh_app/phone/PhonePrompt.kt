@@ -67,14 +67,17 @@ data class PromptContent(
         // 允许一次 / 本轮允许 / 取消. A visual scope keeps its own grant and never inherits 本轮.
         PromptKind.NATIVE_CONFIRM -> buildList {
             if (native?.visualScope != null) add(PromptChoice.ALLOW_VISUAL)
-            add(PromptChoice.ALLOW_ONCE)
+            if (native?.appPackages.isNullOrEmpty()) add(PromptChoice.ALLOW_ONCE)
             if (native?.visualScope == null && native?.allowRound != false) add(PromptChoice.ALLOW_APP)
             add(PromptChoice.REJECT)
         }
     }
 
-    /** Notification slots: the same choices, minus the visual grant that only the full card offers. */
-    val notificationChoices: List<PromptChoice> get() = choices.filterNot { it == PromptChoice.ALLOW_VISUAL }
+    /** A plan's app list may be clipped by notifications; approve it only on the full card. */
+    val notificationChoices: List<PromptChoice> get() =
+        if (kind == PromptKind.NATIVE_CONFIRM && !native?.appPackages.isNullOrEmpty())
+            listOf(PromptChoice.OPEN, PromptChoice.REJECT)
+        else choices.filterNot { it == PromptChoice.ALLOW_VISUAL }
 }
 
 data class PromptResult(val outcome: PromptOutcome, val presented: PromptSurface, val reason: String? = null) {
@@ -198,6 +201,8 @@ class PromptTicket internal constructor(
 
     internal fun choose(p: PromptPresentation, choice: PromptChoice): Boolean {
         if (!owns(p) || !p.shown || choice !in content.choices) return false
+        if (p.surface == PromptSurface.NOTIFICATION && choice == PromptChoice.ALLOW_APP &&
+            !content.native?.appPackages.isNullOrEmpty()) return false
         val outcome = when (choice) {
             PromptChoice.ALLOW_ONCE -> PromptOutcome.ALLOW_ONCE
             PromptChoice.ALLOW_APP -> PromptOutcome.ALLOW_APP
@@ -213,7 +218,8 @@ class PromptTicket internal constructor(
 
     fun unavailable() = finish(PromptOutcome.UNAVAILABLE, "unavailable")
     fun stop(reason: String = "stale") = revoked.retire(reason)
-    fun dismiss() = finish(PromptOutcome.DISMISSED)
+    internal fun dismiss(p: PromptPresentation): Boolean =
+        owns(p) && p.shown && finish(PromptOutcome.DISMISSED, expected = p)
 
     private fun finish(outcome: PromptOutcome, reason: String? = null, expected: PromptPresentation? = null): Boolean {
         val finished: PromptResult
@@ -286,6 +292,7 @@ class PromptPresentation internal constructor(val ticket: PromptTicket, val surf
     val live: Boolean get() = ticket.owns(this)
     fun markShown() = ticket.shown(this)
     fun choose(choice: PromptChoice) = ticket.choose(this, choice)
+    fun dismiss() = ticket.dismiss(this)
     fun retire() = ticket.retire(this)
 
     /** A read-only notice follows the request, without replacing its answering surface. */

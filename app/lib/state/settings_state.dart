@@ -30,6 +30,7 @@ class AppSettings {
     this.managedAgentsMd = true,
     this.hostMounts = const [],
     this.customProviderIds = const {},
+    this.companionLightModel = 'deepseek-flash',
     this.loaded = false,
   });
 
@@ -90,6 +91,9 @@ class AppSettings {
 
   bool get hasApiKey => apiKey.trim().isNotEmpty;
 
+  /// The DeepSeek model the companion uses in light mode (伙伴小屋 → 她的模型).
+  final String companionLightModel;
+
   /// A DeepSeek key or a custom provider on the local engine.
   bool get hasModelAccess => hasApiKey || customProviderIds.isNotEmpty;
 
@@ -110,6 +114,7 @@ class AppSettings {
     bool? managedAgentsMd,
     List<HostMount>? hostMounts,
     Set<String>? customProviderIds,
+    String? companionLightModel,
     bool? loaded,
   }) => AppSettings(
     apiKey: apiKey ?? this.apiKey,
@@ -128,6 +133,7 @@ class AppSettings {
     managedAgentsMd: managedAgentsMd ?? this.managedAgentsMd,
     hostMounts: hostMounts ?? this.hostMounts,
     customProviderIds: customProviderIds ?? this.customProviderIds,
+    companionLightModel: companionLightModel ?? this.companionLightModel,
     loaded: loaded ?? this.loaded,
   );
 }
@@ -155,6 +161,7 @@ class SettingsController extends Notifier<AppSettings> {
   static const _visualRepliesKey = 'visual_replies';
   static const _managedAgentsMdKey = 'managed_agents_md';
   static const _hostMountsKey = 'host_mounts';
+  static const _companionLightModelKey = 'companion_light_model';
   static const _secure = AppSecureStorage();
   late Future<void> _loaded;
 
@@ -206,6 +213,7 @@ class SettingsController extends Notifier<AppSettings> {
       managedAgentsMd: prefs.getBool(_managedAgentsMdKey) ?? true,
       hostMounts: parseHostMountsJson(prefs.getString(_hostMountsKey)),
       customProviderIds: providerIds,
+      companionLightModel: prefs.getString(_companionLightModelKey) ?? const AppSettings().companionLightModel,
       loaded: true,
     );
   }
@@ -295,6 +303,12 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_chatTextScaleKey, value);
     state = state.copyWith(chatTextScale: value);
+  }
+
+  Future<void> setCompanionLightModel(String model) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_companionLightModelKey, model);
+    state = state.copyWith(companionLightModel: model);
   }
 
   Future<void> setFoldCompletedTurns(bool value) async {

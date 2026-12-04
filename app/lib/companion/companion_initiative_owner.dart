@@ -35,6 +35,8 @@ final companionInitiativeProvider = Provider<CompanionInitiative>((ref) {
 
 /// Whether she may invite at all. Null until read: an unread switch permits nothing.
 class CompanionInitiativeEnabled extends Notifier<bool?> {
+  Future<void> _writes = Future<void>.value();
+
   @override
   bool? build() {
     unawaited(_load());
@@ -50,10 +52,21 @@ class CompanionInitiativeEnabled extends Notifier<bool?> {
     }
   }
 
-  Future<void> set(bool on) async {
+  Future<void> set(bool on, {CompanionInitiativePace? pace}) {
+    if (pace != null) ref.read(companionInitiativePaceProvider.notifier)._select(pace);
     state = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_enabledKey, on);
+    return _persist(enabled: on, pace: pace);
+  }
+
+  Future<void> _persist({bool? enabled, CompanionInitiativePace? pace}) {
+    final write = _writes.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      // When leaving quiet mode, save the new pace before opening the switch.
+      if (pace != null && !await prefs.setString(_paceKey, pace.name)) return;
+      if (enabled != null) await prefs.setBool(_enabledKey, enabled);
+    });
+    _writes = write.catchError((Object _) {});
+    return write;
   }
 }
 
@@ -80,10 +93,11 @@ class CompanionInitiativePaceSetting extends Notifier<CompanionInitiativePace> {
     }
   }
 
-  Future<void> set(CompanionInitiativePace pace) async {
-    state = pace;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_paceKey, pace.name);
+  void _select(CompanionInitiativePace pace) => state = pace;
+
+  Future<void> set(CompanionInitiativePace pace) {
+    _select(pace);
+    return ref.read(companionInitiativeEnabledProvider.notifier)._persist(pace: pace);
   }
 }
 
@@ -117,6 +131,7 @@ class _SignalRequest {
     this.present,
     this.hide,
     this.followupId,
+    this.memoryCandidate,
     this.prepare,
     this.cancelPrepare,
     this.deliver,
@@ -131,6 +146,7 @@ class _SignalRequest {
   final bool Function(CompanionInitiativeDisplay) present;
   final void Function(String) hide;
   final String? followupId;
+  final MemoryRow? memoryCandidate;
   final Future<bool> Function()? prepare;
   final void Function()? cancelPrepare;
   final Future<bool> Function(CompanionInitiativeDisplay)? deliver;
@@ -336,6 +352,7 @@ class CompanionInitiative {
     required void Function(String) hide,
     bool nightCareEnabled = false,
     String? followupId,
+    MemoryRow? memoryCandidate,
     Future<bool> Function()? prepare,
     void Function()? cancelPrepare,
     Future<bool> Function(CompanionInitiativeDisplay)? deliver,
@@ -349,7 +366,7 @@ class CompanionInitiative {
         !identical(room, _room) ||
         candidate.contextKey != view.contextKey ||
         _signal?.candidate.id == candidate.id ||
-        (followupId != null && _signal != null)) {
+        ((followupId != null || memoryCandidate != null) && _signal != null)) {
       return false;
     }
     final previous = _signal;
@@ -363,6 +380,7 @@ class CompanionInitiative {
       present,
       hide,
       followupId,
+      memoryCandidate,
       prepare,
       cancelPrepare,
       deliver,
@@ -525,6 +543,7 @@ class CompanionInitiative {
           maxPerDay: controller.pace.maxPerDay,
           gapMs: controller.pace.gapMs,
           followupId: request?.followupId,
+          memoryCandidate: request?.memoryCandidate,
           noticeEventId: request?.noticeEventId,
           noticePersonId: request?.noticePersonId,
         );

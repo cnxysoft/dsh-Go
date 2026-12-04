@@ -15,7 +15,7 @@ import 'chat_error_text.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
-import 'notify_state.dart' show appForegroundProvider;
+import 'notify_state.dart' show appForegroundProvider, callChatProvider;
 import 'run_pulse.dart';
 import 'sessions_state.dart';
 
@@ -508,6 +508,7 @@ class ChatController extends Notifier<ChatState> {
   Object _syncScope = Object();
   SessionFollowEpoch? _followEpoch;
   MuxGeneration? _snapshotGeneration;
+  SessionSnapshotEvent? _followSnapshot;
   bool _synchronized = false;
   bool _watchEnded = false;
   Completer<bool> _syncReady = Completer<bool>();
@@ -561,6 +562,16 @@ class ChatController extends Notifier<ChatState> {
 
   /// The loaded durable log and the session header (deliverables, artifacts:
   /// see `artifacts.dart`). [ChatState.turns] changes whenever the log does.
+  /// The Host's current follow window, before it is merged with retained UI history.
+  SessionSnapshotEvent? get followSnapshot => _canControl ? _followSnapshot : null;
+
+  /// Only events delivered after this baseline. A rewind can leave newer rows in the UI.
+  Iterable<SessionLogEvent> get eventsAfterFollowSnapshot {
+    final snapshot = followSnapshot;
+    if (snapshot == null) return const [];
+    return _transcript.eventsFrom(snapshot.cursor + 1).takeWhile((event) => event.seq <= _transcript.cursor);
+  }
+
   Iterable<SessionLogEvent> get events => _transcript.events;
   SessionHeader? get header => _transcript.header;
 
@@ -635,8 +646,16 @@ class ChatController extends Notifier<ChatState> {
     if (_sameClock) {
       _quiet = false;
     } else {
-      _onScreen(ref.read(appForegroundProvider), building: true);
-      ref.listen(appForegroundProvider, (_, onScreen) => _onScreen(onScreen));
+      final host = ref.read(activeHostProvider);
+      bool liveNeeded() {
+        if (ref.read(appForegroundProvider)) return true;
+        final call = ref.read(callChatProvider);
+        return call != null && call.host == host && call.sessionId == sessionId;
+      }
+
+      _onScreen(liveNeeded(), building: true);
+      ref.listen(appForegroundProvider, (_, _) => _onScreen(liveNeeded()));
+      ref.listen(callChatProvider, (_, _) => _onScreen(liveNeeded()));
     }
     // Token speed and compaction for the activity pill (see run_pulse.dart).
     final pulse = ref.watch(runPulseProvider(sessionId));
@@ -911,6 +930,7 @@ class ChatController extends Notifier<ChatState> {
               // A replacement transcript may have the same sequence bounds.
               _lookupKey = null;
               _snapshotGeneration = client.mux.generation;
+              _followSnapshot = event;
               _synchronized = true;
               // One publication: no ready state containing the old inbox.
               _publish(freshSnapshot: true);

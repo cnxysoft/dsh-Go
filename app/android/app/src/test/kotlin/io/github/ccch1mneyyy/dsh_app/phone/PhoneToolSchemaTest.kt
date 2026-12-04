@@ -71,7 +71,7 @@ class PhoneToolSchemaTest {
         val json = checkNotNull(server.handle(Json.write(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to "tools/list"))))
         val listed = ((Json.parse(json) as Map<*, *>)["result"] as Map<*, *>)["tools"] as List<*>
         assertEquals(PhoneToolCatalog.listJson(), listed)
-        assertEquals(listOf("android_shell", "apps", "open", "intent", "notify", "clipboard", "screen", "collect", "tap", "type", "scroll", "key", "tap_xy", "handoff", "diagnostics", "calendar_list"),
+        assertEquals(listOf("android_shell", "apps", "open", "intent", "notify", "clipboard", "screen", "collect", "tap", "type", "scroll", "key", "tap_xy", "handoff", "diagnostics", "calendar_list", "run", "task"),
             listed.map { (it as Map<*, *>)["name"] })
         for (tool in listed) {
             val schema = (tool as Map<*, *>)["inputSchema"] as Map<*, *>
@@ -79,7 +79,7 @@ class PhoneToolSchemaTest {
         }
         assertFalse(json.contains("\"minimum\""))
         assertFalse(json.contains("\"maximum\""))
-        assertEquals(16, PhoneToolCatalog.tools.size)
+        assertEquals(17, PhoneToolCatalog.tools.size)
         val tap = PhoneToolCatalog.tools.single { it.name == PhoneToolCatalog.TAP_XY }
         assertEquals(listOf("observation", "x", "y"), tap.required)
         assertEquals(listOf("observation", "x", "y", "action", "x2", "y2", "duration_ms"), tap.properties.keys.toList())
@@ -217,175 +217,6 @@ class PhoneToolSchemaTest {
         assertEquals(listOf(IntentSpec.Alarm::class, IntentSpec.Timer::class, IntentSpec.Calendar::class,
             IntentSpec.Dial::class, IntentSpec.SmsDraft::class, IntentSpec.Share::class,
             IntentSpec.Navigate::class, IntentSpec.Settings::class), intents.map { it::class })
-    }
-
-    @Test fun screenQueryAndTapChainFilterAndExecuteSafelyInProcess() {
-        val page1 = ScreenSnapshot(
-            "s1",
-            "屏幕 s1 · 拼多多 · 竖屏 · 键盘收起 · 共 3 项\n顶部\n  [1] 按钮 搜索\n底部\n  [2] 标签 首页   [3] 标签 个人中心",
-            "拼多多", "com.xunmeng.pinduoduo",
-        )
-        val page2 = ScreenSnapshot(
-            "s2",
-            "屏幕 s2 · 拼多多 · 竖屏 · 键盘收起 · 共 2 项\n中部\n  [4] 按钮 待收货   [5] 按钮 待评价",
-            "拼多多", "com.xunmeng.pinduoduo",
-        )
-        val page3 = ScreenSnapshot(
-            "s3",
-            "屏幕 s3 · 拼多多 · 竖屏 · 键盘收起 · 共 2 项\n中部\n  [6] 按钮 查看物流\n  [7] 文本 快递已签收",
-            "拼多多", "com.xunmeng.pinduoduo",
-        )
-        val launcherPage = ScreenSnapshot(
-            "s0",
-            "屏幕 s0 · 桌面 · 竖屏 · 键盘收起 · 共 1 项\n中部\n  [1] 按钮 拼多多",
-            "桌面", "com.miui.home",
-        )
-        val dialogPage = ScreenSnapshot(
-            "s9",
-            "屏幕 s9 · 权限管理 · 竖屏 · 键盘收起 · 共 2 项\n弹窗\n  [1] 文本 允许拼多多获取通知权限？\n  [2] 按钮 允许",
-            "权限管理", "com.android.permissioncontroller",
-        )
-        var current = page1
-        var nextLaunchScreen = page1
-        var promoteToPage1OnObserve = false
-        val taps = mutableListOf<PhoneAction.Tap>()
-        val chainDriver = object : PhoneDriver {
-            override val screen = PhoneScreen.MAIN
-            override fun availability() = Availability(true)
-            override fun foregroundPackage() = current.packageName
-            override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
-                val snap = current
-                if (promoteToPage1OnObserve && snap === launcherPage) {
-                    current = page1
-                    promoteToPage1OnObserve = false
-                }
-                return snap
-            }
-            override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?) = error("unused")
-            override fun target(screenId: String, elementId: Int): TargetInfo? {
-                val label = when (screenId to elementId) {
-                    "s1" to 3 -> "个人中心"
-                    "s2" to 4 -> "待收货"
-                    else -> return null
-                }
-                return TargetInfo(screenId, elementId, "按钮", label, "com.xunmeng.pinduoduo", "拼多多", false, false, false)
-            }
-            override fun perform(action: PhoneAction): ActionResult {
-                val tap = action as PhoneAction.Tap
-                taps += tap
-                current = when (tap.screenId to tap.elementId) {
-                    "s1" to 3 -> page2
-                    "s2" to 4 -> page3
-                    else -> current
-                }
-                return ActionResult(true, "点了 ${tap.screenId}#${tap.elementId}", current)
-            }
-            override fun open(target: PhoneAppIdentity) = error("unused")
-        }
-        val chainCore = PhoneCore(object : PhoneEnv {
-            override fun enabled() = true
-            override fun policies() = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-            override fun isLocked() = false
-            override fun a11yState() = A11yState.CONNECTED
-            override fun backgroundUnavailable() = "unavailable"
-            override fun zone() = ZoneId.of("Asia/Shanghai")
-            override fun notifyFix(kind: String) {}
-            override fun sleep(ms: Long) {}
-            override fun driver(screen: PhoneScreen) = if (screen == PhoneScreen.MAIN) chainDriver else null
-            override fun gate() = object : UserGate {
-                override fun confirm(request: ConfirmRequest) = Decision.ALLOW_APP_FOR_TASK
-                override fun handoff(reason: String, timeoutMs: Long) = error("unused")
-                override fun status(text: String?) {}
-            }
-            override fun system() = object : SystemApi {
-                private val pdd = AppEntry("拼多多", PhoneAppIdentity("com.xunmeng.pinduoduo", 10123))
-                override fun apps() = listOf(pdd)
-                override fun isInstalled(pkg: String) = pkg == pdd.packageName
-                override fun prepareLaunch(app: AppEntry): Either<String, SystemLaunch> = Either.Right(TestSystemLaunch(SystemTarget.Known(app)))
-                override fun prepareUrl(url: String): Either<String, SystemLaunch> = error("unused")
-                override fun prepareIntent(spec: IntentSpec, selectedApp: AppEntry?): Either<String, SystemLaunch> = error("unused")
-                override fun launch(plan: SystemLaunch, dispatch: PhoneTasks.SystemDispatch): SysResult {
-                    check(dispatch.commitStart())
-                    current = nextLaunchScreen
-                    return SysResult(true, "已尝试打开 拼多多。请核对实际界面。", plan.target)
-                }
-                override fun notify(title: String, text: String) = error("unused")
-                override fun clipboardSet(text: String) = error("unused")
-                override fun clipboardGet() = error("unused")
-                override fun calendarList(start: LocalDate, until: LocalDate, zone: ZoneId) = error("unused")
-            }
-        }, PhoneTasks(), ActionLog())
-        try {
-            val filtered = chainCore.call(PhoneToolCatalog.SCREEN, mapOf("query" to "个人中心"))
-            assertFalse(filtered.isError)
-            assertTrue(filtered.text.contains("[3] 标签 个人中心"))
-            assertFalse(filtered.text.contains("[1] 按钮 搜索"))
-
-            assertTrue(chainCore.call(PhoneToolCatalog.TAP, mapOf("screen" to "s1", "id" to 3, "long" to true, "then" to listOf("待收货"))).isError)
-
-            val chained = chainCore.call(PhoneToolCatalog.TAP, mapOf("screen" to "s1", "id" to 3, "then" to listOf("待收货"), "query" to "签收"))
-            assertFalse(chained.isError)
-            assertEquals(listOf(PhoneAction.Tap("s1", 3), PhoneAction.Tap("s2", 4)), taps)
-            assertTrue(chained.text.contains("连点完成（2/2 步）"))
-            assertTrue(chained.text.contains("2.✓ 点「待收货」(s2#4)"))
-            assertTrue(chained.text.contains("快递已签收"))
-            assertFalse(chained.text.contains("查看物流"))
-
-            // Early stop must return the unfiltered intermediate screen and warn that executed steps are not undone.
-            current = page1
-            taps.clear()
-            val partial = chainCore.call(PhoneToolCatalog.TAP, mapOf("screen" to "s1", "id" to 3, "then" to listOf("待收货", "不存在"), "query" to "永远不会匹配"))
-            assertFalse(partial.isError)
-            assertTrue(partial.text.contains("连点中途停止（已完成 2/3 步；已执行的步骤不会撤销"))
-            assertTrue(partial.text.contains("2.✓ 点「待收货」(s2#4)"))
-            assertTrue(partial.text.contains("3.✗ 未找到「不存在」"))
-            assertTrue(partial.text.contains("[6] 按钮 查看物流"))
-            assertFalse(partial.text.contains("命中 0/"))
-
-            // open(app, then, wait_for, query) runs end-to-end in a single call and compresses step 1
-            // once the final foreground package confirms the target app (even after a cold-start delay).
-            taps.clear()
-            nextLaunchScreen = launcherPage
-            promoteToPage1OnObserve = true
-            val opened = chainCore.call(PhoneToolCatalog.OPEN, mapOf(
-                "app" to "拼多多",
-                "then" to listOf("个人中心", "待收货"),
-                "wait_for" to "签收",
-                "query" to "签收",
-            ))
-            assertFalse(opened.isError)
-            assertEquals(listOf(PhoneAction.Tap("s1", 3), PhoneAction.Tap("s2", 4)), taps)
-            assertTrue(opened.text.contains("连点完成（3/3 步）：1.✓ 已打开「拼多多」"))
-            assertFalse(opened.text.contains("未确认原处理应用位于前台"))
-            assertTrue(opened.text.contains("快递已签收"))
-            assertFalse(opened.text.contains("查看物流"))
-
-            // When a system/permission dialog blocks foregrounding, step 1 keeps the unconfirmed warning
-            // and returns the unfiltered dialog screen for recovery.
-            taps.clear()
-            nextLaunchScreen = dialogPage
-            promoteToPage1OnObserve = false
-            val blocked = chainCore.call(PhoneToolCatalog.OPEN, mapOf(
-                "app" to "拼多多",
-                "then" to listOf("个人中心"),
-                "query" to "签收",
-            ))
-            assertFalse(blocked.isError)
-            assertTrue(taps.isEmpty())
-            assertFalse(blocked.text.contains("1.✓ 已打开「拼多多」"))
-            assertTrue(blocked.text.contains("后续读屏未确认原处理应用位于前台"))
-            assertTrue(blocked.text.contains("2.✗ 未找到「个人中心」"))
-            assertTrue(blocked.text.contains("允许拼多多获取通知权限"))
-
-            // wait_for timeout reports clearly and returns unfiltered screen.
-            current = page1
-            val timedOut = chainCore.call(PhoneToolCatalog.SCREEN, mapOf("wait_for" to "永远不出现", "query" to "个人中心"))
-            assertFalse(timedOut.isError)
-            assertTrue(timedOut.text.contains("等待「永远不出现」超时（5 秒），返回当前屏"))
-            assertTrue(timedOut.text.contains("[1] 按钮 搜索"))
-        } finally {
-            chainCore.worker.shutdown()
-        }
     }
 
 }

@@ -1,5 +1,11 @@
+import 'dart:async';
+
+import 'package:dsh_app/companion/companion_agent.dart';
+import 'package:dsh_app/companion/companion_screen_observer.dart';
 import 'package:dsh_app/companion/companion_screen_pace.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 // These exercise the real local policy with explicit display/user events.
 // They do not assert a real overlay acknowledgement, model call, or device capture.
@@ -12,6 +18,13 @@ CompanionScreenReading reading({
     CompanionScreenReading(scene: scene, mood: 'calm', salience: salience, busy: busy, quip: quip, emotion: 'neutral');
 
 void main() {
+  test('screen speech repairs isolated surrogates and preserves complete characters', () {
+    const input = '鲸🐋\uD800[表情:开心]出航\uDC00了。';
+    const spoken = '鲸🐋�出航�了。';
+    expect(companionScreenLineWords(input), spoken);
+    expect(companionScreenLineWords(spoken), spoken);
+  });
+
   test('glances follow the chosen frequency; only quiet backs off, and a newer user reply resets it', () {
     final beforeAnyScreenLine = CompanionScreenPace()
       ..cheapStarted(0)
@@ -55,35 +68,64 @@ void main() {
     expect(pace.unanswered, 1, reason: 'the same old user timestamp is not a new reply');
   });
 
-  test('each frequency sets its aside gap and salience, and whether busy matters', () {
+  test('asides need an empty high-salience quip or a recent reply, with the existing timing and busy limits', () {
     final pace = CompanionScreenPace();
-    expect(pace.seriousDue(100000, reading(salience: .69), userBusy: false), isFalse);
-    expect(pace.seriousDue(100000, reading(salience: .7), userBusy: false), isTrue);
-    expect(pace.seriousDue(100000, reading(salience: .84), userBusy: true), isFalse);
-    expect(pace.seriousDue(100000, reading(salience: .85), userBusy: true), isTrue);
-    expect(pace.seriousDue(100000, reading(salience: .8, busy: true), userBusy: false), isFalse);
+    expect(pace.seriousDue(100000, reading(), userBusy: false), isFalse,
+      reason: 'a ready quip needs no second model request');
+    expect(pace.seriousDue(100000, reading(quip: '', salience: .84), userBusy: false), isFalse);
+    expect(pace.seriousDue(100000, reading(quip: '', salience: .85), userBusy: true), isTrue);
     expect(pace.waitsForIdle(reading(salience: .8)), isTrue);
     pace.userSpoke(100000);
+    expect(pace.seriousDue(99999, reading(quip: '', salience: 1), userBusy: false), isFalse);
     expect(pace.seriousDue(102999, reading(salience: 1), userBusy: false), isFalse);
-    expect(pace.seriousDue(103000, reading(), userBusy: false), isTrue);
-    pace.seriousStarted(103000);
+    expect(pace.seriousDue(103000, reading(salience: .69), userBusy: false), isFalse);
+    expect(pace.seriousDue(103000, reading(salience: .7), userBusy: false), isTrue);
+    expect(pace.seriousDue(103000, reading(salience: .84), userBusy: true), isFalse);
+    expect(pace.seriousDue(103000, reading(salience: .85), userBusy: true), isTrue);
+    expect(pace.seriousDue(103000, reading(salience: .8, busy: true), userBusy: false), isFalse);
+    pace.shown(103000, reading(quip: ''), quip: false);
     expect(pace.seriousDue(150999, reading(), userBusy: false), isFalse);
     expect(pace.seriousDue(151000, reading(), userBusy: false), isTrue, reason: 'a recent reply applies 0.8');
+    expect(pace.seriousDue(220000, reading(), userBusy: false), isTrue);
+    expect(pace.seriousDue(220001, reading(), userBusy: false), isFalse,
+      reason: 'the existing two-minute recent-user window has expired');
+    expect(pace.seriousDue(220001, reading(quip: ''), userBusy: false), isTrue);
 
-    final live = CompanionScreenPace()..frequency = 'live';
-    expect(live.seriousDue(0, reading(salience: .49), userBusy: false), isFalse);
-    expect(live.seriousDue(0, reading(salience: .5, busy: true), userBusy: true), isTrue, reason: 'live never waits');
-    expect(live.waitsForIdle(reading(salience: .5)), isFalse);
-    live.seriousStarted(0);
-    for (final (frequency, gap) in [('live', 12000), ('chatty', 30000), ('normal', 60000), ('quiet', 180000)]) {
-      live.frequency = frequency;
-      expect(live.seriousDue(gap - 1, reading(salience: 1), userBusy: false), isFalse, reason: frequency);
-      expect(live.seriousDue(gap, reading(salience: 1), userBusy: false), isTrue, reason: frequency);
+    for (final (frequency, gap) in [('normal', 60000), ('quiet', 180000)]) {
+      final spaced = CompanionScreenPace()..frequency = frequency;
+      expect(spaced.seriousDue(0, reading(salience: 1), userBusy: false), isFalse, reason: frequency);
+      expect(spaced.seriousDue(0, reading(quip: '', salience: .84), userBusy: false), isFalse, reason: frequency);
+      expect(spaced.seriousDue(0, reading(quip: '', salience: .85), userBusy: false), isTrue, reason: frequency);
+      spaced.shown(0, reading(quip: ''), quip: false);
+      expect(spaced.seriousDue(gap - 1, reading(quip: ''), userBusy: false), isFalse, reason: frequency);
+      expect(spaced.seriousDue(gap, reading(quip: ''), userBusy: false), isTrue, reason: frequency);
     }
-    live.frequency = 'quiet';
-    expect(live.seriousDue(180000, reading(salience: .79), userBusy: false), isFalse);
-    live.frequency = 'chatty';
-    expect(live.seriousDue(180000, reading(salience: .6, busy: true), userBusy: true), isTrue);
+  });
+
+  test('a shown quip uses the quiet or normal line interval before a later aside', () {
+    for (final (frequency, gap) in [('normal', 60000), ('quiet', 180000)]) {
+      final pace = CompanionScreenPace()..frequency = frequency;
+      pace.shown(1000, reading(), quip: true);
+      expect(pace.seriousDue(1000 + gap - 1, reading(quip: ''), userBusy: false), isFalse,
+        reason: frequency);
+      expect(pace.seriousDue(1000 + gap, reading(quip: ''), userBusy: false), isTrue,
+        reason: frequency);
+    }
+  });
+
+  test('chatty and live never ask for an aside, even after a reply or an empty high-salience quip', () {
+    for (final frequency in ['chatty', 'live']) {
+      for (final int? replyAt in [null, 100000]) {
+        final pace = CompanionScreenPace()
+          ..frequency = frequency
+          ..userSpoke(replyAt);
+        expect(pace.seriousDue(103000, reading(quip: '', salience: 1), userBusy: false), isFalse,
+          reason: '$frequency, reply: $replyAt');
+        expect(pace.seriousDue(103000, reading(salience: 1), userBusy: false), isFalse,
+          reason: '$frequency, reply: $replyAt');
+        expect(pace.waitsForIdle(reading(salience: .5)), isFalse);
+      }
+    }
   });
 
   test('short structured readings and recent similar quips are bounded', () {
@@ -97,12 +139,22 @@ void main() {
     };
     final decoded = CompanionScreenReading.parse(value)!;
     expect(decoded.scene, 'coding');
-    expect(CompanionScreenReading.parse({...value, 'salience': double.nan}), isNull);
-    expect(CompanionScreenReading.parse({...value, 'busy': 'false'}), isNull);
-    final long = CompanionScreenReading.parse({...value, 'quip': List.filled(31, '字').join()})!;
-    expect(long.quip, isEmpty, reason: 'only the quip too long for her bubble is dropped');
+    expect(CompanionScreenReading.parse({...value, 'salience': double.nan})?.salience, 0);
+    expect(CompanionScreenReading.parse({...value, 'busy': 'false'})?.busy, isFalse);
+    final sentence = '${List.filled(22, '鲸').join()}。';
+    final long = CompanionScreenReading.parse({...value, 'quip': '$sentence${List.filled(40, '字').join()}'})!;
+    expect(long.quip, sentence, reason: 'keep a complete sentence within the bubble instead of dropping the line');
     expect(long.scene, 'coding');
-    expect(CompanionScreenReading.parse({...value, 'quip': List.filled(30, '字').join()})!.quip.runes, hasLength(30));
+    final exact = List.filled(45, '🐳').join();
+    expect(CompanionScreenReading.parse({...value, 'quip': exact})!.quip, exact);
+    final unbroken = CompanionScreenReading.parse({...value, 'quip': '$exact🐳'})!.quip;
+    expect(unbroken, '${List.filled(44, '🐳').join()}…', reason: 'no sentence boundary still leaves a bounded, readable line');
+    final decimalAfterSentence = '好。${List.filled(41, '鲸').join()}1.5分';
+    expect(CompanionScreenReading.parse({...value, 'quip': decimalAfterSentence})!.quip, '好。',
+      reason: 'a decimal at the artificial cutoff must not replace the earlier complete sentence');
+    final decimalWithoutSentence = '${List.filled(43, '鲸').join()}1.5分';
+    expect(CompanionScreenReading.parse({...value, 'quip': decimalWithoutSentence})!.quip,
+      '${List.filled(43, '鲸').join()}1…', reason: 'a decimal point is not a complete sentence at the cutoff');
     final pace = CompanionScreenPace();
     expect(pace.quipIsNew(decoded.quip), isTrue);
     pace.shown(1000, decoded, quip: true);
@@ -110,4 +162,750 @@ void main() {
     expect(pace.quipIsNew('这一步很稳呀'), isFalse);
     expect(pace.quipIsNew('等这一局结束再聊'), isTrue);
   });
+
+  test('short quips strip marks before applying the visible bubble limit and repeat checks', () {
+    final value = <String, Object?>{
+      'scene': 'coding',
+      'mood': 'calm',
+      'salience': .9,
+      'busy': false,
+      'quip': '[表情:开心]这一步很稳',
+      'emotion': 'neutral',
+    };
+    final decoded = CompanionScreenReading.parse(value)!;
+    expect(decoded.quip, '这一步很稳');
+    expect(decoded.emotion, 'calm');
+    final pace = CompanionScreenPace()..shown(1000, reading(), quip: true);
+    expect(pace.quipIsNew(decoded.quip), isFalse);
+
+    final marksOnly = CompanionScreenReading.parse({...value, 'quip': '[动作:点头]'})!;
+    expect(marksOnly.quip, isEmpty);
+    expect(marksOnly.scene, 'coding');
+    expect(pace.quipIsNew(marksOnly.quip), isFalse);
+
+    final visible = List.filled(40, '字').join();
+    final rawLong = '[表情:开心]$visible';
+    expect(rawLong.runes, hasLength(47));
+    expect(CompanionScreenReading.parse({...value, 'quip': rawLong})!.quip, visible);
+    // Removing the NUL must not join two lone halves into one emoji.
+    expect(CompanionScreenReading.parse({...value, 'quip': '\uD83D\u0000\uDC0B'})!.quip, '��');
+  });
+
+  test('screen detail cleaning stays idempotent across whitespace, marks and the scalar limit', () {
+    final cases = <String, String>{
+      'Practical Gardening demo': 'Practical Gardening',
+      '\ud800': '', '\udc00': '', '🐳': '🐳',
+      '[表情:开\n心]灯塔': '灯塔',
+      '\u0000[动作:点头]\t🐳标题': '🐳标题',
+      '灯\u0080塔': '灯 塔',
+      '${List.filled(20, '🐳').join()}后续': List.filled(20, '🐳').join(),
+    };
+    for (final entry in cases.entries) {
+      final clean = companionScreenSaw(entry.key);
+      expect(clean, entry.value);
+      expect(companionScreenSaw(clean), clean, reason: 'parsing and later persistence must retain the same detail');
+      expect(clean, clean.trim());
+      expect(clean.runes.length, lessThanOrEqualTo(20));
+    }
+  });
+
+  test('one malformed screen field does not discard her usable words', () {
+    const value = <String, Object?>{
+      'scene': 'coding', 'mood': 'calm', 'salience': .9, 'busy': false,
+      'quip': '这次的报错终于定位到了。', 'emotion': 'happy',
+    };
+    for (final (key, input, expected) in <(String, Object?, Object)>[
+      ('scene', 42, 'other'), ('scene', ' Coding ', 'coding'), ('scene', 'unknown', 'other'),
+      ('mood', false, 'calm'), ('mood', List.filled(41, '🌙').join(), List.filled(40, '🌙').join()),
+      ('salience', '0.8', .8), ('salience', 'bad', 0.0), ('salience', null, 0.0),
+      ('salience', double.nan, 0.0), ('salience', double.infinity, 0.0),
+      ('salience', -0.5, 0.0), ('salience', 1.5, 1.0),
+      ('busy', ' true ', true), ('busy', 'FALSE', false), ('busy', null, false),
+      ('quip', <String>['not a string'], ''), ('emotion', 42, 'calm'),
+    ]) {
+      final parsed = CompanionScreenReading.parse({...value, key: input});
+      expect(parsed, isNotNull, reason: '$key: $input');
+      final fields = <String, Object>{
+        'scene': parsed!.scene, 'mood': parsed.mood, 'salience': parsed.salience,
+        'busy': parsed.busy, 'quip': parsed.quip, 'emotion': parsed.emotion,
+      };
+      expect(fields[key], expected, reason: '$key: $input');
+      if (key != 'quip') expect(parsed.quip, value['quip']);
+    }
+    expect(CompanionScreenReading.parse(null), isNull);
+    expect(CompanionScreenReading.parse(const {}), isNull);
+    expect(CompanionScreenReading.parse(const {'error': 'could not read the image'}), isNull,
+      reason: 'an object with no reading field is not a quiet reading');
+    final sceneOnly = CompanionScreenReading.parse(const {'scene': 'video'});
+    expect(sceneOnly, isNotNull, reason: 'missing optional model fields become a quiet reading');
+    expect((sceneOnly!.scene, sceneOnly.mood, sceneOnly.salience, sceneOnly.busy, sceneOnly.quip, sceneOnly.emotion),
+      ('video', 'calm', 0.0, false, '', 'calm'));
+  });
+
+  test('screen emotions use the same Chinese names and legal faces as her replies', () {
+    const names = {
+      'happy': 'happy', 'shy': 'shy', 'sad': 'sad', 'angry': 'angry', 'surprised': 'surprised',
+      'confused': 'confused', 'smug': 'smug', 'sleepy': 'sleepy', 'worried': 'worried', 'calm': 'calm',
+      '开心': 'happy', '高兴': 'happy', '害羞': 'shy', '脸红': 'shy', '难过': 'sad', '伤心': 'sad',
+      '生气': 'angry', '黑脸': 'angry', '惊讶': 'surprised', '疑惑': 'confused', '困惑': 'confused',
+      '得意': 'smug', '困': 'sleepy', '犯困': 'sleepy', '担心': 'worried', '平静': 'calm',
+      ' HAPPY ': 'happy', 'neutral': 'calm', 'unrecognized': 'calm', '': 'calm',
+    };
+    for (final entry in names.entries) {
+      final parsed = CompanionScreenReading.parse({
+        'scene': 'reading', 'mood': 'calm', 'salience': .9, 'busy': false,
+        'quip': '这一段有个有趣的转折。', 'emotion': entry.key,
+      });
+      expect(parsed?.emotion, entry.value, reason: entry.key);
+      expect(parsed?.quip, '这一段有个有趣的转折。');
+    }
+  });
+
+  test('a line she said lately, kept on the phone, is not said again', () {
+    final earlier = [(text: 'Star 又涨了，好厉害！', at: 0), (text: '这一轮测试还剩 18 个失败。', at: 0)];
+    expect(companionScreenLineRepeats('star又涨了 好厉害', earlier), isTrue);
+    expect(companionScreenLineRepeats('这一轮测试，还剩18个失败！', earlier), isTrue);
+    // Progress is news, however alike the words; the newest such line decides.
+    expect(companionScreenLineRepeats('这一轮测试还剩 1 个失败。', earlier), isFalse);
+    final back = [...earlier, (text: '这一轮测试还剩 1 个失败。', at: 0)];
+    expect(companionScreenLineRepeats('这一轮测试还剩 18 个失败。', back), isFalse);
+    expect(companionScreenLineRepeats('这一轮测试，还剩1个失败！', back), isTrue);
+    expect(companionScreenLineRepeats('CPU 占用 18%', [(text: 'CPU 占用 1.8%', at: 0)]), isFalse);
+    expect(companionScreenLineRepeats('CPU占用1.8%！', [(text: 'CPU 占用 1.8%', at: 0)]), isTrue);
+    expect(companionScreenLineRepeats('室外 18°C', [(text: '室外 -18°C', at: 0)]), isFalse);
+    expect(companionScreenLineRepeats('室外-18°C！', [(text: '室外 -18°C', at: 0)]), isTrue);
+    // The same thing in other words is left to her model, which is shown these.
+    expect(companionScreenLineRepeats('Star 又涨了呀', earlier), isFalse);
+    expect(companionScreenLineRepeats('这关的 Boss 好难打', earlier), isFalse);
+    expect(companionScreenLineRepeats('！！', earlier), isFalse);
+    expect(companionScreenLineRepeats('Star 又涨了，好厉害！', const []), isFalse);
+  });
+
+  test('recent quips last thirty minutes instead of twelve presentations', () {
+    const line = '紫藤绕过石桥了。';
+    final pace = CompanionScreenPace()..shown(0, reading(quip: line), quip: true);
+    for (var i = 1; i <= 13; i++) {
+      pace.shown(i * 1000, reading(quip: '画面中第$i处新变化。'), quip: true);
+    }
+    expect(pace.quipIsNew(line), isFalse, reason: 'thirteen newer lines cannot erase a recent observation');
+    pace.shown(30 * 60000, reading(quip: ''), quip: false);
+    expect(pace.quipIsNew(line), isFalse, reason: 'the thirty-minute boundary is inclusive');
+    pace.shown(30 * 60000 + 1, reading(quip: ''), quip: false);
+    expect(pace.quipIsNew(line), isTrue, reason: 'elapsed time, not a presentation count, ends the window');
+  });
+
+  test('generic prefixes do not turn scores or ratios into clock times', () {
+    for (final (earlier, line) in [
+      ('现在1:10，落后不少。', '现在2:10，落后不少。'),
+      ('已经1:10，比分还没追上。', '已经2:10，比分还没追上。'),
+      ('都1:10了，分差拉大了。', '都2:10了，分差拉大了。'),
+      ('现在1:10，比例差距太大。', '现在2:10，比例差距太大。'),
+    ]) {
+      expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), isFalse, reason: '$earlier → $line');
+      final pace = CompanionScreenPace()..shown(0, reading(quip: earlier), quip: true);
+      expect(pace.quipIsNew(line, now: 1000), isTrue, reason: '$earlier → $line');
+    }
+  });
+
+  test('screen repeats compare fullwidth numbers without treating a ticking clock as progress', () {
+    for (final (earlier, line, repeats) in [
+      ('这一轮构建跑完后还剩１８个失败用例。', '这一轮构建跑完后还剩１９个失败用例。', false),
+      ('这一轮构建跑完后还剩１８个失败用例。', '这一轮构建跑完后还剩18个失败用例。', true),
+      ('CPU占用１．８%。', 'CPU占用1.8%。', true),
+      ('服务器的平均占用一直显示１．８%。', '服务器的平均占用一直显示１８%。', false),
+      ('时钟显示１２：０１，队伍比分１８：１１。', '时钟显示12:02，队伍比分18:11。', true),
+      ('时钟显示１２：０１，队伍比分１８：１１。', '时钟显示１２：０２，队伍比分１８：１２。', false),
+      ('室外气温－１８°C', '室外气温-18°C', true),
+      ('室外气温－１８°C', '室外气温18°C', false),
+      ('还剩１，５项。', '还剩15项。', false),
+      ('占用．５%', '占用５%', false),
+      ('占用＋５%', '占用+5%', true),
+      ('时钟显示：１２：０１', '时钟显示：１２：０２', true),
+      ('时钟显示：１２：０１', '时钟显示12:02', true),
+      ('比分：１８：１１，比分差距拉大。', '比分：１８：１２，比分差距拉大。', false),
+      ('剩余时间是：１：１０，快点。', '剩余时间是：０：５０，快点。', false),
+      ('室外探头一直显示当前温度－．５°C', '室外探头一直显示当前温度．５°C', false),
+      ('温度－．５°C', '温度-.5°C', true),
+      ('温度＋.５°C', '温度+.5°C', true),
+      ('这一圈跑完了，时间是：1:10。', '这一圈跑完了，时间是：1:05。', false),
+      ('这一圈跑完了，时间是：１：１０。', '这一圈跑完了，时间是：１：０５。', false),
+      ('构建跑完了，18项失败。', '构建跑完了...18项失败。', true),
+      ('构建跑完了，１８项失败。', '构建跑完了．．．１８项失败。', true),
+      ('占用.5%', '占用5%', false),
+      ('还有...18项。', '还有...19项。', false),
+      ('时钟显示：１２：０１。', '时钟显示：１２：０２。', true),
+    ]) {
+      expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), repeats, reason: '$earlier → $line');
+      final pace = CompanionScreenPace()..shown(0, reading(quip: earlier), quip: true);
+      expect(pace.quipIsNew(line, now: 1000), !repeats, reason: '$earlier → $line');
+    }
+  });
+
+  test('clock changes are the same observation while other numbers remain news', () {
+    for (final (earlier, line) in [
+      ('都1点了还不睡。', '都1点05了还不睡。'),
+      ('都1点钟了还不睡。', '都1点05了还不睡。'),
+      ('凌晨1点了还不睡。', '凌晨01:05了还不睡。'),
+      ('都一点了还不睡。', '都一点零五分了还不睡。'),
+      ('都二十三点了还不睡。', '都零点零五分了还不睡。'),
+      ('时间已经23:59了，该休息了。', '时间已经00:01了，该休息了。'),
+      ('现在9点半，窗外真亮。', '现在10点一刻，窗外真亮。'),
+      ('时钟显示12：01：04，服务器还剩18个失败。', '时钟显示12:02:05，服务器还剩18个失败。'),
+      ('已经凌晨1:10了，还在刷。', '已经凌晨1:12了，还在刷。'),
+      ('都到了深夜23:58了，还在刷。', '都到了深夜23:59了，还在刷。'),
+      ('已经凌晨1点10分了，还在刷。', '已经凌晨1点12分了，还在刷。'),
+      ('屏幕右上角的时钟显示12:01，服务器正常。', '屏幕右上角的时钟显示12:02，服务器正常。'),
+    ]) {
+      expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), isTrue, reason: '$earlier → $line');
+    }
+    for (final (earlier, line) in [
+      ('时钟显示12:01，服务器还剩18个失败。', '时钟显示12:02，服务器还剩1个失败。'),
+      ('CPU占用1.8%。', 'CPU占用18%。'),
+      ('还剩1分钟就结束。', '还剩5分钟就结束。'),
+      ('第1点建议很实用。', '第2点建议很实用。'),
+      ('比分1:10，落后不少。', '比分2:10，落后不少。'),
+      ('剩余时间是1:10，快点。', '剩余时间是0:50，快点。'),
+      ('税率1点5%，还不算高。', '税率2点5%，还不算高。'),
+      ('还剩1点5分钟就结束。', '还剩2点5分钟就结束。'),
+      ('这12点建议很实用。', '这13点建议很实用。'),
+      ('已经1点5小时了。', '已经2点5小时了。'),
+      ('已经1点5分钟了。', '已经2点5分钟了。'),
+      ('已经1点五分钟了。', '已经2点五分钟了。'),
+      ('已经01:10:05分钟了。', '已经02:10:05分钟了。'),
+      ('已经1点5 分钟了。', '已经2点5 分钟了。'),
+      ('已经1点5 小时了。', '已经2点5 小时了。'),
+      ('已经1点5 %了。', '已经2点5 %了。'),
+      ('已经1点5分 钟了。', '已经2点5分 钟了。'),
+      ('已经1点5 小 时了。', '已经2点5 小 时了。'),
+      ('已经01:10:05　分钟了。', '已经02:10:05　分钟了。'),
+      ('现在还剩1 5项。', '现在还剩15项。'),
+      ('已经1点5元了。', '已经2点5元了。'),
+      ('现在1点5公斤了。', '现在2点5公斤了。'),
+      ('都1点伤害了。', '都2点伤害了。'),
+      ('都二十九点了。', '都三十九点了。'),
+      ('价格已经1点05了。', '价格已经2点05了。'),
+    ]) {
+      expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), isFalse, reason: '$earlier → $line');
+    }
+  });
+
+  test('her screen lines go to her model with how many minutes ago', () {
+    const now = 10 * 60 * 60 * 1000;
+    final lines = [(text: '第一句。', at: now - 25 * 60 * 1000 - 5), (text: '第二句。', at: now + 3000)];
+    expect(companionScreenLinesInput(lines, now: now), [
+      {'text': '第一句。', 'minutes_ago': 25},
+      {'text': '第二句。', 'minutes_ago': 0},
+    ]);
+    expect(companionScreenLinesSaid(lines, now: now), '「第一句。」（25 分钟前）「第二句。」（0 分钟前）');
+    expect(companionScreenLinesSaid(const [], now: now), isEmpty);
+  });
+
+  for (final (words, expectedOp) in [
+    ('别看了', 'pause'),
+    ('别看我屏幕了', 'pause'),
+    ('请你先别再看我的屏幕了，好吗？！', 'pause'),
+    ('麻烦你，不要看屏幕了，可以吗？', 'pause'),
+    ('  你能不能先别看我屏幕了 ？ ', 'pause'),
+    ('麻烦你，能不能先别看我的屏幕了？', 'pause'),
+    ('请你,能不能别看我屏幕了，好吗？', 'pause'),
+    ('先别吵', 'mute'),
+    ('安静会儿', 'mute'),
+    ('请先安静一会儿，好吗？', 'mute'),
+    ('麻烦你，先别吵我了。', 'mute'),
+    ('  能不能安静一会？  ', 'mute'),
+    ('请你，能不能先安静会儿？', 'mute'),
+    ('麻烦你,能不能安静一会儿？', 'mute'),
+    ('不要停止看我的屏幕。', null),
+    ('别安静，继续陪我聊。', null),
+    ('不是让你别看我屏幕了。', null),
+    ('我刚才说的是“别看我屏幕了”。', null),
+    ('“安静会儿”', null),
+    ('请解释一下“先别吵”的意思。', null),
+    ('别看我屏幕了这句话听起来凶吗？', null),
+    ('我们来聊聊安静会儿这句话。', null),
+    ('请你不要安静会儿。', null),
+    ('不要别看我屏幕了。', null),
+    ('麻烦你，能不能解释一下“先别看我的屏幕了”？', null),
+    ('请你,能不能不要停止看我的屏幕？', null),
+  ]) {
+    testWidgets('a direct screen request controls watching without treating discussion as an order: $words', (tester) async {
+      const phone = MethodChannel('dsh/phone');
+      const states = MethodChannel('dsh/companion_screen/state');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final release = Completer<void>();
+      final operations = <String>[];
+      var enabled = true;
+      var resident = false;
+      var generation = 0;
+      var mutedUntil = 0;
+      var captures = 0;
+      messenger.setMockMethodCallHandler(states, (_) async => null);
+      messenger.setMockMethodCallHandler(phone, (call) async {
+        final args = call.arguments as Map?;
+        if (call.method == 'companionScreenState') {
+          final op = args?['op'];
+          if (op == 'resident') {
+            resident = args?['active'] == true;
+            generation++;
+          } else if (op == 'pause' || op == 'mute') {
+            operations.add(op as String);
+            await release.future;
+            if (op == 'pause') enabled = false;
+            if (op == 'mute') mutedUntil = DateTime.now().millisecondsSinceEpoch + 3600000;
+            generation++;
+          } else if (op == 'configure' && args?['enabled'] == true) {
+            enabled = true;
+            mutedUntil = 0;
+            generation++;
+          } else if (op == 'unmute') {
+            mutedUntil = 0;
+            generation++;
+          }
+          return {'enabled': enabled, 'resident_active': resident, 'generation': generation,
+            'frequency': 'live', 'vision_enabled': false, 'muted_until_ms': mutedUntil};
+        }
+        if (call.method == 'companionScreenSample') {
+          captures++;
+          return {'status': 'unknown_application'};
+        }
+        return null;
+      });
+      final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+      final observer = CompanionScreenObserver(agent: agent);
+      try {
+        observer.start();
+        await tester.pump();
+        expect(agent.onScreenUserText, isNotNull);
+        agent.onScreenUserText!(words);
+        // Local quiet must take effect before the native acknowledgement.
+        expect(observer.state.value['enabled'], expectedOp != 'pause');
+        expect(observer.state.value['muted_until_ms'], expectedOp == 'mute'
+            ? greaterThan(DateTime.now().millisecondsSinceEpoch) : 0);
+        await tester.pump();
+        expect(operations, expectedOp == null ? isEmpty : [expectedOp]);
+        await tester.pump(const Duration(seconds: 2));
+        expect(captures, expectedOp == null ? 1 : 0);
+        release.complete();
+        await tester.pump();
+        if (expectedOp != null) {
+          if (expectedOp == 'pause') {
+            await observer.configure(enabled: true);
+          } else {
+            await observer.unmute();
+          }
+          expect(observer.state.value['enabled'], isTrue);
+          expect(observer.state.value['muted_until_ms'], 0);
+          await tester.pump(const Duration(seconds: 2));
+          expect(captures, 1, reason: 'the existing settings and unmute entry points restore watching');
+        }
+      } finally {
+        if (!release.isCompleted) release.complete();
+        observer.dispose();
+        await tester.pump();
+        agent.dispose();
+        messenger.setMockMethodCallHandler(phone, null);
+        messenger.setMockMethodCallHandler(states, null);
+      }
+    });
+  }
+
+  for (final (words, op) in [('别看了', 'pause'), ('先别吵', 'mute')]) {
+    for (final external in [false, true]) {
+      testWidgets('a late snapshot respects $op then resumes watching (native action: $external)', (tester) async {
+        const phone = MethodChannel('dsh/phone');
+        const states = MethodChannel('dsh/companion_screen/state');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final outstanding = <Completer<Map<String, Object?>>>[];
+        final get = Completer<Map<String, Object?>>();
+        var generation = 1;
+        var captures = 0;
+        final deadline = DateTime.now().millisecondsSinceEpoch + 3600000;
+        Map<String, Object?> snapshot({bool enabled = true, int mute = 0, double cost = 0}) => {
+          'enabled': enabled, 'muted_until_ms': mute, 'resident_active': true, 'generation': generation,
+          'frequency': 'live', 'vision_enabled': false, 'today_estimated_cny': cost,
+        };
+        messenger.setMockMethodCallHandler(states, (_) async => null);
+        messenger.setMockMethodCallHandler(phone, (call) async {
+          final args = call.arguments as Map?;
+          if (call.method == 'companionScreenSample') {
+            captures++;
+            return {'status': 'unknown_application'};
+          }
+          if (call.method != 'companionScreenState') return null;
+          final command = args?['op'];
+          if (command == null) return get.future;
+          if (command == 'mute' || command == 'pause') {
+            final pending = Completer<Map<String, Object?>>();
+            outstanding.add(pending);
+            return pending.future;
+          }
+          if (command == 'configure' || command == 'unmute') generation++;
+          return snapshot();
+        });
+        final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+        final observer = CompanionScreenObserver(agent: agent);
+        bool quiet() => op == 'pause' ? observer.state.value['enabled'] == false :
+            (observer.state.value['muted_until_ms']! as int) > DateTime.now().millisecondsSinceEpoch;
+        try {
+          observer.start();
+          await tester.pump();
+          final stale = snapshot(cost: 2.5);
+          final refresh = observer.refresh();
+          agent.onScreenUserText!(words);
+          await tester.pump();
+          get.complete(stale);
+          await refresh;
+          expect(observer.state.value['today_estimated_cny'], 2.5);
+          expect(quiet(), isTrue);
+          await tester.pump(const Duration(seconds: 2));
+          expect(captures, 0);
+
+          // A later quiet command owns its field even if the first reply arrives.
+          agent.onScreenUserText!(words);
+          await tester.pump();
+          expect(outstanding, hasLength(2));
+          outstanding.first.complete(snapshot(enabled: op != 'pause', mute: op == 'mute' ? deadline : 0));
+          await tester.pump();
+          await messenger.handlePlatformMessage(states.name,
+              const StandardMethodCodec().encodeSuccessEnvelope(snapshot(cost: 3.5)), (_) {});
+          await tester.pump(const Duration(seconds: 2));
+          expect(observer.state.value['today_estimated_cny'], 3.5);
+          expect(quiet(), isTrue);
+          expect(captures, 0);
+
+          generation++;
+          if (external) {
+            // Other settings can advance the generation without serving this command.
+            await messenger.handlePlatformMessage(states.name,
+                const StandardMethodCodec().encodeSuccessEnvelope(snapshot(cost: 4.5)), (_) {});
+            await tester.pump();
+            expect(quiet(), isTrue);
+            expect(observer.state.value['today_estimated_cny'], 4.5);
+          }
+          generation++;
+          final oldReply = snapshot(enabled: !external && op != 'pause', mute: op == 'mute' ? deadline : 0);
+          if (external) {
+            // Native applied quiet, then the owner chose to watch again in the
+            // float. Both events may deliver the latest snapshot before the RPC reply.
+            generation++;
+            await messenger.handlePlatformMessage(states.name,
+                const StandardMethodCodec().encodeSuccessEnvelope(snapshot(cost: 5.5, mute: op == 'pause' ? 1 : 0)), (_) {});
+            await tester.pump();
+            expect(quiet(), isTrue, reason: 'the later generation alone cannot confirm which command ran');
+          } else if (op == 'pause') {
+            await observer.configure(enabled: true);
+          } else {
+            await observer.unmute();
+          }
+          outstanding.last.complete(oldReply);
+          await tester.pump(const Duration(seconds: 2));
+          expect(observer.state.value['enabled'], isTrue);
+          expect(observer.state.value['muted_until_ms'], external && op == 'pause' ? 1 : 0);
+          expect(captures, 1);
+          if (external) expect(observer.state.value['today_estimated_cny'], 5.5);
+        } finally {
+          if (!get.isCompleted) get.complete(snapshot());
+          for (final reply in outstanding) {
+            if (!reply.isCompleted) reply.complete(snapshot());
+          }
+          observer.dispose();
+          await tester.pump();
+          agent.dispose();
+          messenger.setMockMethodCallHandler(phone, null);
+          messenger.setMockMethodCallHandler(states, null);
+        }
+      });
+    }
+  }
+
+  testWidgets('inactive screen polling backs off, skips vision checks and resumes after wake or restart', (tester) async {
+    const phone = MethodChannel('dsh/phone');
+    const states = MethodChannel('dsh/companion_screen/state');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var resident = false;
+    var enabled = true;
+    var generation = 0;
+    var sampleStatus = 'inactive';
+    var samples = 0;
+    var visionChecks = 0;
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'companionScreenState') {
+        if (args?['op'] == 'resident') {
+          resident = args?['active'] == true;
+          generation++;
+        }
+        if (args?['op'] == 'configure' && args?['enabled'] is bool) {
+          enabled = args!['enabled'] as bool;
+          generation++;
+        }
+        return {
+          'enabled': enabled,
+          'resident_active': resident,
+          'generation': generation,
+          'frequency': 'live',
+          'vision_enabled': true,
+          'image_capture_supported': true,
+        };
+      }
+      if (call.method == 'companionScreenSample') {
+        samples++;
+        return {'status': sampleStatus};
+      }
+      return null;
+    });
+    // No widgets, room, Host or model are opened. The real Observer uses fake
+    // timer time; its bare Agent makes each vision refresh report unavailable.
+    final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+    final observer = CompanionScreenObserver(agent: agent);
+    observer.state.addListener(() {
+      if (observer.state.value['vision_status'] == 'unavailable') visionChecks++;
+    });
+    try {
+      observer.start();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 1);
+      expect(visionChecks, 1, reason: 'the first probe has not learned that native is inactive yet');
+      await tester.pump(const Duration(seconds: 10));
+      expect(samples, 1, reason: 'inactive must not keep the normal two-second polling cadence');
+      expect(visionChecks, 1);
+
+      agent.onScreenRouteChanged?.call();
+      await tester.pump();
+      await observer.refresh();
+      expect(observer.state.value['vision_status'], 'unchecked');
+      expect(visionChecks, 1, reason: 'route changes and explicit refresh also respect known inactivity');
+
+      sampleStatus = 'unknown_application';
+      await tester.pump(const Duration(seconds: 20));
+      expect(samples, 2, reason: 'the next 30-second text probe detects waking');
+      expect(visionChecks, 1);
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 3, reason: 'a non-inactive reply restores normal polling');
+      expect(visionChecks, 2);
+
+      sampleStatus = 'inactive';
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 4);
+      observer.stop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+      expect(samples, 4);
+      sampleStatus = 'unknown_application';
+      observer.start();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 5, reason: 'a new resident start does not inherit the old inactive delay');
+
+      sampleStatus = 'inactive';
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 6);
+      await observer.configure(enabled: false);
+      await tester.pump(const Duration(seconds: 30));
+      expect(samples, 6);
+      sampleStatus = 'unknown_application';
+      await observer.configure(enabled: true);
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 7, reason: 'switching watching back on starts with the normal cadence');
+
+      observer.setReducedPower(true);
+      sampleStatus = 'inactive';
+      await tester.pump(const Duration(seconds: 4));
+      expect(samples, 8);
+      await tester.pump(const Duration(seconds: 10));
+      expect(samples, 8, reason: 'reduced power also uses the inactive backoff');
+      sampleStatus = 'unknown_application';
+      await tester.pump(const Duration(seconds: 20));
+      expect(samples, 9);
+      await tester.pump(const Duration(seconds: 3));
+      expect(samples, 9);
+      await tester.pump(const Duration(seconds: 1));
+      expect(samples, 10, reason: 'waking restores the existing four-second reduced-power cadence');
+
+      observer.dispose();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(samples, 10, reason: 'disposing leaves no polling timer behind');
+    } finally {
+      observer.dispose();
+      await tester.pump();
+      agent.dispose();
+      messenger.setMockMethodCallHandler(phone, null);
+      messenger.setMockMethodCallHandler(states, null);
+    }
+  });
+
+  for (final blocked in ['unchanged', 'protected', 'phone_busy', 'ocr_unavailable']) {
+    testWidgets('active $blocked capture backs off, then recovers and cancels its retry', (tester) async {
+      const phone = MethodChannel('dsh/phone');
+      const states = MethodChannel('dsh/companion_screen/state');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var resident = false;
+      var generation = 0;
+      var status = blocked;
+      var captures = 0;
+      var app = 'test.first';
+      var visionAttempts = 0;
+      final permits = <String>[];
+      messenger.setMockMethodCallHandler(states, (_) async => null);
+      messenger.setMockMethodCallHandler(phone, (call) async {
+        final args = call.arguments as Map?;
+        if (call.method == 'companionScreenState') {
+          if (args?['op'] == 'permit') permits.add(args!['tier'] as String);
+          if (args?['op'] == 'resident') {
+            resident = args?['active'] == true;
+            generation++;
+          }
+          return {'enabled': true, 'resident_active': resident, 'generation': generation,
+            'frequency': 'live', 'vision_enabled': true, 'image_capture_supported': true};
+        }
+        if (call.method == 'companionScreenSample') {
+          if (args?['probe'] == true) return {'status': 'active', 'package_name': app};
+          captures++;
+          return {
+            'status': status,
+            if (status == 'observed') ...{
+              'sample_id': 'readable', 'text': '阅读页', 'package_name': 'reader',
+              'capture_method': 'tree', 'observed_at_ms': 1000,
+            },
+          };
+        }
+        return null;
+      });
+      final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+      final observer = CompanionScreenObserver(agent: agent);
+      // The bare Agent has no live image route. This counts the observable
+      // capability preflight, not an HTTP GET or a device capture.
+      observer.state.addListener(() {
+        if (observer.state.value['vision_status'] == 'unavailable') visionAttempts++;
+      });
+      Future<void> advance(int seconds) async {
+        for (var second = 0; second < seconds; second++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }
+      try {
+        observer.start();
+        await tester.pump();
+        await advance(2);
+        expect(captures, 1);
+        expect(visionAttempts, 1);
+        await advance(2);
+        expect(captures, 1, reason: 'a known blocked capture is not retried at the next two-second tick');
+        expect(visionAttempts, 1, reason: 'backoff precedes capability discovery as well as capture');
+        await advance(60);
+        expect(captures, inInclusiveRange(3, 7), reason: 'retry is bounded but still discovers recovery');
+        expect(visionAttempts, captures);
+        expect(permits, isEmpty, reason: 'an unreadable sample has no model or presentation permit');
+
+        // The old package is still blocked. A different package gets one fresh capture.
+        final beforeSwitch = captures;
+        app = 'test.second';
+        await advance(2);
+        expect(captures, beforeSwitch + 1);
+        await advance(2);
+        expect(captures, beforeSwitch + 1, reason: 'the second blocked app has its own backoff');
+
+        // A real native generation change retires the old retry. An active
+        // non-backoff response then retains the ordinary polling cadence.
+        final before = captures;
+        generation++;
+        status = 'unknown_application';
+        await observer.refresh();
+        await advance(2);
+        expect(captures, before + 1);
+        await advance(2);
+        expect(captures, before + 2);
+        status = 'observed';
+        await advance(2);
+        expect(permits, ['cheap'], reason: 'a readable tree can request its first glance after recovery');
+        status = blocked;
+        await advance(2);
+        final stopped = captures;
+        observer.stop();
+        await tester.pump();
+        await advance(60);
+        expect(captures, stopped, reason: 'a pending retry cannot capture after stop');
+        observer.start();
+        await tester.pump();
+        await advance(2);
+        expect(captures, stopped + 1, reason: 'a new resident does not inherit the previous backoff');
+        observer.dispose();
+        await tester.pump();
+        await advance(60);
+        expect(captures, stopped + 1);
+      } finally {
+        observer.dispose();
+        await tester.pump();
+        agent.dispose();
+        messenger.setMockMethodCallHandler(phone, null);
+        messenger.setMockMethodCallHandler(states, null);
+      }
+    });
+  }
+
+  testWidgets('a missing reading leaves a same-app change eligible on the next tick', (tester) async {
+    const phone = MethodChannel('dsh/phone');
+    const states = MethodChannel('dsh/companion_screen/state');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var resident = false;
+    var page = 'A';
+    final sampled = <String>[];
+    final finished = <Map>[];
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'companionScreenState') {
+        if (args?['op'] == 'resident') resident = args?['active'] == true;
+        if (args?['op'] == 'finish') finished.add(Map.of(args!));
+        return {
+          'enabled': true, 'resident_active': resident, 'generation': 1,
+          'frequency': 'live', 'vision_enabled': false,
+          if (args?['op'] == 'permit') 'allowed': true,
+        };
+      }
+      if (call.method == 'companionScreenSample') {
+        if (args?['probe'] == true) return {'status': 'active', 'package_name': 'test.reader'};
+        if (args?['validate'] != null) return {'status': 'valid'};
+        sampled.add(page);
+        return {
+          'status': 'observed', 'sample_id': 'sample-${sampled.length}',
+          'text': 'Page $page', 'package_name': 'test.reader',
+          'observed_at_ms': DateTime.now().millisecondsSinceEpoch,
+          'capture_method': 'tree', 'busy': false,
+        };
+      }
+      return null;
+    });
+    // No room is attached, so the real classifier returns null. Timer time is
+    // controlled and the elapsed clock stands still, so the old interval stays pending.
+    final agent = _StillClockAgent();
+    final observer = CompanionScreenObserver(agent: agent);
+    try {
+      observer.start();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(sampled, ['A']);
+      expect(finished, isEmpty);
+      page = 'B';
+      await tester.pump(const Duration(seconds: 2));
+      expect(sampled, ['A', 'B'], reason: 'no valid reading or presentation consumed the first glance');
+      expect(finished, isEmpty, reason: 'a missing classifier result is not an explicit skip');
+    } finally {
+      observer.dispose();
+      await tester.pump();
+      agent.dispose();
+      messenger.setMockMethodCallHandler(phone, null);
+      messenger.setMockMethodCallHandler(states, null);
+    }
+  });
+}
+
+class _StillClockAgent extends CompanionAgent {
+  _StillClockAgent() : super(client: http.Client.new, apiKey: () => '');
+
+  @override
+  int get screenElapsedMs => 0;
 }

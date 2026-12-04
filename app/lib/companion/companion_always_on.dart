@@ -9,6 +9,7 @@ import '../pets/overlay_channel.dart';
 import '../speech/speech_out.dart' show normalizeSpeechText;
 import '../speech/speech_settings.dart' show companionEffectiveVoiceProvider;
 
+import '../state/android_features.dart' show operatingSystemProvider;
 import '../state/companion_agent_state.dart';
 import '../state/models_state.dart' show modelSelectionScopeProvider;
 import '../state/phone_state.dart' show phoneChannelProvider;
@@ -34,12 +35,17 @@ final companionAlwaysOnOwnerProvider = Provider<CompanionAlwaysOnOwner>((ref) {
   final channel = ref.read(companionResidencyProvider.notifier);
   final owner = CompanionAlwaysOnOwner(ref, agent, channel);
   ref.listen(companionResidencyProvider, (_, value) => owner.synchronize(value));
-  ref.listen(companionEffectiveVoiceProvider, (_, value) {
-    if (value?.on != true) owner._hush();
+  ref.listen(companionEffectiveVoiceProvider, (previous, value) {
+    if (value?.on != true || previous?.source != value?.source) owner._hush();
   });
   ref.listen(petOverlayProvider, (previous, value) {
-    // Her phone work hides her floating self; what she says meanwhile goes on.
-    if (previous?.showing == true && !value.showing && !owner._onPhone) owner._hush();
+    // A paused Android window remains attached when the screen is off or locked.
+    if (ref.read(operatingSystemProvider) == 'android' && value.interactive == false) {
+      owner._hush();
+    } else if (previous?.showing == true && !value.showing && !owner._onPhone) {
+      // Her phone work hides her floating self; what she says meanwhile goes on.
+      owner._hush();
+    }
   });
   ref.listen(companionNameProvider, (_, value) => owner._rename(value));
   ref.onDispose(owner.close);
@@ -57,7 +63,14 @@ class CompanionAlwaysOnOwner {
     overlay.setCompanionActionHandler(_overlayAction);
     _speaker = ref.read(companionSpeakerProvider);
     _voiceEvents = _speaker.events.listen(_voiceEvent);
-    _screen = CompanionScreenObserver(agent: agent);
+    _screen = CompanionScreenObserver(
+      agent: agent,
+      isPresenting: () async {
+        if (_voices.isNotEmpty || _voicePreparations.isNotEmpty) return true;
+        final status = await overlay.status();
+        return status.companionLineVisible || _voices.isNotEmpty || _voicePreparations.isNotEmpty;
+      },
+    );
   }
   final Ref ref;
   final CompanionAgent agent;
@@ -94,8 +107,11 @@ class CompanionAlwaysOnOwner {
   bool _fromFloat = false;
   final _spokenReplies = <String>{};
   final _voices = <String, ({String bubble, int chars, int utterance, bool ambient})>{};
+  // Readiness waits are retired by hush; an old completion removes only itself.
+  final _voicePreparations = <Object>{};
   int _voiceGeneration = 0;
   int _voiceSerial = 0;
+  String? _latestAmbientBubble;
   int _textAfterControl = 0;
 
   bool get active => !_closed && _status.enabled && _status.running && _resident?.active == true;
@@ -203,21 +219,18 @@ class CompanionAlwaysOnOwner {
                 case final text when text.isNotEmpty)
               {'id': row['id'], 'role': row['role'], 'text': text},
         ],
-        if (!active) 'problem': 'Open the companion room to finish setup.',
+        if (!active) 'problem': appL10n.companionFloatSetup,
       };
     }
     if (call.method == 'companionAsk') {
       final args = call.arguments;
       final text = args is Map ? args['text'] : null;
-      if (text is! String || !active) return {'sent': false, 'problem': 'Companion is not ready.'};
+      if (text is! String || !active) return {'sent': false, 'problem': appL10n.companionFloatNotReady};
       // The real source commit, not the eventual model answer, accepts this
       // composer. A failed model retains its original retry/receipt path.
       final generation = _generation;
       final accepted = await submit(text, fromFloat: true);
-      return {
-        'sent': accepted,
-        if (!accepted || generation != _generation) 'problem': 'Open the companion room to inspect this turn.',
-      };
+      return {'sent': accepted, if (!accepted || generation != _generation) 'problem': appL10n.companionFloatCheckTurn};
     }
     return null;
   }
@@ -396,7 +409,7 @@ class CompanionAlwaysOnOwner {
 
   void _failure() => _post(
     id: 'failure:${_status.epoch}:${DateTime.now().microsecondsSinceEpoch}',
-    text: 'This turn did not finish. Open the companion room to inspect its progress.',
+    text: appL10n.companionFloatFailed,
   );
 
   void _retireLease() {
@@ -461,9 +474,20 @@ class CompanionAlwaysOnOwner {
     // Notice-derived words stay on the already-authorized text surface. A
     // voice model warm-up cannot retain authority across a later lock.
     if (!shown || noticeEpoch != null || !speak || !ref.read(petOverlayProvider).showing) return shown;
-    await _speak(id, text, generation, ambient: ambient);
+    final speech = _speak(id, text, generation, ambient: ambient);
+    if (ambient) {
+      // The screen line is already shown, even while her voice warms up.
+      unawaited(speech.catchError((Object _) {}));
+    } else {
+      await speech;
+    }
     return shown;
   }
+
+  // Older native sides may omit interactive; only a known Android pause
+  // prevents new speech while the existing listener cancels speech in flight.
+  bool get _screenInactive =>
+      ref.read(operatingSystemProvider) == 'android' && ref.read(petOverlayProvider).interactive == false;
 
   /// Reads [words] aloud in her voice when it is on; her mouth moves along in
   /// [bubble] while that shows. [keepUp]: on the phone, a line that would wait
@@ -472,11 +496,27 @@ class CompanionAlwaysOnOwner {
   /// still being read instead of queueing behind it; her replies are not cut.
   Future<void> _speak(String bubble, String words, int generation, {bool keepUp = false, bool ambient = false}) async {
     final settings = ref.read(companionEffectiveVoiceProvider);
-    if (settings?.on != true) return;
+    // A hushed line must not hold the capture gate while its voice prepares.
+    if (settings?.on != true || _screenInactive || !active || generation != _voiceGeneration) return;
     final spoken = normalizeSpeechText(words);
     if (spoken.isEmpty) return;
-    final ready = await _speaker.ready(settings!);
-    if (!ready || !active || generation != _voiceGeneration) return;
+    if (ambient) _latestAmbientBubble = bubble;
+    final preparation = Object();
+    _voicePreparations.add(preparation);
+    final bool ready;
+    try {
+      // A voice that never answers must not hold the screen capture gate.
+      ready = await _speaker.ready(settings!).timeout(const Duration(seconds: 10), onTimeout: () => false);
+    } finally {
+      _voicePreparations.remove(preparation);
+    }
+    if (!ready ||
+        !active ||
+        generation != _voiceGeneration ||
+        _screenInactive ||
+        (ambient && _latestAmbientBubble != bubble)) {
+      return;
+    }
     // A screen line never waits behind her reply; it only replaces another screen line.
     if (ambient && _voices.values.any((line) => !line.ambient)) return;
     // Counted in sentences: a long one split into parts is still one.
@@ -513,6 +553,7 @@ class CompanionAlwaysOnOwner {
 
   void _hush() {
     ++_voiceGeneration;
+    _voicePreparations.clear();
     if (_voices.isEmpty) return;
     final old = _voices.values.toList();
     _voices.clear();
@@ -538,8 +579,13 @@ class _ResidentUi
   @override
   bool get presentationAvailable => owner.active && owner.ref.read(petOverlayProvider).showing;
   @override
-  Future<bool> presentLine({required String id, required String text, required String emotion, required bool speak}) =>
-      owner._presentLine(id: id, text: text, emotion: emotion, speak: speak, ambient: true);
+  Future<bool> presentLine({required String id, required String text, required String emotion, required bool speak}) {
+    // Android gives screen bubbles a shorter minimum reading time than replies.
+    final bubble = id.startsWith('screen-quip:') || id.startsWith('screen-aside:')
+        ? id.replaceFirst('screen-', 'screen:')
+        : id;
+    return owner._presentLine(id: bubble, text: text, emotion: emotion, speak: speak, ambient: true);
+  }
   @override
   void stopSpeech() => owner._hush();
   @override
@@ -592,6 +638,8 @@ class _ResidentUi
   Future<void> greet(DateTime? lastVisit, bool Function() isCurrent) async {}
   @override
   bool presentFollowup(CompanionInitiativeDisplay display, String line) => false;
+  @override
+  String? get lastShownFollowupId => null;
   @override
   void hideFollowup(String ticketId) {}
   @override

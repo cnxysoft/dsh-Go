@@ -59,7 +59,7 @@
 +		phoneCaller = Object.freeze({ sessionId: agent.session.id, runId: `${epoch}:${input.log.turn}`, ...(input.phonePromptId === undefined ? {} : { promptRequestId: input.phonePromptId }) });
  	}
  	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
- 	const settlement = new BatchSettlement(input, pipeline.tools.dshGoCompanionResults);
+ 	const settlement = new BatchSettlement(input, pipeline.tools.dshGoCompanionResults, phoneCaller?.runId);
 --- a/node_modules/@deepseek-ai/dsh-tools/lib/types/executor.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/executor.d.ts
 @@ -14,6 +14,8 @@
@@ -73,12 +73,17 @@
      /**
 --- a/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
-@@ -175,7 +175,7 @@
+@@ -175,9 +175,10 @@
      /** The agent on whose behalf the call runs (set by the agent loop). */
      readonly agent?: Agent;
      /** Captured by the host batch; PTC inherits it independently of model arguments. */
--    readonly phoneCaller?: Readonly<{ sessionId: string; runId: string }>;
-+    readonly phoneCaller?: Readonly<{ sessionId: string; runId: string; promptRequestId?: string }>;
+     readonly phoneCaller?: Readonly<{
+         sessionId: string;
+         runId: string;
++        promptRequestId?: string;
+         /** Durable tool/call sequence for this direct phone task; absent for nested calls. */
+         dispatchSeq?: number;
+     }>;
      /** Step admission shared by Native and PTC dispatch. Conditional tools require it. */
      readonly toolSet?: ResolvedToolSet;
      /**

@@ -75,8 +75,10 @@ class PhonePrompts(
         val taskOwner = request.owner ?: task.activeOwner() ?: return Decision.STOP
         if (!task.isCurrent(taskOwner)) return Decision.STOP
         val shown = request.copy(sentence = labelled(sessionId, request.sentence))
+        // A plan grant must show every package it will approve, including after the session label.
+        val text = if (shown.appPackages.isEmpty()) shown.sentence.take(4096) else shown.sentence
         val ticket = arbiter.begin(null, task,
-            PromptContent(PromptKind.NATIVE_CONFIRM, shown.sentence.take(4096), shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 30_000),
+            PromptContent(PromptKind.NATIVE_CONFIRM, text, shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 120_000),
             { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return Decision.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -89,6 +91,7 @@ class PhonePrompts(
             PromptOutcome.REJECT -> { onUserIntervened(taskOwner); Decision.DENY }
             PromptOutcome.STOPPED -> { onUserIntervened(taskOwner); Decision.STOP }
             PromptOutcome.UNAVAILABLE -> Decision.UNAVAILABLE
+            PromptOutcome.TIMEOUT -> Decision.TIMEOUT
             else -> Decision.DENY
         }
     }
@@ -103,11 +106,11 @@ class PhonePrompts(
 
     private fun handoffFor(task: PhoneTasks, sessionId: String?, reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner?,
                            enabled: () -> Boolean = this.enabled): HandoffResult {
-        if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.STOP
-        val taskOwner = owner ?: return HandoffResult.STOP
-        if (!task.isCurrent(taskOwner)) return HandoffResult.STOP
+        if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.UNAVAILABLE
+        val taskOwner = owner ?: return HandoffResult.UNAVAILABLE
+        if (!task.isCurrent(taskOwner)) return HandoffResult.UNAVAILABLE
         val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId),
-            timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.STOP
+            timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
         // Revocation/lock is not a user STOP. Reuse the worker interruption path.
@@ -116,7 +119,8 @@ class PhonePrompts(
             PromptOutcome.CONTINUE -> { onUserIntervened(taskOwner); HandoffResult.CONTINUE }
             PromptOutcome.STOPPED -> { onUserIntervened(taskOwner); HandoffResult.STOP }
             PromptOutcome.TIMEOUT -> HandoffResult.TIMEOUT
-            else -> HandoffResult.STOP
+            PromptOutcome.DISMISSED -> HandoffResult.DISMISSED
+            else -> HandoffResult.UNAVAILABLE
         }
     }
 

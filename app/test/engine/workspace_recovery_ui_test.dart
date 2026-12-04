@@ -201,7 +201,7 @@ void main() {
       {'enabled': true},
     ]);
     expect(find.text('恢复使用原索引'), findsOneWidget);
-    expect(find.textContaining('已选择独立救援索引'), findsOneWidget);
+    expect(find.textContaining('已切至救援索引'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -233,7 +233,7 @@ void main() {
     await tester.pump();
     expect(runtime.calls, ['stop']);
     expect(f.native, isEmpty);
-    expect(find.textContaining('未更改配置'), findsOneWidget);
+    expect(find.textContaining('配置未改'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -270,7 +270,7 @@ void main() {
     await confirm(tester);
     expect(f.runtime.calls, ['stop']);
     expect(f.native, isEmpty);
-    expect(find.textContaining('当前版本尚不支持'), findsOneWidget);
+    expect(find.textContaining('当前版本不支持'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -292,8 +292,8 @@ void main() {
     final f = await pump(tester, runtime: _Runtime(recovery: true));
     await open(tester);
     expect(find.text('恢复使用原索引'), findsWidgets);
-    expect(find.textContaining('原故障可能再次出现'), findsOneWidget);
-    expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('救援索引都会保留')), findsOneWidget);
+    expect(find.textContaining('原故障可能复现'), findsOneWidget);
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('救援索引和期间新建的对话都会保留')), findsOneWidget);
     await confirm(tester);
     expect(f.runtime.calls, ['stop', 'set:false', 'start']);
     expect(f.native, [
