@@ -64,6 +64,10 @@ class LauncherManifestTest {
         assertTrue(gradle.contains("manifestPlaceholders[\"appLabel\"] = if (sideBuild) \"DSH Go+\" else \"DSH Go\""))
         // Notification titles say the same name.
         assertEquals("DSH Go", AppStrings.APP_NAME)
+        assertEquals("DSH Go+ · 任务完成", AppStrings.brand("DSH Go · 任务完成", "DSH Go+"))
+        assertEquals("DSH Go+ · Task complete", AppStrings.brand("DSH Go · Task complete", "DSH Go+"))
+        assertEquals("DSH Go+ · 任务完成", AppStrings.brand("DSH Go+ · 任务完成", "DSH Go+"))
+        assertEquals("DSH Go · 任务完成", AppStrings.brand("DSH Go · 任务完成", "DSH Go"))
         // Launcher entries, Recents and the share sheet all take the application's label.
         for (element in app.children("activity") + app.children("activity-alias")) {
             assertEquals(element.getAttribute("android:name"), "", element.getAttribute("android:label"))

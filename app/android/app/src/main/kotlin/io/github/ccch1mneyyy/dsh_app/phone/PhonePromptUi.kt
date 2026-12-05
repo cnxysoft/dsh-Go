@@ -34,7 +34,7 @@ internal object PhonePromptUi {
         PromptKind.REVIEW -> R.string.phone_prompt_review_title
         PromptKind.NATIVE_CONFIRM -> R.string.phone_prompt_native_title
         PromptKind.HANDOFF -> R.string.phone_prompt_handoff_title
-    }).let { if (it.startsWith("DSH Go · ")) AppStrings.APP_NAME + it.removePrefix("DSH Go") else it }
+    })
 
     /** The card's title: a handoff behind a hard rule names the rule (「密码和验证码需要你来输入」). */
     fun title(ctx: Context, content: PromptContent): String =

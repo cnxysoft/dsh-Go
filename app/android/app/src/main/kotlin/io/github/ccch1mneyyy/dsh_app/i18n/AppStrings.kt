@@ -24,8 +24,15 @@ object AppStrings {
 
     private const val PREFS = "FlutterSharedPreferences"
     private const val KEY = "flutter.app_language"
+    private val BRAND_REGEX = Regex("""DSH Go(?!\+)""")
 
     @Volatile private var cache: Pair<String, Context>? = null
+
+    /** Replaces hardcoded upstream "DSH Go" labels with [appName] (e.g. "DSH Go+" on fork builds). */
+    internal fun brand(text: String, appName: String = APP_NAME): String {
+        if (appName == "DSH Go" || !text.contains("DSH Go")) return text
+        return BRAND_REGEX.replace(text) { appName }
+    }
 
     /** `zh`, `en`, or null to follow the system. */
     fun language(ctx: Context): String? =
@@ -48,10 +55,10 @@ object AppStrings {
         return app.createConfigurationContext(config).also { cache = lang to it }
     }
 
-    fun get(ctx: Context, @StringRes id: Int): String = context(ctx).getString(id)
+    fun get(ctx: Context, @StringRes id: Int): String = brand(context(ctx).getString(id))
 
-    fun get(ctx: Context, @StringRes id: Int, vararg args: Any): String = context(ctx).getString(id, *args)
+    fun get(ctx: Context, @StringRes id: Int, vararg args: Any): String = brand(context(ctx).getString(id, *args))
 
     fun plural(ctx: Context, @PluralsRes id: Int, count: Int, vararg args: Any): String =
-        context(ctx).resources.getQuantityString(id, count, *args)
+        brand(context(ctx).resources.getQuantityString(id, count, *args))
 }
