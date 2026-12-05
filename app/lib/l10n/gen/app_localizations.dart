@@ -20994,12 +20994,6 @@ abstract class L10n {
   /// **'工具摘要显示意图'**
   String get hubSettingsToolIntent;
 
-  /// No description provided for @hubSettingsToolIntentHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'优先显示 AI 填写的调用说明，关闭则显示原始命令'**
-  String get hubSettingsToolIntentHint;
-
   /// No description provided for @hubSettingsWebPhoneLayout.
   ///
   /// In zh, this message translates to:

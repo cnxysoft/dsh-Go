@@ -206,4 +206,14 @@ void main() {
     expect(find.text('检查工作区变更'), findsOneWidget);
     expect(find.text('git status --short'), findsNothing);
   });
+
+  test('whitespace-only command falls back to description in proportional font even when preferIntent is false', () {
+    final view = ToolView.of(
+      tool('t-ws', 'bash', {'command': '   \n\t  ', 'description': '查看目录'}),
+      null,
+      false,
+    );
+    expect(view.summary, '查看目录');
+    expect(view.summaryIsCode, isFalse);
+  });
 }

@@ -2819,6 +2819,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final layout = _logFull ? CompanionLogLayout.full : CompanionLogLayout.half;
     if (!_phoneLog && !_light && id != null) {
       final chat = ref.watch(chatProvider(id));
+      final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
       final controller = ref.read(chatProvider(id).notifier);
       late final replies = {
         for (final item in chat.items)
@@ -2842,6 +2843,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               },
               artifacts: ref.watch(sessionArtifactsProvider(id)),
               olderToCome: chat.hasMoreHistory,
+              preferIntent: preferIntent,
             ),
             name: name,
             onClose: _closeLog,

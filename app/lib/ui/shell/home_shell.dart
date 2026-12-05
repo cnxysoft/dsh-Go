@@ -467,7 +467,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                               motion: _quickPanel,
                               onOpen: _openDestination,
                               onClose: _closeQuickPanel,
-                              sessionId: sessionId,
+                              sessionId: quickPanelOn ? sessionId : null,
                             ),
                             onClose: _closeQuickPanel,
                           ),

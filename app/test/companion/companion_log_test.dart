@@ -49,6 +49,26 @@ void main() {
     expect(log[2].code, isTrue);
   });
 
+  test('tool intent toggle invalidates companion log cache for the same ToolChatItem', () {
+    const item = ToolChatItem(
+      callId: 'c-intent',
+      name: 'bash',
+      arguments: '{"command":"git status -s","description":"检查当前改动"}',
+      status: ToolStatus.succeeded,
+    );
+    final intentOn = companionLogFromChat(const [item], preferIntent: true);
+    expect(intentOn.single.text, contains('检查当前改动'));
+    expect(intentOn.single.code, isFalse);
+
+    final intentOff = companionLogFromChat(const [item], preferIntent: false);
+    expect(intentOff.single.text, contains('git status -s'));
+    expect(intentOff.single.code, isTrue);
+
+    final intentBackOn = companionLogFromChat(const [item], preferIntent: true);
+    expect(intentBackOn.single.text, contains('检查当前改动'));
+    expect(intentBackOn.single.code, isFalse);
+  });
+
   test('her persona, sent inline to a host without her preset, is not a line of theirs', () {
     final log = companionLogFromChat([
       UserChatItem(

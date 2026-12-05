@@ -218,18 +218,21 @@ class ToolView {
 
   static String _oneLine(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
 
-  /// AI 填写的调用意图说明（`description` 参数），空串视为未提供。
-  String? get _intentDescription {
-    final raw = arg('description');
+  String? _nonBlank(String key) {
+    final raw = arg(key);
     if (raw == null) return null;
     final clean = _oneLine(raw);
     return clean.isEmpty ? null : clean;
   }
 
+  /// AI 填写的调用意图说明（`description` 参数），空串视为未提供。
+  String? get _intentDescription => _nonBlank('description');
+
   /// 摘要是不是命令 / 路径 / 模式(用等宽)。
-  /// 优先显示意图且确实命中了 `description` 时改用正文比例字体。
+  /// 优先显示意图且确实命中了 `description`，或命令为空回退到意图时改用正文比例字体。
   bool get summaryIsCode => switch (name) {
-    'bash' || 'pwsh' || 'run_code' => !preferIntent || _intentDescription == null,
+    'bash' || 'pwsh' => _nonBlank('command') != null && (!preferIntent || _intentDescription == null),
+    'run_code' => _nonBlank('code') != null && (!preferIntent || _intentDescription == null),
     'read' ||
     'write' ||
     'edit' ||
@@ -265,14 +268,14 @@ class ToolView {
     switch (name) {
       case 'bash' || 'pwsh':
         if (preferIntent) {
-          return _intentDescription ?? _oneLine(arg('command') ?? '');
+          return _intentDescription ?? _nonBlank('command') ?? '';
         }
-        return _oneLine(arg('command') ?? arg('description') ?? '');
+        return _nonBlank('command') ?? _intentDescription ?? '';
       case 'run_code':
         if (preferIntent) {
-          return _intentDescription ?? _oneLine(arg('code') ?? '');
+          return _intentDescription ?? _nonBlank('code') ?? '';
         }
-        return _oneLine(arg('code') ?? arg('description') ?? '');
+        return _nonBlank('code') ?? _intentDescription ?? '';
       // present: `files: [{path, description?}]` (the declared deliverables).
       case 'present' when args?['files'] is List:
         return [

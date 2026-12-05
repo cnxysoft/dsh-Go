@@ -328,10 +328,13 @@ class SlidingGlass extends StatefulWidget {
 }
 
 class _SlidingGlassState extends State<SlidingGlass> with SingleTickerProviderStateMixin {
+  static bool _isLanded(Animation<double> motion) =>
+      motion.value == 1 && (motion.status == AnimationStatus.completed || motion is AlwaysStoppedAnimation);
+
   late final AnimationController _settled = AnimationController(
     vsync: this,
     duration: AppMotion.glassIn,
-    value: widget.motion.value == 1 ? 1 : 0,
+    value: _isLanded(widget.motion) ? 1 : 0,
   );
 
   @override
@@ -364,7 +367,7 @@ class _SlidingGlassState extends State<SlidingGlass> with SingleTickerProviderSt
 
   void _sync() {
     final value = widget.motion.value;
-    final landed = value == 1 && widget.motion.status == AnimationStatus.completed;
+    final landed = _isLanded(widget.motion);
     if (value == 0) {
       // Out of sight: nothing to fade, and no reason to keep sampling.
       if (_settled.value != 0) _settled.value = 0;

@@ -658,6 +658,16 @@ void main() {
       await pumpFrames(tester, 12);
       expect(prBuilds, 1, reason: 'once landed, live PR row activates');
 
+      // Nudging an already-open panel slightly right and letting it snap back
+      // must keep live sections latched instead of blanking / recreating PR.
+      final nudge = await tester.startGesture(const Offset(300, 420));
+      await _move(tester, nudge, const Offset(6, 0), steps: 4);
+      await tester.pump(const Duration(milliseconds: 400));
+      await nudge.up();
+      await pumpFrames(tester, 12);
+      expect(_panel, findsOneWidget);
+      expect(prBuilds, 1, reason: 'nudging back open must not tear down and recreate PR');
+
       // Close and reopen: ConversationPanel element is still reused without remount.
       await tester.tapAt(const Offset(10, 420));
       await pumpFrames(tester, 12);
@@ -666,6 +676,48 @@ void main() {
         tester.element(find.byType(ConversationPanel, skipOffstage: false)),
         same(panelElement),
       );
+    });
+
+    testWidgets('closed panel does not start chatProvider for a stand-in chat, and mounts on drag', (tester) async {
+      useWindow(tester, _phone);
+      _androidSlop(tester);
+      mockClipboard(tester);
+      await tester.pumpWidget(
+        testApp(
+          HomeShell(chatBuilder: (_) => const SizedBox.expand()),
+          overrides: homeOverrides(),
+        ),
+      );
+      await pumpFrames(tester, 8);
+      expect(_container(tester).exists(chatProvider('s1')), isFalse);
+      expect(find.byType(ConversationPanel, skipOffstage: false), findsNothing);
+
+      await _swipeOpen(tester);
+      expect(_panel, findsOneWidget);
+      expect(find.byType(ConversationPanel), findsOneWidget);
+      expect(_container(tester).exists(chatProvider('s1')), isTrue);
+    });
+
+    testWidgets('AlwaysStoppedAnimation(1) settles QuickPanel live content immediately', (tester) async {
+      useWindow(tester, _phone);
+      var prBuilds = 0;
+      await tester.pumpWidget(
+        testApp(
+          Scaffold(
+            body: QuickPanel(
+              motion: const AlwaysStoppedAnimation(1),
+              sessionId: 's1',
+              onOpen: (_) {},
+            ),
+          ),
+          overrides: [
+            ...homeOverrides(),
+            pullRequestProvider.overrideWith2((id) => _CountingPullRequest(id, () => prBuilds++)),
+          ],
+        ),
+      );
+      await pumpFrames(tester, 4);
+      expect(prBuilds, 1);
     });
   });
 }

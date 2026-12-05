@@ -6650,7 +6650,6 @@
   "hubSettingsCollapseSteps": "完成后收起过程",
   "hubSettingsCollapseStepsHint": "思考与工具调用收成一行",
   "hubSettingsToolIntent": "工具摘要显示意图",
-  "hubSettingsToolIntentHint": "优先显示 AI 填写的调用说明，关闭则显示原始命令",
   "hubSettingsWebPhoneLayout": "网页版手机布局",
   "hubSettingsWebPhoneLayoutHint": "为手机屏幕重排网页版",
   "hubSettingsEngineExtensions": "引擎与扩展",

@@ -11296,9 +11296,6 @@ class L10nZh extends L10n {
   String get hubSettingsToolIntent => '工具摘要显示意图';
 
   @override
-  String get hubSettingsToolIntentHint => '优先显示 AI 填写的调用说明，关闭则显示原始命令';
-
-  @override
   String get hubSettingsWebPhoneLayout => '网页版手机布局';
 
   @override

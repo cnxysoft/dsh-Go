@@ -5,6 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.w3c.dom.Element
 import java.io.File
+import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** AndroidManifest.xml and res/ against [LauncherIcons] (Gradle runs unit tests in app/android/app). */
@@ -68,6 +69,15 @@ class LauncherManifestTest {
         assertEquals("DSH Go+ · Task complete", AppStrings.brand("DSH Go · Task complete", "DSH Go+"))
         assertEquals("DSH Go+ · 任务完成", AppStrings.brand("DSH Go+ · 任务完成", "DSH Go+"))
         assertEquals("DSH Go · 任务完成", AppStrings.brand("DSH Go · 任务完成", "DSH Go"))
+        // Branding runs on the template before formatting so dynamic args naming a sibling app stay intact.
+        assertEquals(
+            "DSH Go+ · 打开 DSH Go",
+            AppStrings.format(Locale.SIMPLIFIED_CHINESE, "DSH Go · 打开 %1\$s", arrayOf("DSH Go"), "DSH Go+"),
+        )
+        assertEquals(
+            "DSH Go+ wants to open DSH Go",
+            AppStrings.format(Locale.ENGLISH, "DSH Go wants to open %1\$s", arrayOf("DSH Go"), "DSH Go+"),
+        )
         // Launcher entries, Recents and the share sheet all take the application's label.
         for (element in app.children("activity") + app.children("activity-alias")) {
             assertEquals(element.getAttribute("android:name"), "", element.getAttribute("android:label"))

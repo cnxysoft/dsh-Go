@@ -11931,9 +11931,6 @@ class L10nEn extends L10n {
   String get hubSettingsToolIntent => 'Show tool intent in summary';
 
   @override
-  String get hubSettingsToolIntentHint => 'Prefer the AI’s description over raw commands on collapsed tool rows';
-
-  @override
   String get hubSettingsWebPhoneLayout => 'Web phone layout';
 
   @override

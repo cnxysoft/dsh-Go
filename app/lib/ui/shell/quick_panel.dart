@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/chat_state.dart' show chatProvider;
 import '../../state/quick_panel_state.dart';
 import '../common/pressable.dart';
 import '../session/conversation_overview.dart' show ConversationPanelActivity, ConversationPanelClose;
@@ -74,12 +75,11 @@ class QuickPanel extends ConsumerWidget {
       child: SafeArea(
         left: false,
         child: switch (sessionId) {
-          final sessionId? => _PanelActivityScope(
+          final sessionId? => _ConversationPanelHost(
+            sessionId: sessionId,
             motion: motion,
-            child: ConversationPanelClose(
-              onClose: onClose,
-              child: ConversationPanel(sessionId: sessionId, onOpen: onOpen),
-            ),
+            onOpen: onOpen,
+            onClose: onClose,
           ),
           null => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,41 +120,66 @@ class QuickPanel extends ConsumerWidget {
   }
 }
 
-/// Publishes [ConversationPanelActivity] from [motion] so live RPC / polling /
-/// plugin subtrees stay idle while closed or sliding, and only activate once
-/// the panel has landed open.
-class _PanelActivityScope extends StatefulWidget {
-  const _PanelActivityScope({required this.motion, required this.child});
+/// Hosts [ConversationPanel] for [sessionId]:
+/// - While closed (`motion.value == 0`), only pre-warms the panel once
+///   [chatProvider] is already active for [sessionId], so an offstage panel
+///   never starts a [ChatController] or socket on its own (e.g. shells with a
+///   stand-in chat body).
+/// - Publishes [ConversationPanelActivity] from [motion] so live RPC / polling /
+///   plugin subtrees stay idle while closed or sliding, and only activate once
+///   the panel has landed open.
+class _ConversationPanelHost extends ConsumerStatefulWidget {
+  const _ConversationPanelHost({required this.sessionId, required this.motion, required this.onOpen, this.onClose});
 
+  final String sessionId;
   final Animation<double> motion;
-  final Widget child;
+  final ValueChanged<DrawerDestination> onOpen;
+  final VoidCallback? onClose;
 
   @override
-  State<_PanelActivityScope> createState() => _PanelActivityScopeState();
+  ConsumerState<_ConversationPanelHost> createState() => _ConversationPanelHostState();
 }
 
-class _PanelActivityScopeState extends State<_PanelActivityScope> {
+class _ConversationPanelHostState extends ConsumerState<_ConversationPanelHost> {
   late bool _settled = _isSettled(widget.motion);
+  bool _warm = false;
+  bool _postFrameScheduled = false;
 
   static bool _isSettled(Animation<double> motion) =>
-      motion.value == 1 && motion.status == AnimationStatus.completed;
+      motion.value == 1 && (motion.status == AnimationStatus.completed || motion is AlwaysStoppedAnimation);
+
+  bool _canMount() => widget.motion.value > 0 || ref.exists(chatProvider(widget.sessionId));
 
   @override
   void initState() {
     super.initState();
     widget.motion.addListener(_sync);
     widget.motion.addStatusListener(_syncStatus);
+    _warm = _canMount();
+    if (!_warm) _schedulePrewarmCheck();
   }
 
   @override
-  void didUpdateWidget(_PanelActivityScope old) {
+  void didUpdateWidget(_ConversationPanelHost old) {
     super.didUpdateWidget(old);
-    if (identical(old.motion, widget.motion)) return;
-    old.motion.removeListener(_sync);
-    old.motion.removeStatusListener(_syncStatus);
-    widget.motion.addListener(_sync);
-    widget.motion.addStatusListener(_syncStatus);
-    _sync();
+    if (!identical(old.motion, widget.motion)) {
+      old.motion.removeListener(_sync);
+      old.motion.removeStatusListener(_syncStatus);
+      widget.motion.addListener(_sync);
+      widget.motion.addStatusListener(_syncStatus);
+    }
+    if (old.sessionId != widget.sessionId) {
+      _settled = _isSettled(widget.motion);
+      _warm = _canMount();
+      if (!_warm) _schedulePrewarmCheck();
+    } else {
+      if (_isSettled(widget.motion)) {
+        _settled = true;
+      } else if (widget.motion.value == 0) {
+        _settled = false;
+      }
+      if (!_warm && _canMount()) _warm = true;
+    }
   }
 
   @override
@@ -164,15 +189,47 @@ class _PanelActivityScopeState extends State<_PanelActivityScope> {
     super.dispose();
   }
 
+  void _schedulePrewarmCheck() {
+    if (_postFrameScheduled) return;
+    _postFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _postFrameScheduled = false;
+      if (!mounted || _warm) return;
+      if (_canMount()) setState(() => _warm = true);
+    });
+  }
+
   void _syncStatus(AnimationStatus _) => _sync();
 
   void _sync() {
-    final next = _isSettled(widget.motion);
-    if (next != _settled) setState(() => _settled = next);
+    // Latch settled while closing or nudging an already-open panel so live
+    // sections (Plugins, PR, Progress, Jobs) don't flash blank mid-slide or
+    // tear down autoDispose providers on a small nudge; reset once closed.
+    final nextSettled = _isSettled(widget.motion)
+        ? true
+        : widget.motion.value == 0
+        ? false
+        : _settled;
+    final nextWarm = _warm || widget.motion.value > 0;
+    if (nextSettled != _settled || nextWarm != _warm) {
+      setState(() {
+        _settled = nextSettled;
+        _warm = nextWarm;
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => ConversationPanelActivity(settled: _settled, child: widget.child);
+  Widget build(BuildContext context) {
+    if (!_warm) return const SizedBox.shrink();
+    return ConversationPanelActivity(
+      settled: _settled,
+      child: ConversationPanelClose(
+        onClose: widget.onClose,
+        child: ConversationPanel(sessionId: widget.sessionId, onOpen: widget.onOpen),
+      ),
+    );
+  }
 }
 
 /// A row on the drawer's grid: the highlight's edge at 10, the glyph at 20.

@@ -7,6 +7,7 @@ import 'package:dsh_app/performance/performance_state.dart';
 import 'package:dsh_app/pets/pet_sheets.dart';
 import 'package:dsh_app/state/locale_state.dart';
 import 'package:dsh_app/ui/chat/empty_actions.dart' show tipStart;
+import 'package:dsh_app/ui/chat/tool_view.dart' show ToolView;
 import 'package:dsh_app/ui_config/ui_config_state.dart';
 
 import 'english_preview.dart';
@@ -27,5 +28,6 @@ void applyTestDefaults() {
   // tests opt in with AppLocale.use(AppLocale.en) + an English MaterialApp.
   AppLanguageController.initial = AppLanguage.zh;
   AppLocale.use(AppLocale.zhCN);
+  ToolView.defaultPreferIntent = true;
   setUpEnglishPreview();
 }

@@ -34,6 +34,17 @@ object AppStrings {
         return BRAND_REGEX.replace(text) { appName }
     }
 
+    /** Brands the resource template before formatting so dynamic [args] (e.g. a sibling app name) stay intact. */
+    internal fun format(
+        locale: Locale,
+        template: String,
+        args: Array<out Any>,
+        appName: String = APP_NAME,
+    ): String {
+        val branded = brand(template, appName)
+        return if (args.isEmpty()) branded else String.format(locale, branded, *args)
+    }
+
     /** `zh`, `en`, or null to follow the system. */
     fun language(ctx: Context): String? =
         (ctx.applicationContext ?: ctx)
@@ -57,8 +68,13 @@ object AppStrings {
 
     fun get(ctx: Context, @StringRes id: Int): String = brand(context(ctx).getString(id))
 
-    fun get(ctx: Context, @StringRes id: Int, vararg args: Any): String = brand(context(ctx).getString(id, *args))
+    fun get(ctx: Context, @StringRes id: Int, vararg args: Any): String {
+        val c = context(ctx)
+        return format(c.resources.configuration.locales[0], c.getString(id), args)
+    }
 
-    fun plural(ctx: Context, @PluralsRes id: Int, count: Int, vararg args: Any): String =
-        brand(context(ctx).resources.getQuantityString(id, count, *args))
+    fun plural(ctx: Context, @PluralsRes id: Int, count: Int, vararg args: Any): String {
+        val c = context(ctx)
+        return format(c.resources.configuration.locales[0], c.resources.getQuantityString(id, count), args)
+    }
 }

@@ -247,4 +247,17 @@ void main() {
     expect(_settled(tester), 1);
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
+
+  testWidgets('swapping motion to AlwaysStoppedAnimation(1) keeps glass settled', (tester) async {
+    final motion = AnimationController(vsync: const TestVSync(), value: 1);
+    addTearDown(motion.dispose);
+    await _mount(tester, motion);
+    await tester.pumpAndSettle();
+    expect(_settled(tester), 1);
+
+    await _mount(tester, const AlwaysStoppedAnimation(1));
+    await tester.pumpAndSettle();
+    expect(_filter(tester).enabled, isTrue);
+    expect(_settled(tester), 1);
+  });
 }

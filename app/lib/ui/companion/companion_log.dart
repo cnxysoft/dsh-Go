@@ -190,11 +190,14 @@ List<CompanionLogEntry> companionLogFromChat(
   Set<String> hostScreenLineIds = const {},
   List<TurnArtifacts> artifacts = const [],
   bool olderToCome = false,
+  bool? preferIntent,
 }) {
+  final intent = preferIntent ?? ToolView.defaultPreferIntent;
   // Items don't change once made (an update is a new item), so what one reads
   // as is kept with it; her labels changing starts over.
   final labels = Object.hash(
     appL10n.localeName,
+    intent,
     Object.hashAllUnordered(emotions.entries.map((e) => (e.key, e.value))),
     Object.hashAllUnordered(actions.entries.map((e) => (e.key, e.value))),
   );
@@ -211,7 +214,7 @@ List<CompanionLogEntry> companionLogFromChat(
   final asides = <CompanionLogEntry>[
     for (final item in items)
       if (item is AssistantChatItem && item.screenLine && item.time != null)
-        ...(_read[item] ??= [?_entryOf(item, emotions, actions)]),
+        ...(_read[item] ??= [?_entryOf(item, emotions, actions, preferIntent: intent)]),
     for (final line in phoneScreenLines)
       if (!hostScreenLineIds.contains(line.id) &&
           (!olderToCome || (start != null && !line.at.isBefore(start))))
@@ -242,7 +245,7 @@ List<CompanionLogEntry> companionLogFromChat(
     while (at != null && aside < asides.length && asides[aside].$2.at!.isBefore(at)) {
       out.add(asides[aside++].$2);
     }
-    final kept = _read[item] ??= [?_entryOf(item, emotions, actions)];
+    final kept = _read[item] ??= [?_entryOf(item, emotions, actions, preferIntent: intent)];
     out.addAll(kept);
   }
   // Files of the last fetched turn follow its messages.
@@ -271,7 +274,12 @@ int? _seqOf(ChatItem item) => switch (item) {
   _ => null,
 };
 
-CompanionLogEntry? _entryOf(ChatItem item, Map<String, String> emotions, Map<String, String> actions) {
+CompanionLogEntry? _entryOf(
+  ChatItem item,
+  Map<String, String> emotions,
+  Map<String, String> actions, {
+  required bool preferIntent,
+}) {
   switch (item) {
     case UserChatItem(:final text, :final time):
       final said = companionSaidText(withoutAppNotes(text));
@@ -280,7 +288,7 @@ CompanionLogEntry? _entryOf(ChatItem item, Map<String, String> emotions, Map<Str
     case AssistantChatItem(:final id, :final text, :final streaming, :final time, :final screenLine):
       return _her(text, emotions, actions, streaming: streaming, messageId: id, at: time, screen: screenLine);
     case ToolChatItem():
-      final view = ToolView.of(item);
+      final view = ToolView.of(item, null, preferIntent);
       final subject = view.summary.trim();
       return CompanionLogEntry.did(
         subject.isEmpty ? view.verb : '${view.verb}  $subject',
