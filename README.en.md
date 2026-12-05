@@ -3,7 +3,7 @@
 </p>
 
 > **Fork Notice (`cnxysoft/dsh-Go` · default branch `fork`)**
-> This branch is maintained on top of upstream [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) (`main` cleanly mirrors upstream, currently based on `v1.6.1`), adding direct Root Android Shell (configurable limits, 4-mode approval, lock-screen continuity), experimental native Root `chroot` backend & multi-directory mounts, faster phone control (`query / then / wait_for`), DSH `0.2.2-rc.3` `team/mode` history restore & `1600px / 1MB` request image compression, and billion-scale usage formatting. See [**FORK_CHANGELOG.md**](FORK_CHANGELOG.md) for the full feature summary and changelog.
+> This branch is maintained on top of upstream [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) (`main` cleanly mirrors upstream, currently based on `upstream/main @ 63d05e34f`), adding direct Root Android Shell (configurable limits, 4-mode approval, lock-screen continuity), experimental native Root `chroot` backend & multi-directory mounts, long-session history cache & active request-image LRU, AI tool-intent summary toggle, right-panel swipe frame-drop fixes, unified `DSH Go+` branding & task chimes, and billion-scale usage formatting. See [**FORK_CHANGELOG.md**](FORK_CHANGELOG.md) for the full feature summary and changelog.
 
 <p align="center">
   <picture>

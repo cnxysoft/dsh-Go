@@ -35,7 +35,10 @@
 - **活跃请求图片内存 LRU 与 Base64 复用（`android-request-image-lru.diff`）**：在 `LocalAttachmentStore.requestVersion` 中新增有界内存 LRU 缓存（上限 `32 MiB` / `128` 张，校验 `AbortSignal` 与 `ref` 内在元数据并保留调用方展示字段），同时在 `dsh-llm-pi-ai` 与 `dsh-llm-deepseek` 中对 `version.data` 引入零拷贝 `WeakMap` Base64 复用，消除长会话活跃图片每轮重复读盘、SHA-256、多次 Sharp 探测与重复 Base64 编码的 CPU 与堆分配开销。
 - **OpenAI Responses 发送前可选弱钩子（`android-responses-before-stringify.diff`）**：在 `@earendil-works/pi-ai` 的 `openai-responses.js` 进入 `client.responses.create`（`JSON.stringify`）前按单次尝试调用可选、fail-open 的 `globalThis[Symbol.for("bili.responses.beforeStringify")]`（传入 `{ params, sessionId, baseUrl, model, api: "openai-responses" }`，未注册零开销、重试不重复切片、异常或非法返回值自动回退原 `params`），为插件侧（如 `billion-context` Phase B 增量传输）预留零序列化全量历史的协同口子。
 
-### 5. 界面与用量统计修复
+### 5. 界面、交互与用量统计优化
+- **工具缩略行优先显示 AI 意图**：默认恢复原版 `dsh web` 体验，在 `bash` / `pwsh` / `run_code` 等折叠工具行优先展示 AI 填写的 `description` 调用意图（正文比例字体），并在「设置 → 外观 → 工具摘要显示意图」提供实时开关切换回原始命令（同步覆盖对话流、轨迹、回放、步骤详情与伙伴小屋日志）。
+- **右侧信息侧栏滑出防掉帧**：通过 `ValueNotifier` 消除拖出首帧触发的 `HomeShell` 全壳重建；在当前会话已有活跃 `chatProvider` 时静默预热 `ConversationPanel`；落位前延迟 PR / 进度 / 后台任务 / 预设 / 定时 / 插件子树加载，滑关或轻碰时锁存内容避免闪白与重复拉取；用轻量 `sessionChangedFileCount` 取代完整 diff 计算；`SlidingGlass` 弹簧回弹期间保持纯色不闪烁模糊。
+- **全端 `DSH Go+` 品牌统一**：`AppStrings` 对原生字符串模板先做 `DSH Go` → `DSH Go+` 替换再执行格式化，覆盖任务完成通知（`DSH Go+ · 任务完成`）等全部原生文案，同时保护动态参数（如并行安装时提示打开原版 `DSH Go`）不被误改。
 - 修复十亿级 token 计数显示溢出：`1M–9.99M` 保留 2 位小数、`10M–99.9M` 保留 1 位小数、`100M–999M` 取整、`>= 1000M` 格式化为 `B`（如 `3.47B`）。
 - 用量统计数值外包 `FittedBox(BoxFit.scaleDown)`，防止超长数值与相邻列重叠。
 
@@ -51,31 +54,43 @@
 
 ## 变更日志
 
+### 2026-12-05
+- **`54d55d8d5`** — **独立审计修复（右侧栏生命周期、意图开关缓存与 `AppStrings` 格式化顺序）**：
+  - [quick_panel.dart](app/lib/ui/shell/quick_panel.dart) 引入 `_ConversationPanelHost`：闭合态仅在 `chatProvider(sessionId)` 已活跃时预热（修复占位 `chatBuilder` 测试如 `alert_host_test` 被私自拉起 `ChatController`/WebSocket 的回归），并锁存已落位的 `_settled` 状态直到面板完全关至 `0` 或切换会话，消除滑关/轻碰时的闪白与 5 个 `.autoDispose` provider 销毁重拉；与 [glass.dart](app/lib/ui/theme/glass.dart) 同步放行 `AlwaysStoppedAnimation(1)` 落位判定。
+  - [home_shell.dart](app/lib/ui/shell/home_shell.dart) 在禁用右侧栏或宽屏侧边栏模式下传 `sessionId: null`，避免后台白跑预热。
+  - [AppStrings.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/i18n/AppStrings.kt) 改为先替换资源模板再 `String.format`，避免动态参数中的兄弟应用名 `"DSH Go"` 被误改为 `"DSH Go+"`，并补充 [LauncherManifestTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/icons/LauncherManifestTest.kt) 单测。
+  - [companion_log.dart](app/lib/ui/companion/companion_log.dart) 与 [companion_page.dart](app/lib/ui/companion/companion_page.dart) 将 `toolSummaryPreferIntent` 纳入 `Expando` 缓存键并实时监听开关；[tool_view.dart](app/lib/ui/chat/tool_view.dart) 修正纯空白命令回退意图时的等宽字体判断；[test_defaults.dart](app/test/support/test_defaults.dart) 重置全局默认开关并清理未引用的 `hubSettingsToolIntentHint` 文案键。
+- **`10cfc4186`** — **原生通知与提示文案统一 `DSH Go+` 品牌**：在 [AppStrings.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/i18n/AppStrings.kt) 中引入幂等 `brand()` 统一覆盖 `phone_prompt_result_title`（「DSH Go+ · 任务完成」）等全部 Android XML 字符串，简化 [PhonePromptUi.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePromptUi.kt) 并补充 [LauncherManifestTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/icons/LauncherManifestTest.kt) 单测。
+- **`14363e152`** — **消除右侧栏滑出掉帧**：在 [home_shell.dart](app/lib/ui/shell/home_shell.dart) 用 `ValueNotifier<bool>` + `ListenableBuilder` 替代 `setState`，避免拖动首帧重建整壳；在 [quick_panel.dart](app/lib/ui/shell/quick_panel.dart)、[conversation_overview.dart](app/lib/ui/session/conversation_overview.dart) 与 [conversation_panel.dart](app/lib/ui/session/conversation_panel.dart) 保持 `ConversationPanel` 复合并通过 `ConversationPanelActivity` 将 PR、进度、后台任务、预设、定时与插件延后至落位后加载；在 [turn_summary.dart](app/lib/ui/chat/turn_summary.dart) 新增轻量缓存 `sessionChangedFileCount` 跳过完整 diff/patch 解析；在 [glass.dart](app/lib/ui/theme/glass.dart) 要求 `AnimationStatus.completed` 才启用 `BackdropFilter`，消除弹簧过冲期间模糊闪烁。
+- **`caa8a77e6`** — **工具缩略行优先显示 AI 意图 + 设置开关**：在 [settings_state.dart](app/lib/state/settings_state.dart) 新增默认开启的 `toolSummaryPreferIntent`（「设置 → 外观 → 工具摘要显示意图」，含中英双语 l10n、设置搜索词条与诊断导出），在 [tool_view.dart](app/lib/ui/chat/tool_view.dart) 及 `ChatList` / `ToolRow` / `ToolGroup` / `ReplayList` / `runActivityProvider` / `TrajectorySheet` / `StepDetailPage` / `SessionDetailPage` 全链路接入实时响应式切换，折叠行命中 AI `description` 时以正文比例字体显示意图，无意图或关闭开关时回退等宽命令/代码。
+- **`506b8fd42`** — **合并上游 `upstream/main`（`63d05e34f`，356 个提交）并退役 `PhoneFastActions`**：完整合入上游手机操控快车道（`run`/`task`、`expect`、参数化技能脚本）、Android 17 后台虚拟屏修复 `#2897`、语音通话后台与锁屏保活 `#2766`、伙伴小屋重构 `#2765`、对话流读图微缩图条 `#2589`、富文件预览 `#2466`、PRoot `5.1.107.104` 等更新；正式下线已被上游快车道全面取代的 `PhoneFastActions.kt` 与 `SafetyGate.filterScreenResult`，收窄长期合并冲突面。
+
 ### 2026-12-02
-- **统一任务提示音与上游 1.6.1 声音/触感开关，并修复试听无声**：
+- **`cbabf7b96`** — **统一任务提示音与上游 1.6.1 声音/触感开关，并修复试听无声**：
   - 根因：原 [NotifyChimePlayer](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt) 使用 `AudioTrack(MODE_STATIC)` 播放极短极轻的合成正弦波，AudioFlinger 路由起音 50ms 期间能量已大幅衰减导致试听听不见；且 `v1.6.1` 合入的上游 `Feel` 声音系统把前台完成/确认/提问/出错音与发送/开关操作音混在同一开关下，与 Fork 的「应用内提示音」彼此独立、互相打架。
   - 修复：
     - [NotifyChimePlayer.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePlayer.kt) 改为 `SoundPool` 直接复用上游内置 WAV 音色（`assets/sounds/{done,approval,question,error,settle}.wav`，白名单校验，低/中/高对应 `0.35 / 0.70 / 1.00` 增益），彻底解决试听无声与音色割裂。
     - [feel.dart](app/lib/feel/feel.dart) 增加可选 `Feel.cueFilter`，Android 上由 [notify_state.dart](app/lib/state/notify_state.dart) 接管全部任务提醒音（`done / settle / approval / question / error`），使其严格受「设置 → 通知 → 应用内提示音」（新增 **始终** 档，共 `关闭 / 仅保亮期间 / 未看屏时 / 始终` 4 档 + 音量 + 夜间静音，且不依赖系统通知横幅总开关）统一管控，不与上游重复发声；发送/开关/长按/模式切换等操作音与震动仍由上游「声音与触感」独立管理，并在 [notification_settings.dart](app/lib/ui/settings/notification_settings.dart) 增加一键直达「声音与触感」入口。
     - 更新 [NotifyChimePolicyTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyChimePolicyTest.kt)、[feel_test.dart](app/test/feel/feel_test.dart) 与 [test/notify/support.dart](app/test/notify/support.dart)，并纳入 Fork CI 校验。
-- **合并上游 `v1.6.1`（`f990e0694`，含 `v1.6.0` 满月纪念版 + `v1.6.1` 启动自动进首页修复）**：
+- **`56707533b` / `e4a918dcf`** — **合并上游 `v1.6.1`（`f990e0694`，含 `v1.6.0` 满月纪念版 + `v1.6.1` 启动自动进首页修复）**：
   - 完整合入上游 **声音与触感**（`FeelPlugin` / 线性马达与界面音效）、**小鲸鱼启动动画**（自动复用 `AppInfo.name` 展示 `DSH Go+`，并包含 `v1.6.1` 播完自动进入首页与壁纸静音修复）、**视频壁纸与带声音启动视频**、**满月纪念卡片**、**侧栏 PR 行识别优化**与鸿蒙图像编解码库配方修复。
   - 解决两处轻量合并冲突：在 [AndroidManifest.xml](app/android/app/src/main/AndroidManifest.xml) 同时保留 `SCHEDULE_EXACT_ALARM` 与 `VIBRATE` 权限，在 [android_features_test.dart](app/test/state/android_features_test.dart) 同时保留 `chroot-engine`、`managed-agents-md` 与 `feel-sounds`、`feel-launch-sound` 校验；同步更新中英文 `README` 基线至 `v1.6.1` 并将 `android_features_test`、`feel_test`、`whale_motion_test`、`launch_cold_test` 纳入 Fork CI 门禁。
 
 ### 2026-12-01
-- **插件 WebUI 设置页通用自动适配（`SchemaConfigAdapter` 回退网页岛）+ 网页岛打开提速**：
+- **`052dcc60d`** — **插件 WebUI 设置页通用自动适配（`SchemaConfigAdapter` 回退网页岛）+ 网页岛打开提速**：
   - 根因：当插件通过 `/dsh-go/v1/plugin-config` 返回不可原生配置（如 schema 含 `z.any()` 报 `unsupported-schema`）或只读锁定（如 `cordis.patch.yml` 覆盖报 `overridden`）时，`SeatInventory.from` 仅查了 `settings/describe` 的 volatile 字段，仍被 `SchemaConfigAdapter` 抢占跳进 `PluginConfigPage`，导致出现「全灰无法点击」或死胡同「暂不支持在这里设置」，无法直达插件自带 WebUI。
   - 修复：
     - [seat_inventory.dart](app/lib/plugins/seams/seat_inventory.dart) 与 [seat_state.dart](app/lib/plugins/seams/seat_state.dart) 接入 `pluginConfigProvider` 条目状态：对 `!configurable` 或「本机/SSH 可达 Web 且 `readOnly`」的插件命名空间自动让出原生表单，使 `SeatPlanner` 自动回退到插件自带 WebUI 网页岛（无需手动配置 `ui.json`；Relay 离线无法开 Web 时保留只读原生页）。
     - [plugin_config_page.dart](app/lib/ui/plugins/config/plugin_config_page.dart) 在 `_unavailable`（「暂不支持在这里设置」）页对带 WebUI 占位的插件提供「在网页版设置」直达按钮，避免死胡同。
     - 提速网页岛与设置跳转：[dsh_web_open.js](app/assets/web/dsh_web_open.js) 与 [island.js](app/assets/islands/island.js) `waitFor` 轮询步进从 `120ms` 降至 `40ms`、`settleMs` 默认从 `150ms` 降至 `60ms`，[island_budget.dart](app/lib/ui/plugins/islands/island_budget.dart) 前台离屏保活 `hiddenGrace` 从 `30s` 延至 `120s`（后台清理与内存压力淘汰策略不变），显著缩短首次与重复进入延迟；补充 [seat_inventory_test.dart](app/test/plugins/seams/seat_inventory_test.dart) 与 [plugin_config_page_test.dart](app/test/plugin_config/plugin_config_page_test.dart) 单测并纳入 Fork CI。
-- **修复手机窄屏（`< 768px`）插件 WebUI 设置页（`settings.section` 网页岛）与设置深链打不开**：
+- **`db540b564`** — **修复手机窄屏（`< 768px`）插件 WebUI 设置页（`settings.section` 网页岛）与设置深链打不开**：
   - 根因：DSH `0.2.2-rc.1` 在 `< 768px` 启用内置移动侧栏抽屉并将折叠态 `sidebarCol` 标记为 `inert`，而 `@deepseek-ai/dsh-client-ui-primitives` 的 `Menu` 在锚点位于 `[inert], [hidden]` 内时会首帧立即自闭；导致 `dsh_web_open.js` 的 `openSettings` 点击账号菜单后菜单瞬间关闭，所有 `settings.section` 网页岛 15 秒超时回退「在网页版打开」。
   - 修复：[dsh_web_open.js](app/assets/web/dsh_web_open.js) 在设置入口位于 `[inert]` / `[hidden]` 内时先点官方抽屉按钮（`button[data-sidebar-opener]`）展开侧栏，等解除 `inert` 后再点账号菜单打开设置；补充 [settings_page_harness.mjs](app/test/web/support/settings_page_harness.mjs) 与 [web_open_settings_test.dart](app/test/web/web_open_settings_test.dart) 单测。
-- **修复 Android 17 `toybox mount` 传播隔离兼容（Root `chroot` 启动）**：
+- **`db540b564`** — **修复 Android 17 `toybox mount` 传播隔离兼容（Root `chroot` 启动）**：
   - 根因：Android 17 `toybox 0.8.13-android` 对单参数 `mount --make-rslave /` 与 `mount -o rslave /` 会报 `bad /etc/fstab` 失败，导致开启挂载传播隔离检查后 `chroot` 退出并回退 `tawcroot`。
   - 修复：[ChrootLaunch.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/ChrootLaunch.kt) 优先使用不依赖 `/etc/fstab` 的 `mount -t none -o rslave none /`（并保留 `rprivate` 与 util-linux `--make-rslave/--make-rprivate` 回退）解除挂载传播，并更新 [ChrootLaunchTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/ChrootLaunchTest.kt)。
-- **全量安全审计加固（1 P0 + 13 P1 + 12 P2）+ TTS 三类符号归并升级**：
+- **`17ef77b82`** — **修复本机产物读取订阅 `localRuntimeProvider` 的耦合**：在 [connection_state.dart](app/lib/state/connection_state.dart) 与 [artifact_files.dart](app/lib/state/artifact_files.dart) 将 `chrootEngineActive` 直接携带在 `HostConnection` 上，替代在产物读取路径直接监听 `localRuntimeProvider`，避免无本机运行时的测试与远端会话触发多余依赖。
+- **`d1eae3b47`** — **全量安全审计加固（1 P0 + 13 P1 + 12 P2）+ TTS 三类符号归并升级**：
   - **Root `chroot` 与宿主安全**：用 App 私有 `SharedPreferences`（`chrootDirty` / `chrootRootfsTouched`）替代 Guest 可写 PID 文件作为 `su` 清理触发源；在 `ChrootLaunch.prepare()`、`cleanupScript()` 与 `HostMounts` 逐级校验 `[ ! -L ... ]` 拒绝符号链接劫持；移除挂载传播解耦 `|| true` 并逐条校验 `/proc/self/mountinfo` 中 `/` 及 `$ROOTFS` 全部前缀挂载点不再含 `shared:`；移除 `awk` 依赖、`reset` 启用 `fullRootfs = true`（含顶层隐藏目录）并校验清理返回值；`stopAndCleanup()` 输出重定向 `/dev/null` 防管道写满死锁；回退 PRoot 时立即撤销 `PhoneBridge` / `SiwcStoreBridge` 的 `allowRootPeer`；[GuestFiles.resolve()](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/files/GuestFiles.kt) 移除 `hostMounts`/`phoneRoot` 符号链接早退绕过，统一重映射后走段校验与 `NOFOLLOW_LINKS`。
   - **唤醒策略与宿主生命周期**：修复 `DshService` `ACTION_INSTALL` 过早调用 `evaluateWakePolicy` 导致安装期未持 WakeLock；全链路改用 `SystemClock.elapsedRealtime()` 单调时钟与 `inFlightProbes` 计数；`ACTION_STOP` 与冷启失败同步清持久化闹钟并屏蔽过期探针回调；桥接失败不再重挂过期时间戳；`MainActivity.onStop()` 核对当前实例防旧实例覆盖；`NotifyChimePlayer` 补齐 `close()` 与并发节流。
   - **手机操控、Root Shell 与连点链**：`PhoneFastActions` 停止解析 OCR 区、`BackgroundTree.cap()` 合并空白、`runTapChain()` 校验 `driver.target().label` 防 UI 文本伪造 ID 劫持连点；`filterScreenText()` 保留底部安全提示，`SafetyGate.filterScreenResult` 区分整屏拒读与仅删图脱敏并向 `postOpenFastActions` 透传；`waitForText()` 被停止抛 `InterruptedException`、锁屏显式返回 `locked`；`runTapChain()` 保留第 2+ 步拒绝对话决策、检查暂停与锁屏；`PhoneTaskSessions` 仅在息屏时保活纯 Shell 任务、引入单调 `screenStopEpoch`、锁屏 Shell 放行不解除会话级 `SCREEN_OFF` 围栏；关闭开关/切后端重置 `allowWhenLocked`；`LocalPromptReceipts` 为未绑定回执增加 5 分钟单调 TTL；修复 `BackgroundControl` 吞中断与 `PhoneSelfCheck` 异常主线程释放。
@@ -130,5 +145,5 @@
 ## 合并上游提示
 
 为降低后续同步上游时的合并成本，本 Fork 尽量将核心增量代码收口在独立文件与最小接线点：
-- **独立文件（零冲突）**：`FORK_CHANGELOG.md`、`.github/workflows/android-fork-apk.yml`、`PhoneFastActions.kt`、`PhoneFastActionsTest.kt`、`RootBackend.kt`、`runtime/patches/android-*.diff` 等。
+- **独立文件（零冲突）**：`FORK_CHANGELOG.md`、`.github/workflows/android-fork-apk.yml`、`RootBackend.kt`、`runtime/patches/android-*.diff` 等。
 - **高频交汇接线点（合上游时重点留意）**：`PhoneCore.kt`、`PhoneToolCatalog.kt`、`PhonePlugin.kt`、`usage_sheet.dart`、`runtime/patches/pins.json`、`app/lib/l10n/parts/*.arb`（合并后需重跑 `python3 app/tool/l10n_merge.py`）。
