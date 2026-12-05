@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/quick_panel_state.dart';
 import '../common/pressable.dart';
-import '../session/conversation_overview.dart' show ConversationPanelClose;
+import '../session/conversation_overview.dart' show ConversationPanelActivity, ConversationPanelClose;
 import '../session/conversation_panel.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -74,9 +74,12 @@ class QuickPanel extends ConsumerWidget {
       child: SafeArea(
         left: false,
         child: switch (sessionId) {
-          final sessionId? => ConversationPanelClose(
-            onClose: onClose,
-            child: ConversationPanel(sessionId: sessionId, onOpen: onOpen),
+          final sessionId? => _PanelActivityScope(
+            motion: motion,
+            child: ConversationPanelClose(
+              onClose: onClose,
+              child: ConversationPanel(sessionId: sessionId, onOpen: onOpen),
+            ),
           ),
           null => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,6 +118,61 @@ class QuickPanel extends ConsumerWidget {
     );
     return SlidingGlass(motion: motion, tier: GlassTier.sheet, borderRadius: _radius, child: content);
   }
+}
+
+/// Publishes [ConversationPanelActivity] from [motion] so live RPC / polling /
+/// plugin subtrees stay idle while closed or sliding, and only activate once
+/// the panel has landed open.
+class _PanelActivityScope extends StatefulWidget {
+  const _PanelActivityScope({required this.motion, required this.child});
+
+  final Animation<double> motion;
+  final Widget child;
+
+  @override
+  State<_PanelActivityScope> createState() => _PanelActivityScopeState();
+}
+
+class _PanelActivityScopeState extends State<_PanelActivityScope> {
+  late bool _settled = _isSettled(widget.motion);
+
+  static bool _isSettled(Animation<double> motion) =>
+      motion.value == 1 && motion.status == AnimationStatus.completed;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.motion.addListener(_sync);
+    widget.motion.addStatusListener(_syncStatus);
+  }
+
+  @override
+  void didUpdateWidget(_PanelActivityScope old) {
+    super.didUpdateWidget(old);
+    if (identical(old.motion, widget.motion)) return;
+    old.motion.removeListener(_sync);
+    old.motion.removeStatusListener(_syncStatus);
+    widget.motion.addListener(_sync);
+    widget.motion.addStatusListener(_syncStatus);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    widget.motion.removeListener(_sync);
+    widget.motion.removeStatusListener(_syncStatus);
+    super.dispose();
+  }
+
+  void _syncStatus(AnimationStatus _) => _sync();
+
+  void _sync() {
+    final next = _isSettled(widget.motion);
+    if (next != _settled) setState(() => _settled = next);
+  }
+
+  @override
+  Widget build(BuildContext context) => ConversationPanelActivity(settled: _settled, child: widget.child);
 }
 
 /// A row on the drawer's grid: the highlight's edge at 10, the glyph at 20.

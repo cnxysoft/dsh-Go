@@ -95,11 +95,14 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
 
   late final AnimationController _quickPanel = AnimationController(vsync: this, duration: AppMotion.emphasized);
 
-  /// Mirrors "drawer at all open" so PopScope rebuilds only on the 0 ↔ >0 edge.
-  late bool _open = widget.initiallyOpen;
+  /// Mirrors "drawer at all open" so only PopScope / ExcludeSemantics update on
+  /// the 0 ↔ >0 edge without rebuilding HomeShell on the first drag frame.
+  late final ValueNotifier<bool> _drawerOpen = ValueNotifier<bool>(widget.initiallyOpen);
 
   /// The same for [_quickPanel].
-  bool _quickPanelOpen = false;
+  final ValueNotifier<bool> _quickPanelOpen = ValueNotifier<bool>(false);
+
+  late final Listenable _anySideOpen = Listenable.merge([_drawerOpen, _quickPanelOpen]);
 
   /// The pulled-over drawer's identity bar height: its notices stand above it.
   final _identityBar = ValueNotifier<double>(0);
@@ -112,11 +115,11 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     super.initState();
     _drawer.addListener(() {
       final open = _drawer.value > 0;
-      if (open != _open) setState(() => _open = open);
+      if (open != _drawerOpen.value) _drawerOpen.value = open;
     });
     _quickPanel.addListener(() {
       final open = _quickPanel.value > 0;
-      if (open != _quickPanelOpen) setState(() => _quickPanelOpen = open);
+      if (open != _quickPanelOpen.value) _quickPanelOpen.value = open;
     });
     _petSettings = ref.read(petOverlayChannelProvider).settingsRequests.listen((_) {
       if (mounted) unawaited(PetSettingsPage.open(context));
@@ -128,6 +131,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     unawaited(_petSettings?.cancel());
     _drawer.dispose();
     _quickPanel.dispose();
+    _drawerOpen.dispose();
+    _quickPanelOpen.dispose();
     _identityBar.dispose();
     super.dispose();
   }
@@ -321,19 +326,23 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
     return SafeModeNoticeListener(
       child: PhoneStopWatcher(
-        child: PopScope(
-          canPop: !_open && !_quickPanelOpen && !(selecting && sidebar),
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
-            final selection = ref.read(drawerSelectionProvider.notifier);
-            if (_quickPanelOpen) {
-              _closeQuickPanel();
-            } else if (selection.active) {
-              selection.end();
-            } else {
-              _closeDrawer();
-            }
-          },
+        child: ListenableBuilder(
+          listenable: _anySideOpen,
+          builder: (context, child) => PopScope(
+            canPop: !_drawerOpen.value && !_quickPanelOpen.value && !(selecting && sidebar),
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              final selection = ref.read(drawerSelectionProvider.notifier);
+              if (_quickPanelOpen.value) {
+                _closeQuickPanel();
+              } else if (selection.active) {
+                selection.end();
+              } else {
+                _closeDrawer();
+              }
+            },
+            child: child!,
+          ),
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: dshSystemOverlay(Theme.of(context).brightness),
             // 首页 / 对话 and the drawer: the custom wallpaper when one is in use.
@@ -382,8 +391,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                       const ForumLinkHost(),
                       // DS Bot: keeps its feed and notifications alive with the shell.
                       const BotAlertsHost(),
-                      ExcludeSemantics(
-                        excluding: _open || _quickPanelOpen,
+                      ListenableBuilder(
+                        listenable: _anySideOpen,
+                        builder: (context, child) => ExcludeSemantics(
+                          excluding: _drawerOpen.value || _quickPanelOpen.value,
+                          child: child!,
+                        ),
                         child: _SideParallax(
                           drawer: _drawer,
                           drawerWidth: width,
@@ -454,7 +467,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                               motion: _quickPanel,
                               onOpen: _openDestination,
                               onClose: _closeQuickPanel,
-                              sessionId: _quickPanelOpen ? sessionId : null,
+                              sessionId: sessionId,
                             ),
                             onClose: _closeQuickPanel,
                           ),

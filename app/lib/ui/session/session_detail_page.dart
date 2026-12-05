@@ -565,7 +565,7 @@ class SessionHero extends ConsumerWidget {
     final running = turns.where((t) => t.running).lastOrNull;
     final finished = turns.fold(Duration.zero, (sum, t) => sum + (t.duration ?? Duration.zero));
     final steps = turns.fold(0, (sum, t) => sum + t.steps);
-    final files = sessionChangesOf(tools).length;
+    final files = sessionChangedFileCount(tools);
     // Dispatches count once each: a subagent that also received follow-ups is still one.
     final subagents = tools.where((tool) => tool.name == 'subagent' || tool.name == 'subagent_fork').length;
     final subtitle = turns.isEmpty

@@ -676,6 +676,38 @@ void main() {
       expect(settled(), 0);
       expect(tester.element(find.byKey(const Key('inside'))), same(inside), reason: 'content is not rebuilt');
     });
+
+    testWidgets('waits for a bouncing spring to complete before enabling blur', (tester) async {
+      final motion = AnimationController(vsync: const TestVSync());
+      addTearDown(motion.dispose);
+      await tester.pumpWidget(
+        testApp(
+          SlidingGlass(
+            motion: motion,
+            tier: GlassTier.sheet,
+            borderRadius: BorderRadius.zero,
+            child: const SizedBox.square(dimension: 50),
+          ),
+        ),
+      );
+      double settled() => tester.widget<GlassSurface>(find.byType(GlassSurface)).settled!;
+      motion.value = 0.6;
+      await tester.pump();
+      final spring = AppMotion.settle(AppMotion.flingSpring, 0.6, 1.0, 5.0, landing: false);
+      motion.animateWith(spring);
+      // Mid-flight, the bouncing spring clamps to 1.0 before completing.
+      var sawClampedForward = false;
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (motion.value == 1.0 && motion.status == AnimationStatus.forward) {
+          sawClampedForward = true;
+          expect(settled(), 0, reason: 'blur must stay off until the spring finishes');
+        }
+      }
+      expect(sawClampedForward, isTrue);
+      await tester.pumpAndSettle();
+      expect(settled(), 1);
+    });
   });
 
   group('the panel', () {

@@ -10,6 +10,7 @@ import 'dart:ui' show GestureSettings;
 
 import 'package:dsh_app/state/adaptive_layout_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
+import 'package:dsh_app/state/pull_request/pull_request_state.dart';
 import 'package:dsh_app/state/quick_panel_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/render/code_block.dart';
@@ -17,6 +18,7 @@ import 'package:dsh_app/ui/engine/engine_screen.dart';
 import 'package:dsh_app/ui/features/all_features_page.dart';
 import 'package:dsh_app/ui/plugins/plugins_screen.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
+import 'package:dsh_app/ui/session/conversation_panel.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
 import 'package:dsh_app/ui/settings/search/settings_search_page.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
@@ -609,4 +611,72 @@ void main() {
       expect(_panel, findsOneWidget);
     });
   });
+
+  group('swipe performance', () {
+    testWidgets('pulling open keeps HomeShell and ConversationPanel steady and defers PR polling until settled', (
+      tester,
+    ) async {
+      useWindow(tester, _phone);
+      _androidSlop(tester);
+      mockClipboard(tester);
+      var shellChatBuilds = 0;
+      var prBuilds = 0;
+      await tester.pumpWidget(
+        testApp(
+          HomeShell(
+            chatBuilder: (openDrawer) {
+              shellChatBuilds++;
+              return ChatScreen(onOpenDrawer: openDrawer, backdrop: false);
+            },
+          ),
+          overrides: [
+            ...homeOverrides(),
+            pullRequestProvider.overrideWith2((id) => _CountingPullRequest(id, () => prBuilds++)),
+          ],
+        ),
+      );
+      await pumpFrames(tester, 8);
+      final beforeDragBuilds = shellChatBuilds;
+      final panelElement = tester.element(find.byType(ConversationPanel, skipOffstage: false));
+      expect(prBuilds, 0, reason: 'closed panel must not start PR polling');
+
+      // Drag partway open (mid-slide, not yet settled).
+      final finger = await tester.startGesture(_chatMiddle);
+      await _move(tester, finger, const Offset(-6, 0), steps: 18);
+      expect(shellChatBuilds, beforeDragBuilds, reason: 'dragging past 0 must not rebuild HomeShell');
+      expect(
+        tester.element(find.byType(ConversationPanel)),
+        same(panelElement),
+        reason: 'ConversationPanel stays mounted instead of cold-mounting on frame 1',
+      );
+      expect(prBuilds, 0, reason: 'PR polling waits until the slide settles');
+
+      // Finish opening and settle.
+      await _move(tester, finger, const Offset(-6, 0), steps: 26);
+      await tester.pump(const Duration(milliseconds: 400));
+      await finger.up();
+      await pumpFrames(tester, 12);
+      expect(prBuilds, 1, reason: 'once landed, live PR row activates');
+
+      // Close and reopen: ConversationPanel element is still reused without remount.
+      await tester.tapAt(const Offset(10, 420));
+      await pumpFrames(tester, 12);
+      expect(_panel, findsNothing);
+      expect(
+        tester.element(find.byType(ConversationPanel, skipOffstage: false)),
+        same(panelElement),
+      );
+    });
+  });
+}
+
+class _CountingPullRequest extends PullRequestController {
+  _CountingPullRequest(super.sessionId, this.onBuild);
+  final VoidCallback onBuild;
+
+  @override
+  PullRequestLookup build() {
+    onBuild();
+    return const PullRequestLookup();
+  }
 }

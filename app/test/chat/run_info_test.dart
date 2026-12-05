@@ -198,7 +198,10 @@ void main() {
   group('numbered hunks', () {
     test('an edit after a read gets real line numbers; a new file starts at 1', () {
       final s = runInfoState(finished: true);
-      final files = fileChangesOf(s.items.whereType<ToolChatItem>().toList());
+      final tools = s.items.whereType<ToolChatItem>().toList();
+      final files = fileChangesOf(tools);
+      expect(sessionChangedFileCount(tools), sessionChangesOf(tools).length);
+      expect(sessionChangedFileCount(tools), 2);
       expect(files.map((f) => f.shownPath), [
         'app/lib/auth/login_controller.dart',
         'test/auth/login_controller_test.dart',

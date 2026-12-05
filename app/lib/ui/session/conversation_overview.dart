@@ -31,7 +31,7 @@ import '../chat/header_schedule_format.dart' show scheduleStamp;
 import '../chat/model_sheet.dart';
 import '../chat/new_chat_options.dart' show presetIcon;
 import '../chat/run_info.dart' show formatClock, speedFigure, tracesTokensPerSecond;
-import '../chat/turn_summary.dart' show sessionChangesOf;
+import '../chat/turn_summary.dart' show sessionChangedFileCount;
 import '../chat/usage_sheet.dart';
 import '../chat/widgets/live_clock.dart';
 import '../chat/widgets/plus_panel.dart' show PlanModeRow, showPermissionSheet;
@@ -60,7 +60,10 @@ class ConversationOverview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final summary = ref.watch(
-      sessionsProvider.select((s) => s.value?.where((session) => session.sessionId == sessionId).firstOrNull),
+      sessionsProvider.select((s) {
+        final item = s.value?.where((session) => session.sessionId == sessionId).firstOrNull;
+        return item == null ? null : (title: item.title, cwd: item.cwd);
+      }),
     );
     return ListView(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
@@ -74,6 +77,22 @@ class ConversationOverview extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Whether a sliding side panel has landed open (true by default when rendered
+/// standalone or in tests). Live RPC, polling and plugin views stay idle while
+/// the panel is closed or mid-slide so swiping never starts network work or
+/// causes mid-flight layout jumps.
+class ConversationPanelActivity extends InheritedWidget {
+  const ConversationPanelActivity({super.key, required this.settled, required super.child});
+
+  final bool settled;
+
+  static bool settledOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ConversationPanelActivity>()?.settled ?? true;
+
+  @override
+  bool updateShouldNotify(ConversationPanelActivity old) => old.settled != settled;
 }
 
 /// How the side panel slides itself away, for what it opens in the window.
@@ -259,8 +278,9 @@ class _Title extends ConsumerWidget {
     final readOnly = ref.watch(
       subagentParentProvider(sessionId).select((p) => p?.address.mode == SubagentMode.oneShot),
     );
-    final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
-    final running = turns.any((t) => t.running);
+    final turnSummary = ref.watch(
+      chatProvider(sessionId).select((s) => (count: s.turns.length, running: s.turns.any((t) => t.running))),
+    );
     final shown = title ?? l10n.commonNewChat;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
@@ -296,11 +316,11 @@ class _Title extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  turns.isEmpty
+                  turnSummary.count == 0
                       ? l10n.hubSessionNoTurns
-                      : running
-                      ? l10n.hubSessionTurnsRunning(turns.length)
-                      : l10n.hubSessionTurns(turns.length),
+                      : turnSummary.running
+                      ? l10n.hubSessionTurnsRunning(turnSummary.count)
+                      : l10n.hubSessionTurns(turnSummary.count),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
@@ -331,7 +351,7 @@ class _Figures extends ConsumerWidget {
     final dsh = DshColors.of(context);
     final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
-    final files = sessionChangesOf(watchToolItems(ref, sessionId)).length;
+    final files = sessionChangedFileCount(watchToolItems(ref, sessionId));
     final usage = ref.watch(sessionUsageProvider(sessionId));
     final running = turns.where((t) => t.running).lastOrNull;
     final finished = turns.fold(Duration.zero, (sum, t) => sum + (t.duration ?? Duration.zero));
@@ -553,9 +573,10 @@ class _Basics extends ConsumerWidget {
     required ModelCatalog? catalog,
   }) {
     final l10n = context.l10n;
+    final settled = ConversationPanelActivity.settledOf(context);
     final effort = effective?.reasoningEffort;
     final modes = ref.watch(sessionModesProvider(sessionId));
-    final presets = ref.watch(agentPresetsProvider).value;
+    final presets = settled ? ref.watch(agentPresetsProvider).value : null;
     final presetId = modes.agentPreset;
     final preset = switch (presetId) {
       final id? => switch (presets?.where((p) => p.id == id).firstOrNull) {
@@ -568,7 +589,9 @@ class _Basics extends ConsumerWidget {
     final localVersion = ref.watch(localRuntimeProvider.select((r) => r.status.dshVersion));
     final version = (connection?.isLocal ?? true) ? localVersion : connection?.client.carrier.hostVersion;
     final workspace = folderLabel(cwd);
-    final schedules = ref.watch(sessionSchedulesProvider(sessionId)).value ?? const <ScheduleTask>[];
+    final schedules = settled
+        ? (ref.watch(sessionSchedulesProvider(sessionId)).value ?? const <ScheduleTask>[])
+        : const <ScheduleTask>[];
     final next = schedules.firstOrNull?.scheduledAt;
     VoidCallback? pick() => readOnly ? null : () => _pickModel(context, ref, effective);
     ListPageRow setting({
@@ -598,7 +621,7 @@ class _Basics extends ConsumerWidget {
             onTap: () => _openTab(context, sessionId, SessionTab.files),
           ),
         // Its branch's pull request on GitHub, once there is one (or a way to see it).
-        if (workspace != null) PullRequestRow(sessionId: sessionId, under: under),
+        if (workspace != null && settled) PullRequestRow(sessionId: sessionId, under: under),
         setting(
           key: const ValueKey('overview-model'),
           icon: AppIcons.model,
@@ -676,6 +699,7 @@ class _Progress extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!ConversationPanelActivity.settledOf(context)) return const SizedBox.shrink();
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -747,6 +771,7 @@ class _Jobs extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!ConversationPanelActivity.settledOf(context)) return const SizedBox.shrink();
     final l10n = context.l10n;
     final jobs = ref.watch(jobsProvider(sessionId)).value ?? const <JobInfo>[];
     if (jobs.isEmpty) return const SizedBox.shrink();

@@ -14,7 +14,7 @@ import '../shell/quick_panel.dart';
 import '../terminal/terminal_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import 'conversation_overview.dart' show openConversationTab;
+import 'conversation_overview.dart' show ConversationPanelActivity, openConversationTab;
 import 'conversation_panes.dart';
 
 /// Which side is showing, and which plugin; they come back as they were left.
@@ -128,6 +128,7 @@ class _Plugins extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!ConversationPanelActivity.settledOf(context)) return const SizedBox.shrink();
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final panes = ConversationPane.pluginsFor(ref, sessionId);

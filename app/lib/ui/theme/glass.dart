@@ -338,6 +338,7 @@ class _SlidingGlassState extends State<SlidingGlass> with SingleTickerProviderSt
   void initState() {
     super.initState();
     widget.motion.addListener(_sync);
+    widget.motion.addStatusListener(_syncStatus);
   }
 
   @override
@@ -345,25 +346,31 @@ class _SlidingGlassState extends State<SlidingGlass> with SingleTickerProviderSt
     super.didUpdateWidget(old);
     if (identical(old.motion, widget.motion)) return;
     old.motion.removeListener(_sync);
+    old.motion.removeStatusListener(_syncStatus);
     widget.motion.addListener(_sync);
+    widget.motion.addStatusListener(_syncStatus);
     _sync();
   }
 
   @override
   void dispose() {
     widget.motion.removeListener(_sync);
+    widget.motion.removeStatusListener(_syncStatus);
     _settled.dispose();
     super.dispose();
   }
 
+  void _syncStatus(AnimationStatus _) => _sync();
+
   void _sync() {
     final value = widget.motion.value;
+    final landed = value == 1 && widget.motion.status == AnimationStatus.completed;
     if (value == 0) {
       // Out of sight: nothing to fade, and no reason to keep sampling.
       if (_settled.value != 0) _settled.value = 0;
     } else if (AppMotion.reduced(context)) {
-      _settled.value = value == 1 ? 1 : 0;
-    } else if (value == 1) {
+      _settled.value = landed ? 1 : 0;
+    } else if (landed) {
       if (!_settled.isForwardOrCompleted) _settled.forward();
     } else if (_settled.isForwardOrCompleted) {
       _settled.value = 0;

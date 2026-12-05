@@ -291,6 +291,44 @@ List<FileChange> sessionChangesOf(Iterable<ToolChatItem> tools) {
 
 ({String language, List<ToolChatItem> tools, List<FileChange> changes})? _sessionChanges;
 
+/// 整个会话改了多少个文件(侧栏与详情页头只显示数字,不必跑整套 LCS diff 与
+/// read 窗口行号对齐)。结果与 `sessionChangesOf(tools).length` 一致。
+int sessionChangedFileCount(Iterable<ToolChatItem> tools) {
+  final edits = <ToolChatItem>[];
+  for (final tool in tools) {
+    if (tool.status == ToolStatus.succeeded && toolKindOf(tool) == ToolKind.edit) {
+      edits.add(tool);
+    }
+  }
+  if (edits.isEmpty) return 0;
+  final hit = _sessionChangedCount;
+  if (hit != null && _sameTools(hit.edits, edits)) return hit.count;
+  final paths = <String>{};
+  for (final tool in edits) {
+    final view = _cachedView(tool);
+    final path = _normalisePath(view.path);
+    if (path == null || paths.contains(path)) continue;
+    if (_hasChange(view)) paths.add(path);
+  }
+  final count = paths.length;
+  _sessionChangedCount = (edits: edits, count: count);
+  return count;
+}
+
+({List<ToolChatItem> edits, int count})? _sessionChangedCount;
+
+bool _hasChange(ToolView view) {
+  final name = view.name;
+  final command = name == 'str_replace_editor' ? view.arg('command') : null;
+  final meta = view.item.meta;
+  final created = (name == 'write' && meta is Map && meta['operation'] == 'create') || command == 'create';
+  if (!created) {
+    if (view.changeBlocks case final blocks? when blocks.isNotEmpty) return true;
+    if (command == 'insert' && view.arg('new_str') != null) return true;
+  }
+  return _writtenOf(view) != null;
+}
+
 bool _sameTools(List<ToolChatItem> a, List<ToolChatItem> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
@@ -641,6 +679,7 @@ void forgetToolSummaries(Set<String> callIds) {
   _views.removeWhere((callId, _) => callIds.contains(callId));
   _changeCache.removeWhere((_, entry) => entry.tools.any((tool) => callIds.contains(tool.callId)));
   if (_sessionChanges?.tools.any((tool) => callIds.contains(tool.callId)) ?? false) _sessionChanges = null;
+  if (_sessionChangedCount?.edits.any((tool) => callIds.contains(tool.callId)) ?? false) _sessionChangedCount = null;
 }
 
 /// How many calls and turns the caches here hold.
