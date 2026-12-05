@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/chat_state.dart';
+import '../../state/settings_state.dart';
 import '../common/app_sheet.dart';
 import '../common/expand_reveal.dart';
 import '../common/sheet_title_bar.dart';
@@ -45,6 +46,7 @@ class TrajectorySheet extends ConsumerWidget {
     final trace = ref.watch(chatProvider(sessionId).select((s) => s.turns.where((t) => t.turn == turn).lastOrNull));
     final items = ref.watch(chatProvider(sessionId).select((s) => s.items));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
+    final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
     if (trace == null) {
       return SafeArea(
@@ -103,6 +105,7 @@ class TrajectorySheet extends ConsumerWidget {
                             total: total,
                             tools: tools,
                             inset: 20,
+                            preferIntent: preferIntent,
                             onOpen: (span) =>
                                 Navigator.of(context)
                                     .push(StepDetailPage.route(sessionId: sessionId, turn: trace.turn, span: span)),
@@ -412,6 +415,7 @@ class TrajectoryList extends StatefulWidget {
     required this.tools,
     this.onOpen,
     this.inset = 16,
+    this.preferIntent,
   });
 
   final TurnTrace trace;
@@ -421,6 +425,7 @@ class TrajectoryList extends StatefulWidget {
 
   /// 行内容离两边的距离:页面里 16,弹层里 20。
   final double inset;
+  final bool? preferIntent;
 
   @override
   State<TrajectoryList> createState() => _TrajectoryListState();
@@ -459,6 +464,7 @@ class _TrajectoryListState extends State<TrajectoryList> {
               now: now,
               inset: widget.inset,
               tool: widget.tools[span.callId],
+              preferIntent: widget.preferIntent,
               onTap: widget.onOpen == null ? null : () => widget.onOpen!(span),
             ),
             SpanGroupRow(:final spans) => _GroupTile(
@@ -468,6 +474,7 @@ class _TrajectoryListState extends State<TrajectoryList> {
               now: now,
               inset: widget.inset,
               tools: widget.tools,
+              preferIntent: widget.preferIntent,
               expanded: _expanded.contains(spans.first.seq),
               onToggle: () => setState(() {
                 if (!_expanded.remove(spans.first.seq)) {
@@ -492,6 +499,7 @@ class SpanTile extends StatelessWidget {
     required this.total,
     required this.now,
     this.tool,
+    this.preferIntent,
     this.onTap,
     this.indent = 0,
     this.inset = 16,
@@ -504,6 +512,7 @@ class SpanTile extends StatelessWidget {
   /// 进行中的段落算到这里(Host 时间)。
   final DateTime now;
   final ToolChatItem? tool;
+  final bool? preferIntent;
   final VoidCallback? onTap;
   final double indent;
 
@@ -516,7 +525,7 @@ class SpanTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
-    final label = spanLabel(span, tool);
+    final label = spanLabel(span, tool, preferIntent);
     final end = span.end ?? now;
     final duration = end.difference(span.start);
     final waiting = span.waiting;
@@ -770,6 +779,7 @@ class _GroupTile extends StatelessWidget {
     required this.tools,
     required this.expanded,
     required this.onToggle,
+    this.preferIntent,
     this.onOpen,
     this.inset = 16,
   });
@@ -781,6 +791,7 @@ class _GroupTile extends StatelessWidget {
   final Map<String, ToolChatItem> tools;
   final bool expanded;
   final VoidCallback onToggle;
+  final bool? preferIntent;
   final ValueChanged<TraceSpan>? onOpen;
   final double inset;
 
@@ -886,6 +897,7 @@ class _GroupTile extends StatelessWidget {
                   total: total,
                   now: now,
                   tool: tools[span.callId],
+                  preferIntent: preferIntent,
                   indent: 16,
                   inset: inset,
                   onTap: onOpen == null ? null : () => onOpen!(span),

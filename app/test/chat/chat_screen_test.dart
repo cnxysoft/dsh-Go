@@ -847,7 +847,7 @@ void main() {
       );
       await pumpScreen(tester, harness);
       expect(find.text(transcript.title!), findsOneWidget);
-      expect(find.text('echo hi'), findsOneWidget);
+      expect(find.text('Echo hi for approval UI test'), findsOneWidget);
     });
   });
 }

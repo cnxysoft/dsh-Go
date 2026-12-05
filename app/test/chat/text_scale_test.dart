@@ -63,6 +63,8 @@ void main() {
     expect(big.copyWith(themeMode: ThemeMode.dark).chatTextScale, 1.15);
     expect(big.copyWith(foldCompletedTurns: false).chatTextScale, 1.15);
     expect(big.copyWith(chatTextScale: 0.9).foldCompletedTurns, isTrue);
+    expect(big.copyWith(toolSummaryPreferIntent: false).toolSummaryPreferIntent, isFalse);
+    expect(big.copyWith(chatTextScale: 0.9).toolSummaryPreferIntent, isTrue);
   });
 
   for (final (scale, label) in chatTextScales) {

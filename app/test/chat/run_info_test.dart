@@ -119,7 +119,8 @@ void main() {
       ]);
       final wait = (rows[7] as SpanRow).span;
       expect(wait.outcome, ApprovalOutcome.allowedOnce);
-      expect(spanLabel(wait).detail, '运行 flutter test test/auth');
+      expect(spanLabel(wait).detail, '运行 运行登录相关测试');
+      expect(spanLabel(wait, null, false).detail, '运行 flutter test test/auth');
     });
 
     test('the footnote hangs on the last reply, the change card follows', () {
@@ -159,9 +160,14 @@ void main() {
       final activity = runActivityOf(s)!;
       expect(activity.kind, ActivityKind.tool);
       expect(activity.title, '跑');
-      expect(activity.detail, 'flutter test');
+      expect(activity.detail, '运行全部测试');
+      expect(activity.detailIsCode, isFalse);
       expect(activity.since, runInfoTestDispatched);
       expect((activity.todoDone, activity.todoTotal), (4, 5));
+
+      final rawActivity = runActivityOf(s, preferIntent: false)!;
+      expect(rawActivity.detail, 'flutter test');
+      expect(rawActivity.detailIsCode, isTrue);
       expect(runActivityOf(runInfoState(finished: true)), isNull);
     });
 
@@ -169,8 +175,11 @@ void main() {
       final activity = runActivityOf(conversationState())!;
       expect(activity.kind, ActivityKind.approval);
       expect(activity.title, '等你确认');
-      expect(activity.detail, '跑 flutter test test/auth');
+      expect(activity.detail, '跑 运行登录相关测试');
       expect(activity.since, isNull, reason: 'no trace in this state');
+
+      final rawCommand = runActivityOf(conversationState(), preferIntent: false)!;
+      expect(rawCommand.detail, '跑 flutter test test/auth');
     });
 
     test('streaming text reads as replying, reasoning only as thinking', () {

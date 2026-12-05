@@ -714,6 +714,13 @@ abstract final class Spots {
     title: (l) => l.hubSettingsCollapseSteps,
     keywords: (l) => l.searchKwFoldTurns,
   );
+  static final toolSummaryIntent = SettingSpot(
+    'tool-summary-intent',
+    page: SettingsPageId.hub,
+    group: _look,
+    title: (l) => l.hubSettingsToolIntent,
+    keywords: (l) => l.searchKwToolIntent,
+  );
   static final language = SettingSpot(
     'language',
     page: SettingsPageId.hub,
@@ -1314,6 +1321,7 @@ abstract final class Spots {
 final _rows = <SettingSpot>[
   Spots.chatTextSize,
   Spots.foldTurns,
+  Spots.toolSummaryIntent,
   Spots.language,
   Spots.askAi,
   Spots.community,

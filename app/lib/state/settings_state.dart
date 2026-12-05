@@ -26,6 +26,7 @@ class AppSettings {
     this.hardwareEnterSends = false,
     this.chatTextScale = 1.0,
     this.foldCompletedTurns = true,
+    this.toolSummaryPreferIntent = true,
     this.visualReplies = true,
     this.managedAgentsMd = true,
     this.hostMounts = const [],
@@ -71,6 +72,11 @@ class AppSettings {
   /// messages into one summary line above the answer (DSH Web's default).
   final bool foldCompletedTurns;
 
+  /// Show the AI's written call intent (`description`) instead of the raw
+  /// command on collapsed tool rows and activity strips (DSH Web's default).
+  /// Off reverts to showing the raw command first.
+  final bool toolSummaryPreferIntent;
+
   /// Tell the local DSH it may answer with ```dsh-ui views (charts, cards,
   /// options): a section of the managed AGENTS.md, written at engine start.
   /// Off only drops the instructions; views that arrive are still drawn.
@@ -110,6 +116,7 @@ class AppSettings {
     bool? hardwareEnterSends,
     double? chatTextScale,
     bool? foldCompletedTurns,
+    bool? toolSummaryPreferIntent,
     bool? visualReplies,
     bool? managedAgentsMd,
     List<HostMount>? hostMounts,
@@ -129,6 +136,7 @@ class AppSettings {
     hardwareEnterSends: hardwareEnterSends ?? this.hardwareEnterSends,
     chatTextScale: chatTextScale ?? this.chatTextScale,
     foldCompletedTurns: foldCompletedTurns ?? this.foldCompletedTurns,
+    toolSummaryPreferIntent: toolSummaryPreferIntent ?? this.toolSummaryPreferIntent,
     visualReplies: visualReplies ?? this.visualReplies,
     managedAgentsMd: managedAgentsMd ?? this.managedAgentsMd,
     hostMounts: hostMounts ?? this.hostMounts,
@@ -158,6 +166,7 @@ class SettingsController extends Notifier<AppSettings> {
   static const _hardwareEnterKey = 'hardware_enter_sends';
   static const _chatTextScaleKey = 'chat_text_scale';
   static const _foldTurnsKey = 'fold_completed_turns';
+  static const _toolSummaryPreferIntentKey = 'tool_summary_prefer_intent';
   static const _visualRepliesKey = 'visual_replies';
   static const _managedAgentsMdKey = 'managed_agents_md';
   static const _hostMountsKey = 'host_mounts';
@@ -209,6 +218,7 @@ class SettingsController extends Notifier<AppSettings> {
       hardwareEnterSends: prefs.getBool(_hardwareEnterKey) ?? false,
       chatTextScale: _knownScale(prefs.getDouble(_chatTextScaleKey)),
       foldCompletedTurns: prefs.getBool(_foldTurnsKey) ?? true,
+      toolSummaryPreferIntent: prefs.getBool(_toolSummaryPreferIntentKey) ?? true,
       visualReplies: prefs.getBool(_visualRepliesKey) ?? true,
       managedAgentsMd: prefs.getBool(_managedAgentsMdKey) ?? true,
       hostMounts: parseHostMountsJson(prefs.getString(_hostMountsKey)),
@@ -315,6 +325,12 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_foldTurnsKey, value);
     state = state.copyWith(foldCompletedTurns: value);
+  }
+
+  Future<void> setToolSummaryPreferIntent(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_toolSummaryPreferIntentKey, value);
+    state = state.copyWith(toolSummaryPreferIntent: value);
   }
 
   /// Takes effect at the next engine start (the instructions live in the

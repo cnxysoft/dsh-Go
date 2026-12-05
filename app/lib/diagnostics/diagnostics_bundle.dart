@@ -139,6 +139,7 @@ abstract final class DiagnosticsBundle {
     'phoneStorage': s.phoneStorage,
     'webPhoneLayout': s.webPhoneLayout,
     'foldCompletedTurns': s.foldCompletedTurns,
+    'toolSummaryPreferIntent': s.toolSummaryPreferIntent,
     'visualReplies': s.visualReplies,
   };
 

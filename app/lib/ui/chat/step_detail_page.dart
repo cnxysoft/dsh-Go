@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/chat_state.dart';
+import '../../state/settings_state.dart';
 import '../common/app_sheet.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
@@ -65,6 +66,7 @@ class StepDetailPage extends ConsumerWidget {
     final l10n = context.l10n;
     final trace = ref.watch(chatProvider(sessionId).select((s) => s.turns.where((t) => t.turn == turn).lastOrNull));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
+    final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     if (trace == null) {
       return AppPage(title: l10n.activityStepTitle, slivers: const [_Missing()]);
     }
@@ -82,6 +84,7 @@ class StepDetailPage extends ConsumerWidget {
         reply: reply,
         tools: toolsById(items),
         skew: skew,
+        preferIntent: preferIntent,
       );
     }
     final spans = trace.spans.where((s) => s.callId == callId).toList();
@@ -95,7 +98,15 @@ class StepDetailPage extends ConsumerWidget {
       chatProvider(sessionId)
           .select((s) => s.items.reversed.whereType<ToolChatItem>().where((t) => t.callId == callId).firstOrNull),
     );
-    return _ToolStep(trace: trace, work: work, wait: wait, item: item, span: anchor, skew: skew);
+    return _ToolStep(
+      trace: trace,
+      work: work,
+      wait: wait,
+      item: item,
+      span: anchor,
+      skew: skew,
+      preferIntent: preferIntent,
+    );
   }
 }
 
@@ -118,7 +129,15 @@ class _Missing extends StatelessWidget {
 // 工具调用
 
 class _ToolStep extends StatelessWidget {
-  const _ToolStep({required this.trace, required this.span, required this.skew, this.work, this.wait, this.item});
+  const _ToolStep({
+    required this.trace,
+    required this.span,
+    required this.skew,
+    this.work,
+    this.wait,
+    this.item,
+    this.preferIntent,
+  });
 
   final TurnTrace trace;
   final TraceSpan span;
@@ -126,13 +145,14 @@ class _ToolStep extends StatelessWidget {
   final TraceSpan? wait;
   final ToolChatItem? item;
   final Duration skew;
+  final bool? preferIntent;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    final view = viewOfSpan(span, item);
+    final view = viewOfSpan(span, item, preferIntent);
     final tool = view.item;
     final title = span.kind == TraceKind.question ? l10n.activityStepQuestion : view.verb;
     final status = switch (tool.status) {
@@ -319,6 +339,7 @@ class _ModelStep extends StatelessWidget {
     required this.tools,
     required this.skew,
     this.reply,
+    this.preferIntent,
   });
 
   final String sessionId;
@@ -327,6 +348,7 @@ class _ModelStep extends StatelessWidget {
   final AssistantChatItem? reply;
   final Map<String, ToolChatItem> tools;
   final Duration skew;
+  final bool? preferIntent;
 
   @override
   Widget build(BuildContext context) {
@@ -420,6 +442,7 @@ class _ModelStep extends StatelessWidget {
               _CallRow(
                 span: call,
                 tool: tools[call.callId],
+                preferIntent: preferIntent,
                 onTap: () =>
                     Navigator.of(context)
                         .push(StepDetailPage.route(sessionId: sessionId, turn: trace.turn, span: call)),
@@ -466,17 +489,18 @@ class _ModelStep extends StatelessWidget {
 }
 
 class _CallRow extends StatelessWidget {
-  const _CallRow({required this.span, required this.onTap, this.tool});
+  const _CallRow({required this.span, required this.onTap, this.tool, this.preferIntent});
 
   final TraceSpan span;
   final ToolChatItem? tool;
+  final bool? preferIntent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    final label = spanLabel(span, tool);
+    final label = spanLabel(span, tool, preferIntent);
     return InkWell(
       onTap: onTap,
       child: Padding(

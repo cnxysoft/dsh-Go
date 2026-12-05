@@ -75,6 +75,7 @@ class _ReplayListState extends ConsumerState<ReplayList> {
   Set<int> _running = const {};
   final Map<String, int> _fresh = {};
   final Set<String> _settling = {};
+  bool _preferToolIntent = true;
 
   @override
   void dispose() {
@@ -149,6 +150,7 @@ class _ReplayListState extends ConsumerState<ReplayList> {
 
   @override
   Widget build(BuildContext context) {
+    _preferToolIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     _derive(widget.frame, fold: ref.watch(settingsProvider.select((s) => s.foldCompletedTurns)));
     _followAfterFrame();
     final rows = _rows;
@@ -221,8 +223,18 @@ class _ReplayListState extends ConsumerState<ReplayList> {
           child: TurnFootnote(trace: trace),
         ),
       ),
-      ToolCallRow(:final item, :final card) => ToolRow(item: item, card: card, onRespond: _noRespond),
-      ToolGroupRow(:final tools, :final live) => ToolGroup(tools: tools, live: live, onRespond: _noRespond),
+      ToolCallRow(:final item, :final card) => ToolRow(
+        item: item,
+        card: card,
+        onRespond: _noRespond,
+        preferIntent: _preferToolIntent,
+      ),
+      ToolGroupRow(:final tools, :final live) => ToolGroup(
+        tools: tools,
+        live: live,
+        onRespond: _noRespond,
+        preferIntent: _preferToolIntent,
+      ),
       final TurnProcessRow row => TurnProcess(
         row: row,
         settle: _settling.remove(row.key),

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/chat_state.dart';
+import '../../state/settings_state.dart';
 import '../../state/usage_state.dart';
 import '../common/tool_glyph.dart';
 import 'activity_copy.dart';
@@ -123,7 +124,7 @@ typedef SpanLabel = ({String title, String detail, bool detailIsCode});
 
 /// 工具调用的展示视图:优先用列表里真实的那一项(带结果、状态),
 /// 没有就按参数现拼一个。
-ToolView viewOfSpan(TraceSpan span, [ToolChatItem? item]) {
+ToolView viewOfSpan(TraceSpan span, [ToolChatItem? item, bool? preferIntent]) {
   final callId = span.callId ?? 'span${span.seq}';
   final tool =
       item ??
@@ -137,10 +138,10 @@ ToolView viewOfSpan(TraceSpan span, [ToolChatItem? item]) {
             ? ToolStatus.failed
             : ToolStatus.succeeded,
       );
-  return ToolView.of(tool);
+  return ToolView.of(tool, null, preferIntent);
 }
 
-SpanLabel spanLabel(TraceSpan span, [ToolChatItem? item]) {
+SpanLabel spanLabel(TraceSpan span, [ToolChatItem? item, bool? preferIntent]) {
   switch (span.kind) {
     case TraceKind.model:
       final title = span.open
@@ -154,21 +155,21 @@ SpanLabel spanLabel(TraceSpan span, [ToolChatItem? item]) {
       ];
       return (title: title, detail: notes.join(' · '), detailIsCode: false);
     case TraceKind.approval:
-      final view = viewOfSpan(span, item);
+      final view = viewOfSpan(span, item, preferIntent);
       return (
         title: span.open ? appL10n.commonWaitingApproval : appL10n.activityWaitingApproval,
         detail: '${view.verb} ${view.summary}'.trim(),
         detailIsCode: false,
       );
     case TraceKind.question:
-      final view = viewOfSpan(span, item);
+      final view = viewOfSpan(span, item, preferIntent);
       return (
         title: span.open ? appL10n.commonWaitingAnswer : appL10n.activityWaitingAnswer,
         detail: view.summary,
         detailIsCode: false,
       );
     case TraceKind.tool:
-      final view = viewOfSpan(span, item);
+      final view = viewOfSpan(span, item, preferIntent);
       return (title: view.verb, detail: view.summary, detailIsCode: view.summaryIsCode);
   }
 }
@@ -373,13 +374,14 @@ class RunActivity {
 /// [runActivityOf] of a conversation, worked out once per chat update for the
 /// activity strip and the pet alike. Its titles are in the language of the
 /// moment: the app invalidates it after switching [appL10n].
-final runActivityProvider = Provider.autoDispose.family<RunActivity?, String>(
-  (ref, sessionId) => ref.watch(chatProvider(sessionId).select(runActivityOf)),
-);
+final runActivityProvider = Provider.autoDispose.family<RunActivity?, String>((ref, sessionId) {
+  final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
+  return ref.watch(chatProvider(sessionId).select((s) => runActivityOf(s, preferIntent: preferIntent)));
+});
 
 /// 生成中的这一刻在做什么:正在停止 > 等你 > 正在跑的工具 > 正在流的回复 /
 /// 推理 > 重试 > 等首字。
-RunActivity? runActivityOf(ChatState s) {
+RunActivity? runActivityOf(ChatState s, {bool? preferIntent}) {
   if (!s.running) return null;
   if (s.stopping) {
     return RunActivity(kind: ActivityKind.stopping, title: appL10n.commonStopping);
@@ -458,7 +460,7 @@ RunActivity? runActivityOf(ChatState s) {
               status: ToolStatus.awaitingApproval,
             ),
           );
-    final view = tool == null ? null : ToolView.of(tool);
+    final view = tool == null ? null : ToolView.of(tool, null, preferIntent);
     return make(
       ActivityKind.approval,
       appL10n.commonWaitingApproval,
@@ -479,7 +481,7 @@ RunActivity? runActivityOf(ChatState s) {
     switch (item) {
       case ToolChatItem(:final status)
           when status == ToolStatus.running || status == ToolStatus.streaming || status == ToolStatus.awaitingApproval:
-        final view = ToolView.of(item);
+        final view = ToolView.of(item, null, preferIntent);
         // Calls running side by side in this turn (scan back to its prompt).
         var running = 0;
         for (final other in s.items.reversed) {

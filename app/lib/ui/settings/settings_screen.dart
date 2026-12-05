@@ -239,6 +239,13 @@ class SettingsScreen extends ConsumerWidget {
               value: settings.foldCompletedTurns,
               onChanged: (v) => unawaited(notifier.setFoldCompletedTurns(v)),
             ),
+            SettingsSwitchTile(
+              icon: AppIcons.summary,
+              tint: SettingsHues.appearance,
+              spot: Spots.toolSummaryIntent,
+              value: settings.toolSummaryPreferIntent,
+              onChanged: (v) => unawaited(notifier.setToolSummaryPreferIntent(v)),
+            ),
             const PetEntryTile(tint: SettingsHues.appearance),
           ],
         ),

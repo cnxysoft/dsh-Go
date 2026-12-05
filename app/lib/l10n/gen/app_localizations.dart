@@ -20988,6 +20988,18 @@ abstract class L10n {
   /// **'思考与工具调用收成一行'**
   String get hubSettingsCollapseStepsHint;
 
+  /// No description provided for @hubSettingsToolIntent.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具摘要显示意图'**
+  String get hubSettingsToolIntent;
+
+  /// No description provided for @hubSettingsToolIntentHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'优先显示 AI 填写的调用说明，关闭则显示原始命令'**
+  String get hubSettingsToolIntentHint;
+
   /// No description provided for @hubSettingsWebPhoneLayout.
   ///
   /// In zh, this message translates to:
@@ -37247,6 +37259,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'收起,折叠,过程,步骤'**
   String get searchKwFoldTurns;
+
+  /// No description provided for @searchKwToolIntent.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具,意图,说明,命令,摘要,description'**
+  String get searchKwToolIntent;
 
   /// No description provided for @searchKwWebPhoneLayout.
   ///

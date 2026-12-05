@@ -71,6 +71,7 @@ class ToolRow extends StatefulWidget {
     this.autoAnswered = const {},
     this.onOpenSubagent,
     this.card = ToolCardPlacement.inline,
+    this.preferIntent,
   });
 
   final ToolChatItem item;
@@ -89,6 +90,9 @@ class ToolRow extends StatefulWidget {
   /// 「子代理 · …」行:点开那个子代理的对话(还不认识它时照常展开详情)。
   final SubagentOpener? onOpenSubagent;
 
+  /// 覆盖 [ToolView.defaultPreferIntent]:true 时优先显示 AI 填写的意图说明。
+  final bool? preferIntent;
+
   @override
   State<ToolRow> createState() => _ToolRowState();
 }
@@ -102,7 +106,7 @@ class _ToolRowState extends State<ToolRow> {
   /// (结果到了、卡片出现时也随之展开),其余默认收起。
   bool? _toggled;
 
-  ToolView get view => _view = ToolView.of(widget.item, _view);
+  ToolView get view => _view = ToolView.of(widget.item, _view, widget.preferIntent);
 
   bool _expandedFor(ToolView v) =>
       _toggled ?? (widget.card == ToolCardPlacement.inline && (v.pluginView is DshUiParsed || v.media != null));
@@ -664,6 +668,7 @@ class ToolGroup extends StatefulWidget {
     this.autoAnswered = const {},
     this.onOpenSubagent,
     this.live = false,
+    this.preferIntent,
   });
 
   final List<ToolChatItem> tools;
@@ -672,6 +677,7 @@ class ToolGroup extends StatefulWidget {
   final ApprovalAllowAll? onAllowAll;
   final Set<String> autoAnswered;
   final SubagentOpener? onOpenSubagent;
+  final bool? preferIntent;
 
   @override
   State<ToolGroup> createState() => _ToolGroupState();
@@ -718,6 +724,7 @@ class _ToolGroupState extends State<ToolGroup> {
     onAllowAll: widget.onAllowAll,
     autoAnswered: widget.autoAnswered,
     onOpenSubagent: widget.onOpenSubagent,
+    preferIntent: widget.preferIntent,
   );
 
   @override

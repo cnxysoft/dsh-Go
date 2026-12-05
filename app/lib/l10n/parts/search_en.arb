@@ -47,6 +47,7 @@
   "searchKwTextSize": "font,font size,text size,larger text",
   "searchKwTableTint": "table,tint,header,stripe,row,background",
   "searchKwFoldTurns": "collapse,fold,steps",
+  "searchKwToolIntent": "tool,intent,description,command,summary",
   "searchKwWebPhoneLayout": "web phone layout,layout",
   "searchKwShareConfig": "share,export,share code,config",
   "searchKwOpenWeb": "web,browser,web ui",

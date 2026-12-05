@@ -17,6 +17,7 @@ import '../../state/app_notes.dart';
 import '../../state/chat_state.dart';
 import '../../state/features_state.dart';
 import '../../state/session_detail_state.dart';
+import '../../state/settings_state.dart';
 import '../../state/usage_state.dart';
 import '../agents/agent_widgets.dart';
 import '../chat/chat_header.dart';
@@ -815,6 +816,7 @@ class TrajectoryTab extends ConsumerWidget {
         .items;
     final more = ref.watch(chatProvider(sessionId).select((s) => (s.hasMoreHistory, s.loadingOlder)));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
+    final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     if (turns.isEmpty && !more.$1) {
       return _Empty(l10n.hubSessionNoTurns, icon: AppIcons.trajectory, message: l10n.hubSessionTrajectoryHint);
     }
@@ -848,6 +850,7 @@ class TrajectoryTab extends ConsumerWidget {
                 prompt: promptOf(trace),
                 tools: tools,
                 skew: skew,
+                preferIntent: preferIntent,
                 initiallyExpanded: i == 0,
               ),
             ),
@@ -876,6 +879,7 @@ class _TurnCard extends StatefulWidget {
     required this.tools,
     required this.skew,
     this.prompt,
+    this.preferIntent,
     this.initiallyExpanded = false,
   });
 
@@ -884,6 +888,7 @@ class _TurnCard extends StatefulWidget {
   final String? prompt;
   final Map<String, ToolChatItem> tools;
   final Duration skew;
+  final bool? preferIntent;
   final bool initiallyExpanded;
 
   @override
@@ -927,6 +932,7 @@ class _TurnCardState extends State<_TurnCard> {
       trace: trace,
       total: trace.duration ?? elapsed ?? Duration.zero,
       tools: widget.tools,
+      preferIntent: widget.preferIntent,
       onOpen: (span) =>
           Navigator.of(context).push(StepDetailPage.route(sessionId: widget.sessionId, turn: trace.turn, span: span)),
     );
@@ -1459,6 +1465,7 @@ class SubagentsTab extends ConsumerWidget {
         .reversed
         .toList();
     final turns = ref.watch(chatProvider(sessionId).select((s) => s.turns));
+    final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     if (calls.isEmpty && nodes.isEmpty) {
       return _Empty(l10n.hubSessionNoSubagents, tile: FeatureKind.subagents);
     }
@@ -1507,6 +1514,7 @@ class SubagentsTab extends ConsumerWidget {
                           arguments: call.arguments,
                         ),
                         call,
+                        preferIntent,
                       );
                       final span = spanOf(call.callId);
                       final turn = turnOf(call.callId);

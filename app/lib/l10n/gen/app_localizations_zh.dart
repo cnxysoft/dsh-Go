@@ -11293,6 +11293,12 @@ class L10nZh extends L10n {
   String get hubSettingsCollapseStepsHint => '思考与工具调用收成一行';
 
   @override
+  String get hubSettingsToolIntent => '工具摘要显示意图';
+
+  @override
+  String get hubSettingsToolIntentHint => '优先显示 AI 填写的调用说明，关闭则显示原始命令';
+
+  @override
   String get hubSettingsWebPhoneLayout => '网页版手机布局';
 
   @override
@@ -20266,6 +20272,9 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwFoldTurns => '收起,折叠,过程,步骤';
+
+  @override
+  String get searchKwToolIntent => '工具,意图,说明,命令,摘要,description';
 
   @override
   String get searchKwWebPhoneLayout => '网页版手机布局,布局';

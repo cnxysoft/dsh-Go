@@ -95,6 +95,8 @@
   "hubSettingsChatTextSize": "Chat text size",
   "hubSettingsCollapseSteps": "Collapse steps when done",
   "hubSettingsCollapseStepsHint": "Fold thinking and tool calls into one line",
+  "hubSettingsToolIntent": "Show tool intent in summary",
+  "hubSettingsToolIntentHint": "Prefer the AI’s description over raw commands on collapsed tool rows",
   "hubSettingsWebPhoneLayout": "Web phone layout",
   "hubSettingsWebPhoneLayoutHint": "Adapt DSH Web to phone screens",
   "hubSettingsEngineExtensions": "Engine and extensions",

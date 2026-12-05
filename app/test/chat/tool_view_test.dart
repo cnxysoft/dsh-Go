@@ -1,12 +1,18 @@
 import 'dart:convert';
 
+import 'package:dsh_app/state/chat_state.dart';
+import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_app/ui/chat/chat_list.dart';
 import 'package:dsh_app/ui/chat/render/ansi_text.dart';
 import 'package:dsh_app/ui/chat/render/diff_view.dart';
 import 'package:dsh_app/ui/chat/tool_view.dart';
 import 'package:dsh_client/dsh_client.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/harness.dart';
 import 'support/sample_chat.dart';
 
 void main() {
@@ -100,11 +106,56 @@ void main() {
   });
 
   test('the view is reused while its inputs are unchanged', () {
-    final item = tool('a', 'bash', {'command': 'ls'}, result: 'x');
+    final item = tool('a', 'bash', {'command': 'ls', 'description': '列出当前目录'}, result: 'x');
     final first = ToolView.of(item);
     expect(ToolView.of(item, first), same(first));
-    final changed = tool('a', 'bash', {'command': 'ls -la'}, result: 'x');
+    final changed = tool('a', 'bash', {'command': 'ls -la', 'description': '列出当前目录'}, result: 'x');
     expect(ToolView.of(changed, first), isNot(same(first)));
+    final flipped = ToolView.of(item, first, false);
+    expect(flipped, isNot(same(first)));
+    expect(ToolView.of(item, flipped, false), same(flipped));
+  });
+
+  test('tool summary switches between AI intent and raw command', () {
+    final bash = tool('b1', 'bash', {'command': 'git status --short', 'description': '检查工作区变更'});
+    final intentView = ToolView.of(bash, null, true);
+    expect(intentView.summary, '检查工作区变更');
+    expect(intentView.summaryIsCode, isFalse);
+    expect(intentView.command, 'git status --short');
+
+    final cmdView = ToolView.of(bash, null, false);
+    expect(cmdView.summary, 'git status --short');
+    expect(cmdView.summaryIsCode, isTrue);
+
+    final pwsh = tool('p1', 'pwsh', {'command': 'Get-ChildItem', 'description': '列出文件'});
+    expect(ToolView.of(pwsh, null, true).summary, '列出文件');
+    expect(ToolView.of(pwsh, null, true).summaryIsCode, isFalse);
+    expect(ToolView.of(pwsh, null, false).summary, 'Get-ChildItem');
+    expect(ToolView.of(pwsh, null, false).summaryIsCode, isTrue);
+
+    final runCode = tool('c1', 'run_code', {'code': 'print(1)\nprint(2)', 'description': '计算统计指标'});
+    expect(ToolView.of(runCode, null, true).summary, '计算统计指标');
+    expect(ToolView.of(runCode, null, true).summaryIsCode, isFalse);
+    expect(ToolView.of(runCode, null, false).summary, 'print(1) print(2)');
+    expect(ToolView.of(runCode, null, false).summaryIsCode, isTrue);
+
+    // Blank description falls back to raw command and keeps monospace styling.
+    final blankDesc = tool('b2', 'bash', {'command': 'ls -la', 'description': '   '});
+    final fallback = ToolView.of(blankDesc, null, true);
+    expect(fallback.summary, 'ls -la');
+    expect(fallback.summaryIsCode, isTrue);
+
+    // Partial streaming JSON recovers description mid-stream too.
+    const streaming = ToolChatItem(
+      callId: 'b3',
+      name: 'bash',
+      arguments: '{"command": "npm test", "description": "运行单元测',
+      status: ToolStatus.streaming,
+    );
+    expect(ToolView.of(streaming, null, true).summary, '运行单元测');
+    expect(ToolView.of(streaming, null, true).summaryIsCode, isFalse);
+    expect(ToolView.of(streaming, null, false).summary, 'npm test');
+    expect(ToolView.of(streaming, null, false).summaryIsCode, isTrue);
   });
 
   test('ANSI parsing colours SGR runs and strips other escapes', () {
@@ -114,5 +165,45 @@ void main() {
     final red = (span.children!).cast<TextSpan>().firstWhere((s) => s.text == 'red');
     expect(red.style!.color, palette[1]);
     expect(stripAnsi('\x1B[1mbold\x1B[0m'), 'bold');
+  });
+
+  testWidgets('toggling toolSummaryPreferIntent updates ChatList tool rows immediately', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    usePhoneView(tester);
+    final harness = ChatHarness(
+      session: 's1',
+      states: {
+        's1': ChatState(
+          loading: false,
+          items: [
+            user(1, '看看状态'),
+            tool('t1', 'bash', {'command': 'git status --short', 'description': '检查工作区变更'}),
+          ],
+        ),
+      },
+    );
+    await tester.pumpWidget(
+      testApp(
+        const Scaffold(body: ChatList(sessionId: 's1', topInset: 0, bottomInset: 0)),
+        overrides: harness.overrides,
+      ),
+    );
+    await pumpFrames(tester);
+
+    expect(find.text('检查工作区变更'), findsOneWidget);
+    expect(find.text('git status --short'), findsNothing);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(ChatList)));
+    await container.read(settingsProvider.notifier).setToolSummaryPreferIntent(false);
+    await pumpFrames(tester);
+
+    expect(find.text('git status --short'), findsOneWidget);
+    expect(find.text('检查工作区变更'), findsNothing);
+
+    await container.read(settingsProvider.notifier).setToolSummaryPreferIntent(true);
+    await pumpFrames(tester);
+
+    expect(find.text('检查工作区变更'), findsOneWidget);
+    expect(find.text('git status --short'), findsNothing);
   });
 }

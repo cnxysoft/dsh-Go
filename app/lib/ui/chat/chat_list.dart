@@ -366,6 +366,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
   SliverList? _historySliver;
   Duration? _builtMotion;
   Locale? _builtLocale;
+  bool _builtPreferToolIntent = true;
   ThemeShapeSpec _builtShapes = const ThemeShapeSpec();
 
   /// The pack's mark between turns and its colour (null without one), which
@@ -988,17 +989,20 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     // A language switch rebuilds every element (app.dart) without an
     // inherited change; rows hold [appL10n] strings in their arguments.
     final locale = AppLocale.current;
+    final preferToolIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     final themeStyle = DshThemeStyle.of(context);
     final shapes = themeStyle.shapes;
     final divider = themeStyle.components.turnDivider;
     final dividerColor = divider == ThemeTurnDivider.none ? null : Theme.of(context).colorScheme.outlineVariant;
     if (motion != _builtMotion ||
         locale != _builtLocale ||
+        preferToolIntent != _builtPreferToolIntent ||
         shapes != _builtShapes ||
         divider != _builtDivider ||
         dividerColor != _builtDividerColor) {
       _builtMotion = motion;
       _builtLocale = locale;
+      _builtPreferToolIntent = preferToolIntent;
       _builtShapes = shapes;
       _builtDivider = divider;
       _builtDividerColor = dividerColor;
@@ -1580,6 +1584,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
         onAllowAll: _allowAll,
         autoAnswered: _autoAnswered,
         onOpenSubagent: _openSubagent,
+        preferIntent: _builtPreferToolIntent,
       ),
       ToolGroupRow(:final tools, :final live) => ToolGroup(
         tools: tools,
@@ -1588,6 +1593,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
         onAllowAll: _allowAll,
         autoAnswered: _autoAnswered,
         onOpenSubagent: _openSubagent,
+        preferIntent: _builtPreferToolIntent,
       ),
       final TurnProcessRow row => TurnProcess(
         row: row,

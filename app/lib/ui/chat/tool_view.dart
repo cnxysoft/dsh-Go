@@ -109,12 +109,21 @@ const _sandboxUnavailableMarker = 'no sandbox backend is usable';
 /// 全部从 [ToolChatItem] 现算,但 diff(LCS)不便宜,所以惰性 + 由工具行的
 /// State 按输入身份复用([matches])。
 class ToolView {
-  ToolView._(this.item);
+  ToolView._(this.item, {required this.preferIntent});
 
-  factory ToolView.of(ToolChatItem item, [ToolView? previous]) =>
-      previous != null && previous.matches(item) ? previous : ToolView._(item);
+  /// App-wide default synced from [AppSettings.toolSummaryPreferIntent] for
+  /// callers without a [WidgetRef] (e.g. export helpers).
+  static bool defaultPreferIntent = true;
+
+  factory ToolView.of(ToolChatItem item, [ToolView? previous, bool? preferIntent]) {
+    final effective = preferIntent ?? defaultPreferIntent;
+    return previous != null && previous.matches(item, preferIntent: effective)
+        ? previous
+        : ToolView._(item, preferIntent: effective);
+  }
 
   final ToolChatItem item;
+  final bool preferIntent;
   final _locale = AppLocale.current;
 
   /// 解析后的参数;流式中(JSON 不完整)为 null。用到才解析:活动条每次更新都为上一个工具
@@ -124,7 +133,10 @@ class ToolView {
   String get name => item.name;
 
   /// 输入没变就复用(结果片段、meta 来自事件对象,身份稳定)。
-  bool matches(ToolChatItem other) => _locale == AppLocale.current && sameInput(item, other);
+  bool matches(ToolChatItem other, {bool? preferIntent}) =>
+      _locale == AppLocale.current &&
+      this.preferIntent == (preferIntent ?? defaultPreferIntent) &&
+      sameInput(item, other);
 
   static bool sameInput(ToolChatItem item, ToolChatItem other) =>
       other.callId == item.callId &&
@@ -204,10 +216,20 @@ class ToolView {
   /// bash / pwsh 的完整命令。
   String? get command => isTerminal ? arg('command') : null;
 
+  static String _oneLine(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// AI 填写的调用意图说明（`description` 参数），空串视为未提供。
+  String? get _intentDescription {
+    final raw = arg('description');
+    if (raw == null) return null;
+    final clean = _oneLine(raw);
+    return clean.isEmpty ? null : clean;
+  }
+
   /// 摘要是不是命令 / 路径 / 模式(用等宽)。
+  /// 优先显示意图且确实命中了 `description` 时改用正文比例字体。
   bool get summaryIsCode => switch (name) {
-    'bash' ||
-    'pwsh' ||
+    'bash' || 'pwsh' || 'run_code' => !preferIntent || _intentDescription == null,
     'read' ||
     'write' ||
     'edit' ||
@@ -240,10 +262,17 @@ class ToolView {
   };
 
   String _summary() {
-    String oneLine(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
     switch (name) {
       case 'bash' || 'pwsh':
-        return oneLine(arg('command') ?? arg('description') ?? '');
+        if (preferIntent) {
+          return _intentDescription ?? _oneLine(arg('command') ?? '');
+        }
+        return _oneLine(arg('command') ?? arg('description') ?? '');
+      case 'run_code':
+        if (preferIntent) {
+          return _intentDescription ?? _oneLine(arg('code') ?? '');
+        }
+        return _oneLine(arg('code') ?? arg('description') ?? '');
       // present: `files: [{path, description?}]` (the declared deliverables).
       case 'present' when args?['files'] is List:
         return [
@@ -273,33 +302,26 @@ class ToolView {
         if (questions is List && questions.isNotEmpty) {
           final first = questions.first;
           if (first is Map && first['question'] is String) {
-            return oneLine(first['question'] as String);
+            return _oneLine(first['question'] as String);
           }
         }
         return '';
       case 'subagent' || 'send_message' || 'workflow' || 'ralph':
-        return oneLine(arg('description') ?? arg('prompt') ?? '');
+        return _oneLine(arg('description') ?? arg('prompt') ?? '');
       case 'skill':
         return arg('name') ?? arg('skill') ?? '';
     }
-    for (final key in const [
-      'command',
-      'file_path',
-      'path',
-      'pattern',
-      'query',
-      'url',
-      'description',
-      'prompt',
-      'name',
-    ]) {
+    final fallbackKeys = preferIntent
+        ? const ['description', 'command', 'file_path', 'path', 'pattern', 'query', 'url', 'prompt', 'name']
+        : const ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'name'];
+    for (final key in fallbackKeys) {
       final value = arg(key);
-      if (value != null && value.trim().isNotEmpty) return oneLine(value);
+      if (value != null && value.trim().isNotEmpty) return _oneLine(value);
     }
     final map = args;
     if (map != null) {
       for (final value in map.values) {
-        if (value is String && value.trim().isNotEmpty) return oneLine(value);
+        if (value is String && value.trim().isNotEmpty) return _oneLine(value);
       }
     }
     return '';

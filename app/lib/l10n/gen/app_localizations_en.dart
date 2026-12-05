@@ -11928,6 +11928,12 @@ class L10nEn extends L10n {
   String get hubSettingsCollapseStepsHint => 'Fold thinking and tool calls into one line';
 
   @override
+  String get hubSettingsToolIntent => 'Show tool intent in summary';
+
+  @override
+  String get hubSettingsToolIntentHint => 'Prefer the AI’s description over raw commands on collapsed tool rows';
+
+  @override
   String get hubSettingsWebPhoneLayout => 'Web phone layout';
 
   @override
@@ -21336,6 +21342,9 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwFoldTurns => 'collapse,fold,steps';
+
+  @override
+  String get searchKwToolIntent => 'tool,intent,description,command,summary';
 
   @override
   String get searchKwWebPhoneLayout => 'web phone layout,layout';
