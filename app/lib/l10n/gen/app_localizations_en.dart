@@ -16059,6 +16059,23 @@ class L10nEn extends L10n {
   String get phoneInterruptionActionFailed => 'Task records are not confirmed yet. Please retry.';
 
   @override
+  String phoneInterruptionBanner(String detail) {
+    return 'Previous phone task interrupted ($detail)';
+  }
+
+  @override
+  String get phoneInterruptionBannerShort => 'Previous phone task interrupted';
+
+  @override
+  String get phoneInterruptionBannerAction => 'Review';
+
+  @override
+  String get phoneInterruptionOpenSession => 'Open chat';
+
+  @override
+  String get phoneInterruptionDetailsHeading => 'Interrupted while running:';
+
+  @override
   String get phoneLocalOcrTitle => 'Text recognition';
 
   @override

@@ -67,6 +67,15 @@ class PhonePrompts(
     fun stopAll() = arbiter.stopAll()
     fun check() = arbiter.check()
 
+    /** On-demand confirmation for acknowledging a prior-process interrupted task batch. */
+    fun confirmInterruption(owner: Any, text: String, timeoutMs: Long = 60_000, isValid: () -> Boolean = { true }): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper() || !enabled() || locked()) return false
+        val ticket = arbiter.begin(null, owner, PromptContent(PromptKind.APPROVAL, text.take(4096)),
+            timeoutMs.coerceIn(1, 60_000)) { enabled() && !locked() && isValid() } ?: return false
+        schedule(ticket)
+        return ticket.await().outcome == PromptOutcome.ALLOW_ONCE
+    }
+
     override fun confirm(request: ConfirmRequest): Decision = confirmFor(tasks, null, request)
 
     private fun confirmFor(task: PhoneTasks, sessionId: String?, request: ConfirmRequest,

@@ -8671,6 +8671,18 @@
   "phoneInterruptionAcknowledge": "已核对中断提示",
   "phoneInterruptionRetry": "重试保存或读取",
   "phoneInterruptionActionFailed": "任务记录尚未确认，请重试",
+  "phoneInterruptionBanner": "上次手机任务被中断（{detail}）",
+  "@phoneInterruptionBanner": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneInterruptionBannerShort": "上次手机任务被中断",
+  "phoneInterruptionBannerAction": "查看",
+  "phoneInterruptionOpenSession": "前往该对话",
+  "phoneInterruptionDetailsHeading": "中断时正在执行：",
   "phoneLocalOcrTitle": "文字识别",
   "phoneAutoDismissTitle": "自动点掉弹窗",
   "phoneAutoDismissSummary": "等待页面时自动点掉「跳过」「以后再说」「我知道了」等弹窗，省去问模型。",

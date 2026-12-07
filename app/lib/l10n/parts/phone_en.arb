@@ -635,6 +635,18 @@
   "phoneInterruptionAcknowledge": "I checked the interruption notice",
   "phoneInterruptionRetry": "Retry saving or reading",
   "phoneInterruptionActionFailed": "Task records are not confirmed yet. Please retry.",
+  "phoneInterruptionBanner": "Previous phone task interrupted ({detail})",
+  "@phoneInterruptionBanner": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneInterruptionBannerShort": "Previous phone task interrupted",
+  "phoneInterruptionBannerAction": "Review",
+  "phoneInterruptionOpenSession": "Open chat",
+  "phoneInterruptionDetailsHeading": "Interrupted while running:",
   "@phoneInterruptionHint": {
     "placeholders": {
       "count": {

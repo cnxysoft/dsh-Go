@@ -31,6 +31,9 @@ class PhoneTaskSessions(
         if (state.stopped) task.activeWorker?.interruptCurrent(task.tasks)
     },
     private val journal: PhoneTaskJournal? = null,
+    // Optional on-demand native confirmation when a prior-process interruption batch blocks a call.
+    // Runs outside all registry/task/journal locks; returns true only after acknowledging the batch.
+    private val confirmInterruption: ((PhoneTasks, PhoneTaskJournal.PendingBatch, String, Map<String, Any?>, Long, () -> Boolean) -> Boolean)? = null,
     private val createBackgroundWorker: () -> SerialWorker = { SerialWorker("dsh-phone-background") },
     // Pure in-memory capability/setting snapshot. Never probe a peer or read preferences here.
     private val backgroundCapacity: () -> Int = { 1 },
@@ -81,6 +84,7 @@ class PhoneTaskSessions(
         internal var journalMarked = false
         internal var journalEnded = false
         internal var journalFailed = false
+        internal var shellJournalIndeterminate = false
         var completion: String = "unknown"
             internal set
     }
@@ -333,13 +337,42 @@ class PhoneTaskSessions(
         var prepared: PhoneCore.PreparedCall? = null
         var running = false
         var executionWorker: SerialWorker? = null
+        var shellCallDispatched = false
+        var shellCallDefinite = true
         task.tasks.callStarted()
         try {
             if (replay != null && (task.sessionId != replay.request.session || task.runId != replay.run))
                 return ToolOutput("路线调用身份与原准备不匹配，未执行。", isError = true) // l10n:keep replay result
             if (remainingMs(admission) <= 0) return deadlineOutput()
             val callJournal = if (name == PhoneToolCatalog.APPS) null else journal
-            callJournal?.refusal()?.let { return ToolOutput(it, isError = true) }
+            if (callJournal != null) {
+                val journalRefusal = callJournal.refusal()
+                if (journalRefusal != null) {
+                    val canPrompt = journalRefusal == PhoneTaskJournal.INTERRUPTION_MESSAGE &&
+                        confirmInterruption != null &&
+                        replay == null &&
+                        task.core.rejection(name) == null &&
+                        synchronized(lock) { live(admission) && !blocked(task) && !task.closing }
+                    val resolved = if (canPrompt) {
+                        val timeoutMs = minOf(60_000L, remainingMs(admission))
+                        if (timeoutMs <= 0) false else {
+                            val stillLive = {
+                                synchronized(lock) { live(admission) && !blocked(task) && !task.closing } &&
+                                    remainingMs(admission) > 0
+                            }
+                            callJournal.pendingBatch()?.let { batch ->
+                                confirmInterruption.invoke(task.tasks, batch, name, args, timeoutMs, stillLive)
+                            } == true && callJournal.refusal() == null
+                        }
+                    } else false
+                    if (!resolved) {
+                        if (remainingMs(admission) <= 0) return deadlineOutput()
+                        if (Thread.interrupted()) return stopped()
+                        if (canPrompt && synchronized(lock) { !live(admission) || blocked(task) || task.closing }) return stopped()
+                        return ToolOutput(journalRefusal, isError = true)
+                    }
+                }
+            }
             if (replay == null) task.core.rejection(name)?.let { return it }
             synchronized(lock) {
                 while (task.running && live(admission) && !blocked(task) && !task.closing) {
@@ -419,9 +452,16 @@ class PhoneTaskSessions(
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
                     task.journalRecord = record
                 }
+                val detail = PhoneTaskJournal.Detail(
+                    tool = name,
+                    summary = PhoneTaskJournal.safeSummary(name, args),
+                    sessionId = task.sessionId,
+                )
                 if (!task.journalMarked) {
-                    if (!callJournal.mark(record)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
+                    if (!callJournal.mark(record, detail)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
                     synchronized(lock) { task.journalMarked = true }
+                } else {
+                    callJournal.updateDetail(record, detail)
                 }
                 synchronized(lock) {
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
@@ -476,21 +516,33 @@ class PhoneTaskSessions(
                 executionWorker = lane
                 lane
             }
-            return task.core.call(call, selected, { remainingMs(admission) },
+            if (name == PhoneToolCatalog.ANDROID_SHELL) {
+                shellCallDispatched = true
+                shellCallDefinite = false
+            }
+            val result = task.core.call(call, selected, { remainingMs(admission) },
                 deadlineReached = { admission.expiredAt?.let { it >= deadlineMs(admission) } },
                 deadlineElapsedMs = deadlineMs(admission))
-                .also { result ->
+                .also { out ->
                     directRetry?.let {
                         val action = call.runtimePlan?.steps?.singleOrNull()?.action?.name
                             ?.takeIf { step -> step == PhoneToolCatalog.TAP || step == PhoneToolCatalog.TYPE } ?: name
-                        PhoneOperatorBridge.settleWrite(it, result, action, PhoneScreen.BACKGROUND in call.screens, reportPreflight = false)
+                        PhoneOperatorBridge.settleWrite(it, out, action, PhoneScreen.BACKGROUND in call.screens, reportPreflight = false)
                     }
-                    admission.operatorReceipt?.set(result)
+                    admission.operatorReceipt?.set(out)
                 }
+            if (shellCallDispatched) {
+                shellCallDefinite = remainingMs(admission) > 0 && isDefiniteShellResult(result)
+                if (!shellCallDefinite) synchronized(lock) { task.shellJournalIndeterminate = true }
+            }
+            return result
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return stopped(admission)
         } finally {
+            if (shellCallDispatched && !shellCallDefinite) {
+                synchronized(lock) { task.shellJournalIndeterminate = true }
+            }
             // Core closes dispatched calls; admission failures still own the same prepared skill.
             prepared?.closePlan(if (remainingMs(admission) <= 0) io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.TIMEOUT
                 else io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED, warnings = admission.planWarnings)
@@ -504,6 +556,21 @@ class PhoneTaskSessions(
                 val traceDrained = if (original == null) null else trace?.retainUntilDrained()
                 val drained = {
                     try {
+                        // A pure android_shell call holds no virtual display or per-app lease.
+                        // Once the command completes with a definite result and physically drains,
+                        // clear its journal immediately while task.running still serializes the next call.
+                        // Timed-out/cancelled/transport-lost calls stay armed until turn-end settlement.
+                        val clearShellJournal = synchronized(lock) {
+                            if (journal != null && task.shellOnlyTask && !task.usedNonShell &&
+                                !task.shellJournalIndeterminate &&
+                                task !in backgroundHolders && task.heldApps.isEmpty() &&
+                                task.journalRecord != null && !task.journalFailed &&
+                                !task.closing && !task.cancelling) {
+                                task.journalEnded = true
+                                true
+                            } else false
+                        }
+                        if (clearShellJournal) clearJournal(task)
                         synchronized(lock) {
                             if (completedCall != null && completedCall.borrowedMainForBackgroundOpen &&
                                 (completedCall.backgroundOpenConfirmed || completedCall.planPreflightRejected) &&
@@ -743,11 +810,26 @@ class PhoneTaskSessions(
         }
         return result
     }
+    // Conservatively keep the journal armed when android_shell timed out, was cancelled,
+    // or lost its helper transport after starting (even if the remote command may already have finished).
+    private fun isDefiniteShellResult(output: ToolOutput): Boolean {
+        val obj = runCatching { Json.parse(output.text) as? Map<*, *> }.getOrNull() ?: return false
+        if (obj["started"] != true) return true
+        if (obj["timedOut"] == true || obj["cancelled"] == true) return false
+        if (obj["errorCode"] != null) return false
+        return obj["exitCode"] is Number
+    }
+
     private fun clearJournal(task: Task): Boolean {
         val record = synchronized(lock) { task.journalRecord } ?: return true
         val ok = checkNotNull(journal).clear(record) // Never called under registry/Tasks locks.
         synchronized(lock) {
-            if (ok) { task.journalRecord = null; task.journalMarked = false; task.journalEnded = false }
+            if (ok) {
+                task.journalRecord = null
+                task.journalMarked = false
+                task.journalEnded = false
+                task.shellJournalIndeterminate = false
+            }
             task.journalFailed = !ok
         }
         return ok

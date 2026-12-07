@@ -533,14 +533,44 @@ class A11yKeeperStatus {
   final String command;
 }
 
+/// Best-effort human-readable inspection label for an interrupted prior-process task.
+class PhoneTaskInterruptionDetail {
+  const PhoneTaskInterruptionDetail({this.startedAt, this.tool, this.summary, this.sessionId});
+  final int? startedAt;
+  final String? tool;
+  final String? summary;
+  final String? sessionId;
+
+  static PhoneTaskInterruptionDetail? parse(Object? raw) {
+    if (raw is! Map) return null;
+    final startedAt = raw['startedAt'] is int && (raw['startedAt'] as int) > 0 ? raw['startedAt'] as int : null;
+    final tool = raw['tool'] is String && (raw['tool'] as String).trim().isNotEmpty ? raw['tool'] as String : null;
+    final summary = raw['summary'] is String && (raw['summary'] as String).trim().isNotEmpty
+        ? raw['summary'] as String
+        : null;
+    final sessionId = raw['sessionId'] is String && (raw['sessionId'] as String).trim().isNotEmpty
+        ? raw['sessionId'] as String
+        : null;
+    if (startedAt == null && tool == null && summary == null && sessionId == null) return null;
+    return PhoneTaskInterruptionDetail(startedAt: startedAt, tool: tool, summary: summary, sessionId: sessionId);
+  }
+}
+
 /// Snapshot of the native phone-control module (`status` / status events).
 /// Logical interruption only; never an active task or a physical cleanup receipt.
 class PhoneTaskInterruption {
-  const PhoneTaskInterruption({this.state = 'ready', this.count = 0, this.batchToken, this.error});
+  const PhoneTaskInterruption({
+    this.state = 'ready',
+    this.count = 0,
+    this.batchToken,
+    this.error,
+    this.details = const [],
+  });
   final String state;
   final int count;
   final String? batchToken;
   final String? error;
+  final List<PhoneTaskInterruptionDetail> details;
   bool get visible => state != 'ready' || count > 0;
   bool get canAcknowledge => batchToken != null && (state == 'corrupt' || state == 'ready' && count > 0);
 
@@ -566,7 +596,17 @@ class PhoneTaskInterruption {
         (state == 'error' && error != 'loadFailed' && error != 'writeFailed')) {
       return invalid;
     }
-    return PhoneTaskInterruption(state: state, count: count, batchToken: token as String?, error: error as String?);
+    final rawDetails = raw['details'];
+    final details = rawDetails is List
+        ? rawDetails.map(PhoneTaskInterruptionDetail.parse).whereType<PhoneTaskInterruptionDetail>().toList(growable: false)
+        : const <PhoneTaskInterruptionDetail>[];
+    return PhoneTaskInterruption(
+      state: state,
+      count: count,
+      batchToken: token as String?,
+      error: error as String?,
+      details: details,
+    );
   }
 }
 

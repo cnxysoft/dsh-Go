@@ -28236,6 +28236,36 @@ abstract class L10n {
   /// **'任务记录尚未确认，请重试'**
   String get phoneInterruptionActionFailed;
 
+  /// No description provided for @phoneInterruptionBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次手机任务被中断（{detail}）'**
+  String phoneInterruptionBanner(String detail);
+
+  /// No description provided for @phoneInterruptionBannerShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次手机任务被中断'**
+  String get phoneInterruptionBannerShort;
+
+  /// No description provided for @phoneInterruptionBannerAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看'**
+  String get phoneInterruptionBannerAction;
+
+  /// No description provided for @phoneInterruptionOpenSession.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往该对话'**
+  String get phoneInterruptionOpenSession;
+
+  /// No description provided for @phoneInterruptionDetailsHeading.
+  ///
+  /// In zh, this message translates to:
+  /// **'中断时正在执行：'**
+  String get phoneInterruptionDetailsHeading;
+
   /// No description provided for @phoneLocalOcrTitle.
   ///
   /// In zh, this message translates to:

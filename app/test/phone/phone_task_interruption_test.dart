@@ -1,11 +1,17 @@
 import 'dart:async';
 
 import 'package:dsh_app/phone/phone_channel.dart';
+import 'package:dsh_app/runtime/background_net.dart';
+import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/ui/notify/background_net_host.dart';
+import 'package:dsh_app/ui/phone/android_shell_page.dart';
 import 'package:dsh_app/ui/phone/phone_control_screen.dart';
+import 'package:dsh_app/ui/phone/phone_interruption_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../shell/golden_harness.dart';
 import 'harness.dart';
 import 'support.dart';
 
@@ -102,4 +108,99 @@ void main() {
     expect(native.callsOf('acknowledgeTaskInterruption'), isEmpty);
     expect(find.text('已核对中断提示'), findsOneWidget);
   });
+
+  testWidgets('displays human-readable interruption details on PhoneControlScreen, AndroidShellPage, and chat pill', (
+    tester,
+  ) async {
+    final detailed = {
+      ...interruption(),
+      'details': [
+        {
+          'startedAt': DateTime(2026, 12, 7, 1, 14).millisecondsSinceEpoch,
+          'tool': 'android_shell',
+          'summary': 'ls -la /sdcard',
+          'sessionId': 's1',
+        },
+      ],
+    };
+    final native = FakePhoneNative(status: {...phoneStatus(), 'taskInterruption': detailed});
+    native.onAcknowledgeInterruption = (token) async {
+      expect(token, batch);
+      native.status = {...native.status, 'taskInterruption': interruption(count: 0)};
+      return true;
+    };
+
+    // PhoneControlScreen shows the interrupted timestamp, tool, and command summary.
+    await pumpPhone(tester, const PhoneControlScreen(), native: native);
+    expect(find.textContaining('12-07 01:14'), findsOneWidget);
+    expect(find.textContaining('android_shell（ls -la /sdcard）'), findsOneWidget);
+
+    // AndroidShellPage also surfaces the interruption card.
+    await pumpPhone(tester, const AndroidShellPage(), native: native);
+    expect(find.byKey(const ValueKey('phone-task-interruption')), findsOneWidget);
+    expect(find.textContaining('android_shell（ls -la /sdcard）'), findsOneWidget);
+
+    // Chat-header PhoneInterruptionHost shows the capsule and allows in-place review + unlock.
+    await pumpPhone(tester, const Scaffold(body: PhoneInterruptionHost()), native: native);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('phone-interruption-pill')), findsOneWidget);
+    expect(find.textContaining('android_shell'), findsOneWidget);
+    await tester.tap(find.text('查看'));
+    await settlePhone(tester);
+    expect(find.textContaining('android_shell（ls -la /sdcard）'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('phone-interruption-dialog-confirm')));
+    await settlePhone(tester);
+    expect(native.callsOf('acknowledgeTaskInterruption').single.arguments, {'batchToken': batch});
+    expect(find.byKey(const ValueKey('phone-interruption-pill')), findsNothing);
+  });
+
+  testWidgets('PhoneInterruptionHost stacks below active BackgroundNetHost and skips stale confirm', (tester) async {
+    final detailed = {
+      ...interruption(),
+      'details': [
+        {
+          'startedAt': DateTime(2026, 12, 7, 1, 14).millisecondsSinceEpoch,
+          'tool': 'android_shell',
+          'summary': 'getprop',
+          'sessionId': 's1',
+        },
+      ],
+    };
+    final native = FakePhoneNative(status: {...phoneStatus(), 'taskInterruption': detailed})..install();
+    final runtime = PhoneTestRuntime(const LocalRuntimeState(loaded: true, status: runningRuntime));
+    await tester.pumpWidget(
+      goldenApp(
+        brightness: Brightness.light,
+        home: const Scaffold(
+          body: Stack(children: [BackgroundNetHost(), PhoneInterruptionHost()]),
+        ),
+        overrides: [
+          ...phoneOverrides(runtime),
+          backgroundNetProvider.overrideWith(() => _FixedBackgroundNet(BackgroundNetReason.blocked)),
+        ],
+      ),
+    );
+    await settlePhone(tester);
+    await tester.pump();
+    final netRect = tester.getRect(find.byKey(const ValueKey('background-net-glyph')));
+    final interruptionRect = tester.getRect(find.byKey(const ValueKey('phone-interruption-pill')));
+    expect(interruptionRect.top, greaterThanOrEqualTo(netRect.bottom));
+
+    // Open dialog, clear batch externally before confirming -> must bail out without stale RPC.
+    await tester.tap(find.byKey(const ValueKey('phone-interruption-action')));
+    await settlePhone(tester);
+    native.push({...native.status, 'taskInterruption': interruption(count: 0)});
+    await settlePhone(tester);
+    await tester.tap(find.byKey(const ValueKey('phone-interruption-dialog-confirm')));
+    await settlePhone(tester);
+    expect(native.callsOf('acknowledgeTaskInterruption'), isEmpty);
+  });
+}
+
+class _FixedBackgroundNet extends BackgroundNetController {
+  _FixedBackgroundNet(this._reason);
+  final BackgroundNetReason? _reason;
+
+  @override
+  BackgroundNetReason? build() => _reason;
 }

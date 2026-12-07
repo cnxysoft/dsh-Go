@@ -13,7 +13,7 @@ class PhoneTaskJournalTest {
         var writes = 0
         fun commit(next: String): Boolean { writes++; if (fail) return false; value = next; return true }
     }
-    private fun journal(store: Store, process: String = processA) = PhoneTaskJournal({ store.value }, store::commit, process) { 1234 }
+    private fun journal(store: Store, process: String = processA) = PhoneTaskJournal({ store.value }, store::commit, process, clock = { 1234L })
     private fun record(journal: PhoneTaskJournal) = journal.record((PhoneTasks().begin() as PhoneTasks.Begin.Go).owner)
 
     @Test fun reconstructedProcessRequiresExplicitAckWithoutReplayingOrPersistingPayload() {
@@ -102,5 +102,67 @@ class PhoneTaskJournalTest {
         assertEquals(256, b.status()["count"])
         assertTrue(b.acknowledge(b.status()["batchToken"] as String))
         assertTrue(b.mark(record(b)))
+    }
+
+    @Test fun sidecarDetailsSurviveRestartAndNeverAlterCoreRecordsSchema() {
+        val disk = Store()
+        var detailsJson: String? = null
+        val a = PhoneTaskJournal(
+            { disk.value }, disk::commit, processA, { 1700000000000L },
+            readDetails = { detailsJson }, commitDetails = { detailsJson = it },
+        )
+        val r = record(a)
+        assertTrue(a.mark(r, PhoneTaskJournal.Detail(tool = "android_shell", summary = "ls\n  /sdcard", sessionId = "s1")))
+        // Core records schema remains strictly identical to upstream.
+        val row = ((Json.parse(disk.value!!) as Map<*, *>)["records"] as List<*>).single() as Map<*, *>
+        assertEquals(setOf("token", "processInstance", "taskId", "lifecycle", "startedAt"), row.keys)
+
+        val b = PhoneTaskJournal(
+            { disk.value }, disk::commit, processB, { 1700000001000L },
+            readDetails = { detailsJson }, commitDetails = { detailsJson = it },
+        )
+        assertEquals(PhoneTaskJournal.INTERRUPTION_MESSAGE, b.refusal())
+        val pending = checkNotNull(b.pendingBatch())
+        assertEquals(1, pending.count)
+        assertEquals("android_shell", pending.items.single().tool)
+        assertEquals("ls /sdcard", pending.items.single().summary)
+        assertEquals("s1", pending.items.single().sessionId)
+        assertEquals(1700000000000L, pending.items.single().startedAt)
+        assertTrue(b.acknowledge(pending.batchToken))
+        assertNull(b.pendingBatch())
+        assertEquals(emptyMap<String, Any?>(), Json.parse(detailsJson!!))
+    }
+
+    @Test fun corruptSidecarDetailsNeverCorruptCoreRecords() {
+        val disk = Store()
+        val a = PhoneTaskJournal({ disk.value }, disk::commit, processA, { 5678L })
+        assertTrue(a.mark(record(a)))
+        val b = PhoneTaskJournal(
+            { disk.value }, disk::commit, processB, { 9999L },
+            readDetails = { "{broken-json" }, commitDetails = {},
+        )
+        assertEquals(PhoneTaskJournal.INTERRUPTION_MESSAGE, b.refusal())
+        assertEquals("ready", b.status()["state"])
+        assertEquals(1, b.status()["count"])
+        assertEquals(5678L, checkNotNull(b.pendingBatch()).items.single().startedAt)
+    }
+
+    @Test fun safeSummaryRedactsTypedTextShellArgumentsAndUrlSecrets() {
+        assertNull(PhoneTaskJournal.safeSummary(PhoneToolCatalog.TYPE, mapOf("text" to "hunter2-otp-991823")))
+        assertEquals(
+            "curl",
+            PhoneTaskJournal.safeSummary(
+                PhoneToolCatalog.ANDROID_SHELL,
+                mapOf("command" to "API_KEY=sk-secret nohup /system/bin/curl -H 'Authorization: Bearer tok' https://api.example.com?key=secret"),
+            ),
+        )
+        assertEquals(
+            "https://example.com",
+            PhoneTaskJournal.safeSummary(
+                PhoneToolCatalog.OPEN,
+                mapOf("url" to "https://user:pass@example.com/oauth/callback?code=secret#frag"),
+            ),
+        )
+        assertEquals("WeChat", PhoneTaskJournal.safeSummary(PhoneToolCatalog.OPEN, mapOf("app" to "WeChat")))
     }
 }

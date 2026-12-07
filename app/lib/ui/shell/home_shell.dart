@@ -32,6 +32,7 @@ import '../notify/chat_alert_host.dart';
 import '../notify/voice_model_host.dart';
 import '../plugins/plugins_screen.dart';
 import '../pets/pet_settings_page.dart';
+import '../phone/phone_interruption_banner.dart';
 import '../phone/phone_stop_watcher.dart';
 import '../phone/system_actions_host.dart';
 import '../remote/host_switcher.dart' show showHostSheet;
@@ -362,9 +363,10 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                       ChatAlertHost(onReveal: _revealChat),
                       // Background running cut off by the phone, or on HarmonyOS suspended with the app:
                       // one line under the header (draws nothing here).
-                      if (ref.watch(androidSystemFeaturesProvider))
-                        const BackgroundNetHost()
-                      else ...[
+                      if (ref.watch(androidSystemFeaturesProvider)) ...[
+                        const BackgroundNetHost(),
+                        const PhoneInterruptionHost(),
+                      ] else ...[
                         const BackgroundPauseHost(),
                         if (ref.watch(operatingSystemProvider) == 'ohos') ...[
                           // 系统操作: its session and a handoff's prompt (draws nothing here).

@@ -2341,9 +2341,156 @@ class PhoneTaskSessionsTest {
         assertTrue(shellCall.isError) // No synthetic executor installed; admission still tracked the tool.
         val record = task("A")
         assertTrue(sessions.isShellOnly(record))
+        // Completed pure android_shell call must already have cleared its journal before run-end.
+        assertEquals(0, journalCount())
         assertFalse(invoke("A").isError)
         assertFalse(sessions.isShellOnly(record))
         end("A")
+    }
+
+    @Test fun pureAndroidShellMarksWhileInFlightAndClearsImmediatelyOnReturn() {
+        var inFlightCount = -1
+        val shellEnv = object : PhoneEnv by env {
+            override fun androidShell(): PhoneShellExecutor = PhoneShellExecutor { _, command, _, _, _ ->
+                inFlightCount = journalCount()
+                mapOf(
+                    "started" to true,
+                    "backend" to "root",
+                    "uid" to 0,
+                    "exitCode" to 0,
+                    "stdout" to "ok: $command",
+                    "stderr" to "",
+                    "timedOut" to false,
+                    "cancelled" to false,
+                    "truncated" to false,
+                    "errorCode" to null,
+                )
+            }
+        }
+        val localLegacy = PhoneTasks(clock = ::taskClock, idSource = ids::incrementAndGet)
+        val localSessions = PhoneTaskSessions(
+            time::get, ids::incrementAndGet,
+            { tasks, _ -> PhoneCore(shellEnv, tasks, ActionLog(), worker) },
+            localLegacy, PhoneCore(shellEnv, localLegacy, ActionLog(), worker),
+            journal = journal,
+        )
+        val call1 = localSessions.run(
+            localSessions.admit(PhoneCaller("S1", "1", "c1", runLifecycle = 1)),
+            PhoneToolCatalog.ANDROID_SHELL,
+            mapOf("command" to "id"),
+        )
+        assertFalse(call1.isError)
+        assertEquals(1, inFlightCount)
+        assertEquals(0, journalCount())
+
+        // A second pure android_shell call in the same active turn marks and clears again cleanly.
+        inFlightCount = -1
+        val call2 = localSessions.run(
+            localSessions.admit(PhoneCaller("S1", "1", "c2", runLifecycle = 1)),
+            PhoneToolCatalog.ANDROID_SHELL,
+            mapOf("command" to "uname -a"),
+        )
+        assertFalse(call2.isError)
+        assertEquals(1, inFlightCount)
+        assertEquals(0, journalCount())
+        localSessions.admitEnd("S1", "1")?.let(localSessions::settleEnd)
+    }
+
+    @Test fun timedOutAndTransportLostAndroidShellKeepsJournalUntilTurnEnd() {
+        var response: Map<String, Any?> = mapOf(
+            "started" to true,
+            "backend" to "root",
+            "uid" to 0,
+            "exitCode" to null,
+            "stdout" to "",
+            "stderr" to "",
+            "timedOut" to true,
+            "cancelled" to false,
+            "truncated" to false,
+            "errorCode" to "timeout",
+        )
+        val shellEnv = object : PhoneEnv by env {
+            override fun androidShell(): PhoneShellExecutor = PhoneShellExecutor { _, _, _, _, _ -> response }
+        }
+        val localLegacy = PhoneTasks(clock = ::taskClock, idSource = ids::incrementAndGet)
+        val localSessions = PhoneTaskSessions(
+            time::get, ids::incrementAndGet,
+            { tasks, _ -> PhoneCore(shellEnv, tasks, ActionLog(), worker) },
+            localLegacy, PhoneCore(shellEnv, localLegacy, ActionLog(), worker),
+            journal = journal,
+        )
+        val timedOutCall = localSessions.run(
+            localSessions.admit(PhoneCaller("S1", "1", "c1", runLifecycle = 1)),
+            PhoneToolCatalog.ANDROID_SHELL,
+            mapOf("command" to "sleep 60"),
+        )
+        assertTrue(timedOutCall.isError)
+        assertEquals(1, journalCount())
+
+        // A subsequent definite android_shell call in the same turn must not erase the indeterminate record.
+        response = mapOf(
+            "started" to true,
+            "backend" to "root",
+            "uid" to 0,
+            "exitCode" to 0,
+            "stdout" to "ok",
+            "stderr" to "",
+            "timedOut" to false,
+            "cancelled" to false,
+            "truncated" to false,
+            "errorCode" to null,
+        )
+        val followUp = localSessions.run(
+            localSessions.admit(PhoneCaller("S1", "1", "c2", runLifecycle = 1)),
+            PhoneToolCatalog.ANDROID_SHELL,
+            mapOf("command" to "getprop ro.build.version.release"),
+        )
+        assertFalse(followUp.isError)
+        assertEquals(1, journalCount())
+
+        localSessions.admitEnd("S1", "1")?.let(localSessions::settleEnd)
+        assertEquals(0, journalCount())
+    }
+
+    @Test fun confirmInterruptionUnblocksWhenAcceptedAndSkipsPromptOnRejectedTool() {
+        val old = PhoneTaskJournal({ journalBytes }, { journalBytes = it; true }, "00000000-0000-4000-8000-000000000001")
+        assertTrue(old.mark(old.record((PhoneTasks().begin() as PhoneTasks.Begin.Go).owner)))
+
+        var allow = false
+        var promptCalls = 0
+        var seenCount = 0
+        var seenTimeout = 0L
+        val localLegacy = PhoneTasks(clock = ::taskClock, idSource = ids::incrementAndGet)
+        val localSessions = PhoneTaskSessions(
+            time::get, ids::incrementAndGet,
+            { tasks, _ -> PhoneCore(env, tasks, ActionLog(), worker) },
+            localLegacy, PhoneCore(env, localLegacy, ActionLog(), worker),
+            journal = journal,
+            confirmInterruption = { _, batch, _, _, timeoutMs, stillLive ->
+                promptCalls++
+                seenCount = batch.count
+                seenTimeout = timeoutMs
+                if (allow && stillLive()) journal.acknowledge(batch.batchToken) else false
+            },
+        )
+        // Unknown tool must fail closed without prompting the user.
+        val unknown = localSessions.run(localSessions.admit(null), "not_a_real_tool", emptyMap())
+        assertTrue(unknown.isError)
+        assertEquals(PhoneTaskJournal.INTERRUPTION_MESSAGE, unknown.text)
+        assertEquals(0, promptCalls)
+
+        val denied = localSessions.run(localSessions.admit(null, parentDeadlineMs = time.get() + 5_000L), PhoneToolCatalog.SCREEN, emptyMap())
+        assertTrue(denied.isError)
+        assertEquals(PhoneTaskJournal.INTERRUPTION_MESSAGE, denied.text)
+        assertEquals(1, promptCalls)
+        assertEquals(1, seenCount)
+        assertEquals(5_000L, seenTimeout)
+
+        allow = true
+        val allowed = localSessions.run(localSessions.admit(null), PhoneToolCatalog.SCREEN, emptyMap())
+        assertFalse(allowed.isError)
+        assertEquals(2, promptCalls)
+        localSessions.retire()
     }
 
 }

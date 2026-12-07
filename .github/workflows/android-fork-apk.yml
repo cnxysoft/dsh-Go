@@ -49,7 +49,7 @@ jobs:
         run: >-
           ./gradlew --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
           --tests '*.PhoneAndroidShellTest' --tests '*.phone.shell.*' --tests '*.RootBackendTest'
-          --tests '*.PhoneToolSchemaTest' --tests '*.PhoneTaskSessionsTest' --tests '*.PhoneCallerTest' --tests '*.LocalPromptReceiptsTest' --tests '*.LauncherManifestTest' --tests '*.ChrootLaunchTest' --tests '*.PerformanceRulesTest' --tests '*.RuntimeWakePolicyTest' --tests '*.ScheduleAlarmCoordinatorTest' --tests '*.PrivilegedProcessCompatTest' --tests '*.NotifyChimePolicyTest'
+          --tests '*.PhoneToolSchemaTest' --tests '*.PhoneTaskSessionsTest' --tests '*.PhoneTaskJournalTest' --tests '*.PhoneCallerTest' --tests '*.LocalPromptReceiptsTest' --tests '*.LauncherManifestTest' --tests '*.ChrootLaunchTest' --tests '*.PerformanceRulesTest' --tests '*.RuntimeWakePolicyTest' --tests '*.ScheduleAlarmCoordinatorTest' --tests '*.PrivilegedProcessCompatTest' --tests '*.NotifyChimePolicyTest'
       - name: Install widget-test fonts
         run: |
           dir="$RUNNER_TEMP/dsh-test-fonts"
@@ -63,7 +63,7 @@ jobs:
         working-directory: app
         run: |
           flutter analyze --no-pub lib/plugins/seams lib/ui/plugins/config lib/ui/plugins/islands lib/feel/feel.dart lib/notify/notify_channel.dart lib/state/notify_state.dart lib/ui/settings/notification_settings.dart test/plugins/seams/seat_inventory_test.dart test/plugin_config/plugin_config_page_test.dart test/feel/feel_test.dart test/notify/support.dart
-          flutter test --no-pub test/phone/android_shell test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart test/speech/speech_out_test.dart test/companion/companion_voice_test.dart test/plugins/seams/seat_inventory_test.dart test/plugins/seams/issue44_schema_routing_test.dart test/plugins/seams/wave7_schema_routing_boundaries_test.dart test/plugins/seams/add6_schema_fallback_test.dart test/plugin_config/plugin_config_page_test.dart test/plugin_config/plugin_config_web_jump_test.dart test/plugin_config/plugin_config_r7_widgets_test.dart test/plugins/islands/island_view_test.dart test/plugins/islands/island_logic_test.dart test/plugins/islands/island_view_target_test.dart test/web/web_open_settings_test.dart test/state/android_features_test.dart test/feel/feel_test.dart test/launch/whale_motion_test.dart test/launch/launch_cold_test.dart test/notify
+          flutter test --no-pub test/phone/android_shell test/phone/phone_task_interruption_test.dart test/chat/artifact_card_test.dart test/chat/artifact_local_fallback_test.dart test/speech/speech_out_test.dart test/companion/companion_voice_test.dart test/plugins/seams/seat_inventory_test.dart test/plugins/seams/issue44_schema_routing_test.dart test/plugins/seams/wave7_schema_routing_boundaries_test.dart test/plugins/seams/add6_schema_fallback_test.dart test/plugin_config/plugin_config_page_test.dart test/plugin_config/plugin_config_web_jump_test.dart test/plugin_config/plugin_config_r7_widgets_test.dart test/plugins/islands/island_view_test.dart test/plugins/islands/island_logic_test.dart test/plugins/islands/island_view_target_test.dart test/web/web_open_settings_test.dart test/state/android_features_test.dart test/feel/feel_test.dart test/launch/whale_motion_test.dart test/launch/launch_cold_test.dart test/notify
 
   runtime:
     runs-on: ubuntu-24.04

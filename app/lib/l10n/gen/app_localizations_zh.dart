@@ -15239,6 +15239,23 @@ class L10nZh extends L10n {
   String get phoneInterruptionActionFailed => '任务记录尚未确认，请重试';
 
   @override
+  String phoneInterruptionBanner(String detail) {
+    return '上次手机任务被中断（$detail）';
+  }
+
+  @override
+  String get phoneInterruptionBannerShort => '上次手机任务被中断';
+
+  @override
+  String get phoneInterruptionBannerAction => '查看';
+
+  @override
+  String get phoneInterruptionOpenSession => '前往该对话';
+
+  @override
+  String get phoneInterruptionDetailsHeading => '中断时正在执行：';
+
+  @override
   String get phoneLocalOcrTitle => '文字识别';
 
   @override

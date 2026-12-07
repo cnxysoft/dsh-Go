@@ -88,6 +88,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         read = { app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE).getString("records", null) },
         commit = { value -> app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE)
             .edit().putString("records", value).commit() },
+        readDetails = { app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE).getString("details", null) },
+        commitDetails = { value -> app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE)
+            .edit().putString("details", value).commit() },
     )
 
     val tasks = PhoneTasks(clock = SystemClock::elapsedRealtime, idSource = taskIds::incrementAndGet)
@@ -240,6 +243,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             if (Looper.myLooper() == Looper.getMainLooper()) cleanupIo.execute(action) else action()
         },
         journal = taskJournal,
+        confirmInterruption = ::confirmInterruptedBatch,
         trace = trace,
         backgroundCapacity = { background.parallelism().effectiveLimit },
         recoveryReady = { isEnabled() && !isLocked() },
@@ -1047,7 +1051,50 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
 
     fun acknowledgeTaskInterruption(batchToken: String): Boolean =
-        taskJournal.acknowledge(batchToken).also { emitStatus() }
+        taskJournal.acknowledge(batchToken).also {
+            prompts.check()
+            emitStatus()
+        }
+
+    private fun confirmInterruptedBatch(
+        owner: PhoneTasks,
+        batch: PhoneTaskJournal.PendingBatch,
+        toolName: String,
+        args: Map<String, Any?>,
+        timeoutMs: Long,
+        stillLive: () -> Boolean,
+    ): Boolean {
+        val text = formatInterruptionPrompt(batch, toolName, args)
+        val accepted = prompts.confirmInterruption(owner, text, timeoutMs) {
+            stillLive() && taskJournal.pendingBatch()?.batchToken == batch.batchToken
+        }
+        return accepted && stillLive() && acknowledgeTaskInterruption(batch.batchToken)
+    }
+
+    private fun formatInterruptionPrompt(batch: PhoneTaskJournal.PendingBatch, toolName: String, args: Map<String, Any?>): String {
+        val en = AppStrings.isEnglish(app)
+        val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+        val lines = batch.items.take(3).map { item ->
+            val time = if (item.startedAt > 0) fmt.format(java.util.Date(item.startedAt)) else null
+            val parts = listOfNotNull(time, item.tool, item.summary?.let { "($it)" })
+            "• " + (parts.takeIf { it.isNotEmpty() }?.joinToString(" · ") ?: if (en) "Unfinished task" else "未保存结束状态的任务")
+        }
+        val nextSummary = PhoneTaskJournal.safeSummary(toolName, args)
+        val nextAction = if (nextSummary != null) "$toolName ($nextSummary)" else toolName
+        return if (en) {
+            buildString {
+                append("Previous phone task was interrupted (${batch.count}); its side effects may have already occurred:\n")
+                if (lines.isNotEmpty()) { append(lines.joinToString("\n")); append("\n") }
+                append("\nTap \"Allow once\" to acknowledge and continue running: $nextAction")
+            }
+        } else {
+            buildString {
+                append("上次有 ${batch.count} 个手机任务被中断，操作可能已经生效：\n")
+                if (lines.isNotEmpty()) { append(lines.joinToString("\n")); append("\n") }
+                append("\n点击「允许一次」表示已知悉并继续执行本次调用：$nextAction")
+            }
+        }
+    }
 
     fun retryTaskInterruptionStorage(): Boolean = sessions.retryJournalStorage().also { emitStatus() }
 

@@ -864,6 +864,18 @@
   "phoneInterruptionAcknowledge": "已核对中断提示",
   "phoneInterruptionRetry": "重试保存或读取",
   "phoneInterruptionActionFailed": "任务记录尚未确认，请重试",
+  "phoneInterruptionBanner": "上次手机任务被中断（{detail}）",
+  "@phoneInterruptionBanner": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneInterruptionBannerShort": "上次手机任务被中断",
+  "phoneInterruptionBannerAction": "查看",
+  "phoneInterruptionOpenSession": "前往该对话",
+  "phoneInterruptionDetailsHeading": "中断时正在执行：",
   "@phoneInterruptionHint": {
     "placeholders": {
       "count": {

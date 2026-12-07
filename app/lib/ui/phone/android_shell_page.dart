@@ -13,6 +13,7 @@ import '../common/list_page_row.dart';
 import '../common/risk_notice.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
+import 'phone_interruption_banner.dart';
 import 'phone_widgets.dart';
 
 String androidShellErrorText(L10n l10n, String code) => switch (code) {
@@ -63,6 +64,7 @@ class _AndroidShellPageState extends ConsumerState<AndroidShellPage> {
   bool _loading = true;
   bool _busy = false;
   bool _stopping = false;
+  bool _interruptionBusy = false;
   String? _errorCode;
   int _read = 0;
   int _operation = 0;
@@ -262,6 +264,16 @@ class _AndroidShellPageState extends ConsumerState<AndroidShellPage> {
     await _run(() => onSelected(picked));
   }
 
+  Future<void> _acknowledgeInterruption(PhoneTaskInterruption interruption) async {
+    if (_interruptionBusy) return;
+    setState(() => _interruptionBusy = true);
+    try {
+      await runPhoneInterruptionAction(context, ref, interruption);
+    } finally {
+      if (mounted) setState(() => _interruptionBusy = false);
+    }
+  }
+
   /// Stop remains available while a pairing/connection request is pending.
   Future<void> _stop() async {
     if (_stopping) return;
@@ -333,6 +345,14 @@ class _AndroidShellPageState extends ConsumerState<AndroidShellPage> {
       children: [
         PhoneNote(tone: NoteTone.warn, text: _confirmationBanner(l10n)),
         if (!phone.status.enabled) PhoneNote(text: l10n.androidShellMasterOff),
+        if (phone.status.taskInterruption.visible)
+          PhoneTaskInterruptionCard(
+            margin: _margin,
+            interruption: phone.status.taskInterruption,
+            ready: phone.loaded && phone.status.ready,
+            busy: _interruptionBusy,
+            onAction: () => unawaited(_acknowledgeInterruption(phone.status.taskInterruption)),
+          ),
         ListPageCard(
           margin: _margin,
           children: [

@@ -33,6 +33,7 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'action_log_page.dart';
+import 'phone_interruption_banner.dart';
 import 'android_shell_page.dart';
 import 'a11y_restore_sheet.dart';
 import 'always_allow_page.dart';
@@ -400,34 +401,11 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
           ),
         if (status.taskInterruption.visible) ...[
           const SizedBox(height: 12),
-          ListPageCard(
-            children: [
-              ListPageRow(
-                key: const ValueKey('phone-task-interruption'),
-                icon: AppIcons.paused,
-                title: l10n.phoneInterruptionTitle,
-                subtitle: status.taskInterruption.state == 'loading'
-                    ? l10n.phoneInterruptionLoading
-                    : status.taskInterruption.state == 'corrupt'
-                    ? l10n.phoneInterruptionCorrupt
-                    : status.taskInterruption.state == 'error'
-                    ? l10n.phoneInterruptionStorageError
-                    : l10n.phoneInterruptionHint(status.taskInterruption.count),
-                trailing: status.taskInterruption.state == 'loading'
-                    ? null
-                    : FixButton(
-                        key: const ValueKey('phone-task-interruption-action'),
-                        label: status.taskInterruption.state == 'corrupt'
-                            ? l10n.phoneInterruptionRebuild
-                            : status.taskInterruption.canAcknowledge
-                            ? l10n.phoneInterruptionAcknowledge
-                            : l10n.phoneInterruptionRetry,
-                        onPressed: !ready || _interruptionBusy
-                            ? null
-                            : () => _taskInterruptionAction(status.taskInterruption.batchToken),
-                      ),
-              ),
-            ],
+          PhoneTaskInterruptionCard(
+            interruption: status.taskInterruption,
+            ready: ready,
+            busy: _interruptionBusy,
+            onAction: () => _taskInterruptionAction(status.taskInterruption.batchToken),
           ),
         ],
         if (task.active) ...[
