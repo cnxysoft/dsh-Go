@@ -173,6 +173,36 @@ class RuntimeWakePolicyTest {
     }
 
     @Test
+    fun `handheld gyro probe ignores stationary desk and single bump, detects handheld micro-motion`() {
+        val desk = HandheldMotionDetector(isGyroscope = true)
+        repeat(10) { assertFalse(desk.onSample(0.002f, -0.003f, 0.001f)) }
+        assertFalse(desk.detected)
+
+        val singleBump = HandheldMotionDetector(isGyroscope = true)
+        assertFalse(singleBump.onSample(0.08f, 0f, 0f))
+        repeat(5) { assertFalse(singleBump.onSample(0.001f, 0.001f, 0.001f)) }
+        assertFalse(singleBump.detected)
+
+        val handheld = HandheldMotionDetector(isGyroscope = true)
+        assertFalse(handheld.onSample(0.05f, 0f, 0f))
+        assertTrue(handheld.onSample(0f, 0.05f, 0f))
+        assertTrue(handheld.detected)
+    }
+
+    @Test
+    fun `handheld accelerometer fallback detects delta motion and ignores flat rest`() {
+        val flat = HandheldMotionDetector(isGyroscope = false)
+        repeat(8) { assertFalse(flat.onSample(0.01f, 0.02f, 9.81f)) }
+        assertFalse(flat.detected)
+
+        val handheld = HandheldMotionDetector(isGyroscope = false)
+        assertFalse(handheld.onSample(0.0f, 4.0f, 8.9f))
+        assertFalse(handheld.onSample(0.3f, 4.1f, 8.9f))
+        assertTrue(handheld.onSample(0.0f, 4.4f, 8.9f))
+        assertTrue(handheld.detected)
+    }
+
+    @Test
     fun `dims foreground screen only while keep-screen-on and dim-when-idle are both active and elapsed`() {
         assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(false, true, 60_000L, 45_000L))
         assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(true, false, 60_000L, 45_000L))

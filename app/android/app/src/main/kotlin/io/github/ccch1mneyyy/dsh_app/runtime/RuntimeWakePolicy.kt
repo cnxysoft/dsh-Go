@@ -129,8 +129,14 @@ internal object RuntimeWakePolicy {
     /** Minimum idle-dim delay (ms) before dimming the foreground window while keeping it awake. */
     const val MIN_IDLE_DIM_DELAY_MS = 15_000L
 
-    /** Maximum idle-dim delay (ms) so long system timeouts still dim promptly for OLED protection. */
+    /** Maximum idle-dim delay (ms) so long system timeouts still dim promptly for OLED protection once unattended. */
     const val MAX_IDLE_DIM_DELAY_MS = 45_000L
+
+    /** Brief zero-permission sensor window (ms) before dimming to check if the phone is held in hand. */
+    const val HANDHELD_PROBE_WINDOW_MS = 1_500L
+
+    /** Minimum throttle interval (ms) for resetting the idle-dim timer on stateless scroll-wheel events. */
+    const val SCROLL_WHEEL_RESET_THROTTLE_MS = 1_000L
 
     /** Computes the idle-dim delay (~3/4 of the system screen-off timeout, clamped to 15–45 s). */
     fun computeIdleDimDelayMs(systemScreenOffTimeoutMs: Long): Long {
@@ -145,4 +151,43 @@ internal object RuntimeWakePolicy {
         idleElapsedMs: Long,
         dimDelayMs: Long,
     ): Boolean = keepScreenOn && dimWhenIdle && dimDelayMs > 0L && idleElapsedMs >= dimDelayMs
+}
+
+/**
+ * Pure-Kotlin handheld micro-motion detector used only during the brief [RuntimeWakePolicy.HANDHELD_PROBE_WINDOW_MS]
+ * window right before idle-dimming. Requires at least [REQUIRED_HITS] samples above threshold to ignore a single bump.
+ */
+internal class HandheldMotionDetector(private val isGyroscope: Boolean) {
+    private var hits = 0
+    private var hasPrev = false
+    private var prevX = 0f
+    private var prevY = 0f
+    private var prevZ = 0f
+
+    val detected: Boolean get() = hits >= REQUIRED_HITS
+
+    fun onSample(x: Float, y: Float, z: Float): Boolean {
+        if (detected) return true
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return false
+        if (isGyroscope) {
+            val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble())
+            if (mag >= GYRO_RAD_PER_SEC_THRESHOLD) hits++
+        } else {
+            if (hasPrev) {
+                val dx = x - prevX
+                val dy = y - prevY
+                val dz = z - prevZ
+                val delta = kotlin.math.sqrt((dx * dx + dy * dy + dz * dz).toDouble())
+                if (delta >= ACCEL_DELTA_THRESHOLD) hits++
+            }
+            prevX = x; prevY = y; prevZ = z; hasPrev = true
+        }
+        return detected
+    }
+
+    companion object {
+        const val REQUIRED_HITS = 2
+        const val GYRO_RAD_PER_SEC_THRESHOLD = 0.045
+        const val ACCEL_DELTA_THRESHOLD = 0.25
+    }
 }

@@ -9,6 +9,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -18,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -37,6 +42,7 @@ import io.github.ccch1mneyyy.dsh_app.remote.RemoteBackgroundService
 import io.github.ccch1mneyyy.dsh_app.runtime.AndroidBackgroundProtection
 import io.github.ccch1mneyyy.dsh_app.runtime.DshService
 import io.github.ccch1mneyyy.dsh_app.runtime.ForegroundKeepScreenMode
+import io.github.ccch1mneyyy.dsh_app.runtime.HandheldMotionDetector
 import io.github.ccch1mneyyy.dsh_app.runtime.LaunchStart
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeWakePolicy
 import io.github.ccch1mneyyy.dsh_app.text.CachedTextActions
@@ -56,12 +62,21 @@ class MainActivity : FlutterActivity() {
     private var keepScreenHeld = false
     private var screenDimmed = false
     private var dimTimerScheduled = false
+    private var touchActive = false
+    private var lastActivityResetAtMs = 0L
+    private var handheldProbeListener: SensorEventListener? = null
     private val dimMain = Handler(Looper.getMainLooper())
+    private val handheldProbeTimeout = Runnable { finishHandheldProbe(handheld = false) }
     private val dimRunnable = Runnable {
         dimTimerScheduled = false
-        if (started && inForeground && keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
-            setWindowDimmed(true)
+        if (!started || !inForeground || !keepScreenHeld || !AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
+            return@Runnable
         }
+        if (touchActive) {
+            scheduleDimTimer()
+            return@Runnable
+        }
+        startHandheldProbeBeforeDim()
     }
 
     /**
@@ -148,12 +163,52 @@ class MainActivity : FlutterActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (screenDimmed) setWindowDimmed(false)
-        if (keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
-            if (ev?.actionMasked == MotionEvent.ACTION_DOWN || ev?.actionMasked == MotionEvent.ACTION_UP || !dimTimerScheduled) {
-                scheduleDimTimer()
+        when (ev?.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Pause the dim countdown while a finger is on the screen (zero timer churn during ACTION_MOVE).
+                touchActive = true
+                pauseDimTimerForTouch()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touchActive = false
+                if (keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
+                    scheduleDimTimer()
+                }
+            }
+            else -> {
+                // ACTION_MOVE / pointer events while touchActive stay timer-free; only cancel a stray probe if any.
+                if (handheldProbeListener != null) cancelHandheldProbe()
             }
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
+        if (ev?.actionMasked == MotionEvent.ACTION_SCROLL) onForegroundUserActivity(throttled = true)
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
+        if (event?.action == KeyEvent.ACTION_DOWN) onForegroundUserActivity(throttled = false)
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun pauseDimTimerForTouch() {
+        cancelHandheldProbe()
+        dimMain.removeCallbacks(dimRunnable)
+        dimTimerScheduled = false
+    }
+
+    private fun onForegroundUserActivity(throttled: Boolean) {
+        if (screenDimmed) setWindowDimmed(false)
+        if (handheldProbeListener != null) cancelHandheldProbe()
+        if (touchActive || !keepScreenHeld || !AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) return
+        val now = SystemClock.elapsedRealtime()
+        if (throttled && dimTimerScheduled && now - lastActivityResetAtMs < RuntimeWakePolicy.SCROLL_WHEEL_RESET_THROTTLE_MS) {
+            return
+        }
+        lastActivityResetAtMs = now
+        scheduleDimTimer()
     }
 
     private fun readSystemScreenOffTimeoutMs(): Long = runCatching {
@@ -170,13 +225,64 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun scheduleDimTimer() {
+        cancelHandheldProbe()
         dimMain.removeCallbacks(dimRunnable)
         dimTimerScheduled = true
         val delay = RuntimeWakePolicy.computeIdleDimDelayMs(readSystemScreenOffTimeoutMs())
         dimMain.postDelayed(dimRunnable, delay)
     }
 
+    private fun startHandheldProbeBeforeDim() {
+        cancelHandheldProbe()
+        val mgr = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val gyro = mgr?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        val sensor = gyro ?: mgr?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (mgr == null || sensor == null) {
+            setWindowDimmed(true)
+            return
+        }
+        val detector = HandheldMotionDetector(isGyroscope = gyro != null)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (handheldProbeListener !== this) return
+                val v = event.values
+                if (v.size >= 3 && detector.onSample(v[0], v[1], v[2])) {
+                    finishHandheldProbe(handheld = true)
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        val registered = runCatching {
+            mgr.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI, dimMain)
+        }.getOrDefault(false)
+        if (!registered) {
+            setWindowDimmed(true)
+            return
+        }
+        handheldProbeListener = listener
+        dimMain.postDelayed(handheldProbeTimeout, RuntimeWakePolicy.HANDHELD_PROBE_WINDOW_MS)
+    }
+
+    private fun finishHandheldProbe(handheld: Boolean) {
+        if (handheldProbeListener == null) return
+        cancelHandheldProbe()
+        if (!started || !inForeground || !keepScreenHeld || !AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle) {
+            return
+        }
+        if (handheld || touchActive) scheduleDimTimer() else setWindowDimmed(true)
+    }
+
+    private fun cancelHandheldProbe() {
+        dimMain.removeCallbacks(handheldProbeTimeout)
+        val listener = handheldProbeListener ?: return
+        handheldProbeListener = null
+        val mgr = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        runCatching { mgr?.unregisterListener(listener) }
+    }
+
     private fun cancelDimAndRestore() {
+        touchActive = false
+        cancelHandheldProbe()
         dimMain.removeCallbacks(dimRunnable)
         dimTimerScheduled = false
         setWindowDimmed(false)
@@ -248,9 +354,10 @@ class MainActivity : FlutterActivity() {
         } else if (!keep) {
             // Stay dimmed until the system sleeps instead of flashing bright when a task ends.
             // Any touch, app switch, or sleep (onPause/onStop) immediately restores normal brightness.
+            cancelHandheldProbe()
             dimMain.removeCallbacks(dimRunnable)
             dimTimerScheduled = false
-        } else if (!screenDimmed && !dimTimerScheduled) {
+        } else if (!touchActive && !screenDimmed && !dimTimerScheduled && handheldProbeListener == null) {
             scheduleDimTimer()
         }
     }

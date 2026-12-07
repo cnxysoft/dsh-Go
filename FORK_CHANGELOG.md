@@ -56,6 +56,9 @@
 ## 变更日志
 
 ### 2026-12-07
+- **`816670c04`** — **闲置暗屏防误暗：按屏暂停计时 + 零权限手持微动探测**：
+  - [MainActivity.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 改为在手指按下（`ACTION_DOWN`）时直接暂停暗屏计时器、滑动期间（`ACTION_MOVE`）零定时开销、抬手（`ACTION_UP`/`ACTION_CANCEL`）后重新起计，并补齐滚轮/按键活动重置；倒计时（维持系统息屏时长 3/4、15–45 秒上限防烧屏）到期前通过零权限 `SensorManager`（优先陀螺仪、回退加速度计）短采 1.5 秒，仅在检测到持续手持微动（≥2 个采样点超阈值）时顺延不暗屏，平放静置照常压暗。
+  - [RuntimeWakePolicy.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeWakePolicy.kt) 与 [RuntimeWakePolicyTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeWakePolicyTest.kt) 新增纯 Kotlin `HandheldMotionDetector` 及静止/单次误碰/手持微动单测。
 - **`ed65b97ef`** — **合并上游 `v1.7.0`（`2afdebaf5`，21 个提交）并重算运行时补丁链**：
   - 完整合入上游 `v1.7.0` 正式版：对话消息原地切换版本（`#2100`）、手机操控 Batch 3/5/6/7（后台任务停靠屏 `parkScreen` / 接管 `handoffToMain` / `PhoneCallWork.holdUntilReply`）、独立内测通道 `DSH Run`（`.run`，与我们 `--side` 的 `DSH Go+` `.test` 完全隔离）、`chimneys.ai` 域名迁移与伙伴看屏记忆修复。
   - 将 Fork 的 [android-phone-prompt-correlation.diff](runtime/patches/android-phone-prompt-correlation.diff) 变基到上游新增的 `companion-screen-line-checkpoint.diff` 之上，在 [pins.json](runtime/patches/pins.json) 与 [series](runtime/patches/series) 中精确重算并验证了全部 243 个 Android 补丁与 274 个 OHOS 补丁的 SHA-256 链。
