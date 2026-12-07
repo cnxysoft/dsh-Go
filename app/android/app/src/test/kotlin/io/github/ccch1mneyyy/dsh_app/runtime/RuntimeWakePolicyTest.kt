@@ -190,10 +190,29 @@ class RuntimeWakePolicyTest {
     }
 
     @Test
-    fun `handheld accelerometer fallback detects delta motion and ignores flat rest`() {
+    fun `handheld accelerometer fallback detects delta motion and ignores flat rest and single bump`() {
         val flat = HandheldMotionDetector(isGyroscope = false)
         repeat(8) { assertFalse(flat.onSample(0.01f, 0.02f, 9.81f)) }
         assertFalse(flat.detected)
+
+        val singleBump = HandheldMotionDetector(isGyroscope = false)
+        assertFalse(singleBump.onSample(0f, 0f, 9.81f))
+        assertFalse(singleBump.onSample(0.30f, 0f, 9.81f))
+        repeat(5) { assertFalse(singleBump.onSample(0f, 0f, 9.81f)) }
+        assertFalse(singleBump.detected)
+
+        val largeSingleBump = HandheldMotionDetector(isGyroscope = false)
+        assertFalse(largeSingleBump.onSample(0f, 0f, 9.81f))
+        assertFalse(largeSingleBump.onSample(4.0f, 0f, 9.81f))
+        repeat(5) { assertFalse(largeSingleBump.onSample(0f, 0f, 9.81f)) }
+        assertFalse(largeSingleBump.detected)
+
+        val nonFinite = HandheldMotionDetector(isGyroscope = false)
+        assertFalse(nonFinite.onSample(Float.NaN, 0f, 9.81f))
+        assertFalse(nonFinite.onSample(0f, Float.POSITIVE_INFINITY, 9.81f))
+        assertFalse(nonFinite.onSample(0f, 0f, 9.81f))
+        assertFalse(nonFinite.onSample(0f, 0f, 9.81f))
+        assertFalse(nonFinite.detected)
 
         val handheld = HandheldMotionDetector(isGyroscope = false)
         assertFalse(handheld.onSample(0.0f, 4.0f, 8.9f))

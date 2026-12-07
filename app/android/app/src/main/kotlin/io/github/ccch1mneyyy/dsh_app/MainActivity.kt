@@ -162,7 +162,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
-        if (screenDimmed) setWindowDimmed(false)
+        val wasDimmed = screenDimmed
+        if (wasDimmed) setWindowDimmed(false)
         when (ev?.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Pause the dim countdown while a finger is on the screen (zero timer churn during ACTION_MOVE).
@@ -176,11 +177,34 @@ class MainActivity : FlutterActivity() {
                 }
             }
             else -> {
-                // ACTION_MOVE / pointer events while touchActive stay timer-free; only cancel a stray probe if any.
-                if (handheldProbeListener != null) cancelHandheldProbe()
+                // ACTION_MOVE / pointer events while touchActive stay timer-free.
+                // If a stray non-DOWN/UP event arrives while not touching and cancels a live probe
+                // or wakes a dimmed screen, re-arm the timer so idle-dim is never permanently disarmed.
+                val cancelledProbe = handheldProbeListener != null
+                if (cancelledProbe) cancelHandheldProbe()
+                if (!touchActive && (cancelledProbe || wasDimmed) &&
+                    keepScreenHeld && AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle
+                ) {
+                    scheduleDimTimer()
+                }
             }
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Non-pausing overlays (notification shade, IME/context popup, split-screen focus switch)
+        // can steal focus after ACTION_DOWN without delivering ACTION_CANCEL or onPause().
+        if (!hasFocus && touchActive) {
+            touchActive = false
+            if (started && inForeground && keepScreenHeld &&
+                AndroidBackgroundProtection.get(this).keepScreenDimWhenIdle &&
+                !screenDimmed && !dimTimerScheduled && handheldProbeListener == null
+            ) {
+                scheduleDimTimer()
+            }
+        }
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {

@@ -159,10 +159,10 @@ internal object RuntimeWakePolicy {
  */
 internal class HandheldMotionDetector(private val isGyroscope: Boolean) {
     private var hits = 0
-    private var hasPrev = false
-    private var prevX = 0f
-    private var prevY = 0f
-    private var prevZ = 0f
+    private var hasBase = false
+    private var baseX = 0f
+    private var baseY = 0f
+    private var baseZ = 0f
 
     val detected: Boolean get() = hits >= REQUIRED_HITS
 
@@ -172,15 +172,16 @@ internal class HandheldMotionDetector(private val isGyroscope: Boolean) {
         if (isGyroscope) {
             val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble())
             if (mag >= GYRO_RAD_PER_SEC_THRESHOLD) hits++
+        } else if (!hasBase) {
+            // Capture the initial gravity/rest vector for the brief 1.5 s probe window so a
+            // single-sample bump returning to rest is only counted once rather than twice.
+            baseX = x; baseY = y; baseZ = z; hasBase = true
         } else {
-            if (hasPrev) {
-                val dx = x - prevX
-                val dy = y - prevY
-                val dz = z - prevZ
-                val delta = kotlin.math.sqrt((dx * dx + dy * dy + dz * dz).toDouble())
-                if (delta >= ACCEL_DELTA_THRESHOLD) hits++
-            }
-            prevX = x; prevY = y; prevZ = z; hasPrev = true
+            val dx = x - baseX
+            val dy = y - baseY
+            val dz = z - baseZ
+            val delta = kotlin.math.sqrt((dx * dx + dy * dy + dz * dz).toDouble())
+            if (delta >= ACCEL_DELTA_THRESHOLD) hits++
         }
         return detected
     }
