@@ -1,6 +1,6 @@
 --- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
-@@ -834,6 +834,7 @@
+@@ -939,6 +939,7 @@ var ReactLoopAgent = class {
  		}
  		phase.turn = turn;
  		let turnEnds = null;
@@ -8,7 +8,7 @@
  		let target = "next-turn";
  		try {
  			while (true) {
-@@ -864,7 +865,11 @@
+@@ -969,7 +970,11 @@ var ReactLoopAgent = class {
  						if (session === this.session) toolRecovery.observe(event);
  					});
  					try {
@@ -21,7 +21,7 @@
  						if (turnEnds === null || turnEnds.kind !== "max-tokens") turnEnds = stepEnd;
  					} catch (error) {
  						try {
-@@ -942,7 +947,7 @@
+@@ -1048,7 +1053,7 @@ var ReactLoopAgent = class {
  		phase.step = 0;
  		return true;
  	}
@@ -30,7 +30,7 @@
  		/* v8 ignore next -- private callers establish the running phase before executing a step */
  		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": step outside running phase`);
  		const { turn, step, abort: { signal } } = this.phase;
-@@ -1076,6 +1081,7 @@
+@@ -1182,6 +1187,7 @@ var ReactLoopAgent = class {
  						calls: toolCalls,
  						signal,
  						agent: this,

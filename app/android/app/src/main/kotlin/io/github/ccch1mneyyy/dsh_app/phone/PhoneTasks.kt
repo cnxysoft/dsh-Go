@@ -193,12 +193,15 @@ class PhoneTasks(
 
     /** Ends an idle task; returns whether one ended. Run periodically so listeners hear it in time. */
     fun expireIdle(): Boolean {
-        synchronized(lock) {
-            if (!idleLocked(clock())) return false
-            endLocked()
-        }
-        fire()
+        val ended = synchronized(lock) { expireIdleLocked(clock()) } ?: return false
+        fire(ended)
         return true
+    }
+
+    private fun expireIdleLocked(now: Long): Snapshot? {
+        if (!idleLocked(now)) return null
+        endLocked()
+        return snapshotLocked(now)
     }
 
     /** A committed lifecycle change. Publishing its captured snapshot is deliberately separate:
@@ -327,9 +330,18 @@ class PhoneTasks(
     }
 
     /** Engine approval can precede the first native phone call; never adopt an active task. */
-    fun beforeTaskOwner(): Owner? = synchronized(lock) {
-        if (active || clock() < stoppedUntil) return null
-        Owner(taskId, lifecycle, false)
+    fun beforeTaskOwner(): Owner? {
+        val ended = synchronized(lock) {
+            val now = clock()
+            if (now < stoppedUntil) return null
+            if (!active) return Owner(taskId, lifecycle, false)
+            // The caller can already see active=false before the periodic idle sweep.
+            expireIdleLocked(now) ?: return null
+        }
+        val owner = Owner(ended.id, ended.lifecycle, false)
+        fire(ended)
+        // A listener can start and finish another task; never rebind to its inactive lifetime.
+        return owner.takeIf(::isCurrent)
     }
 
     internal fun operatorRetry(owner: Owner, existingOnly: Boolean = false): OperatorWriteRetry {
@@ -540,6 +552,32 @@ class PhoneTasks(
         }
     }
 
+    /** Keep a call interrupted while its pause wait is being classified. */
+    internal fun awaitResumeForCall(timeoutMs: Long): Boolean = try {
+        awaitResume(timeoutMs)
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+    }
+
+    /** Classify only the completed pause wait, without applying a choice or resuming a task. */
+    internal fun pauseWaitRefusal(owner: Owner, resumed: Boolean, admitted: Boolean = true): Pair<String, String>? =
+        synchronized(lock) {
+            if (admitted && !Thread.currentThread().isInterrupted && currentLocked(owner)) {
+                return if (resumed) null else PAUSE_TIMEOUT_MESSAGE to "paused"
+            }
+            // Accept a stop reason only from the first transition out of this exact lifetime.
+            if (taskId == owner.taskId && lifecycle == owner.lifecycle + 1 && clock() < stoppedUntil) {
+                when (stopSource) {
+                    StopSource.USER -> return (STOPPED_MESSAGE + "。") to "stopped"
+                    StopSource.ENVIRONMENT, StopSource.SCREEN_OFF -> return (ENV_STOPPED_MESSAGE + "。") to "interrupted"
+                    null -> Unit
+                }
+            }
+            // l10n:keep agent interruption result
+            "原任务或本次调用已失效，本次操作没有继续执行。" to "interrupted"
+        }
+
     /** A task is running (an idle one counts until [expireIdle] or the next call ends it). */
     val isActive: Boolean get() = synchronized(lock) { active }
 
@@ -658,6 +696,10 @@ class PhoneTasks(
         /** 熄屏 / 无障碍断开 stopped this turn (not the person). */
         // l10n:keep agent environment-stop protocol
         const val ENV_STOPPED_MESSAGE = "手机操控被系统中断（熄屏或无障碍断开），本轮不再执行手机动作；恢复后下一轮会重新向你确认"
+
+        /** The call reached its pause wait deadline without observing a resume. */
+        // l10n:keep agent pause timeout protocol
+        const val PAUSE_TIMEOUT_MESSAGE = "本次手机操作等待恢复已满 10 分钟，没有继续执行。请告诉用户，恢复后可以继续。"
 
         /** The host ended this turn; the next turn asks again. */
         // l10n:keep agent run-end protocol

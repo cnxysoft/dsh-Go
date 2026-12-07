@@ -171,7 +171,7 @@ internal class PhoneSkillStore(
         val original = old?.body
         val hash = guestHash(document.name)
         if (draft.baseFingerprint == null) {
-            if (original != null || occupied(document.name)) changedSkill()
+            if (original != null || occupied(document.name, old)) changedSkill()
         } else if (original == null || skillContentFingerprint(original, old.script) != draft.baseFingerprint ||
             hash != skillFingerprint(original) || (old.script != null || draft.script != null) &&
                 guestHash(document.name, "script.json") != scriptHash(old.script)) {
@@ -278,9 +278,14 @@ internal class PhoneSkillStore(
             status = next, updated = now(), legacyScoring = false), current.fingerprint, statusOnly = true))
     }
 
-    fun restore(name: String): PhoneSkillSaved {
+    fun restore(name: String): PhoneSkillSaved = restore(name, null)
+
+    fun restore(name: String, expectedVersion: Long?): PhoneSkillSaved {
         val old = load(name) ?: changedSkill()
-        val version = old.versions.firstOrNull() ?: invalidSkill("There is no previous version.")
+        val head = old.versions.firstOrNull()
+        // A detail row refers to the live skill and the archive it displayed before this request.
+        if (expectedVersion != null && (old.body == null || head?.at != expectedVersion)) changedSkill()
+        val version = head ?: invalidSkill("There is no previous version.")
         val (doc, source, from) = unpack(version.body)
         val body = checked(doc).render(old.status.state, source, from)
         val rest = old.copy(versions = old.versions.drop(1))
@@ -368,8 +373,7 @@ internal class PhoneSkillStore(
         return (listOf(Version(at, old.body, old.script)) + old.versions).take(5)
     }
 
-    private fun occupied(name: String): Boolean {
-        val old = load(name)
+    private fun occupied(name: String, old: Record? = load(name)): Boolean {
         if (old?.body != null) return true
         val dir = skillDir(name)
         // Reclaim only the exact derived mirror of this confirmed deletion.

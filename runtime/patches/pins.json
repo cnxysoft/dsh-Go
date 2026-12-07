@@ -27,8 +27,8 @@
     "android-phone-prompt-correlation.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
-          "after": "8c286008e05b12a3823f5605fa99c1fe61ace2d49a04b19015cda7943159c70c",
-          "before": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302"
+          "after": "2adbcf27e959b3f63f1663bcc02f3c0c01ade7fb4df80c2d0b073b650b002aee",
+          "before": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96"
         },
         "node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js": {
           "after": "19471d38dbe2f0b863c070a8732da5f0ff0f893b7db93dbc49e978a3ebc33b40",
@@ -293,6 +293,14 @@
         "node_modules/@deepseek-ai/dsh-llm/lib/index.js": {
           "after": "86704e2345ee881d7a3aab97243910ab03f3d0fc621699fdb36399975e6a3c44",
           "before": "1531441767d72f938a63be7358efdb54f65e617c5a4b6ab514ff0fa74a14abd4"
+        }
+      }
+    },
+    "companion-screen-line-checkpoint.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
+          "after": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96",
+          "before": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302"
         }
       }
     },
@@ -2701,8 +2709,8 @@
     "zzzzzzzzzzzzz-ohos-lifecycle.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
-          "after": "cf36cabff3ed9366845cf82a6d7e6d58825f824114147cc3c75a1dbd1ed6c4d1",
-          "before": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302"
+          "after": "55b913975aaab02b2138987dad7a86349635f3bbf9f5d852bbbf5a3b7ab75e91",
+          "before": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96"
         },
         "node_modules/@deepseek-ai/dsh-http-proxy/lib/index.js": {
           "after": "61254bcefd6a84084c021ca83b69834790347d56ee8f154554cb86b74869ba4d",
@@ -3458,6 +3466,7 @@
       "phone-model-minimum-reasoning.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
+      "companion-screen-line-checkpoint.diff",
       "android-session-team-mode.diff",
       "android-request-preview.diff",
       "android-phone-prompt-correlation.diff",
@@ -3702,6 +3711,7 @@
       "phone-model-minimum-reasoning.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
+      "companion-screen-line-checkpoint.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

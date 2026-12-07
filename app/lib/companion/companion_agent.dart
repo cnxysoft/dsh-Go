@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart' as clocks;
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -160,6 +161,10 @@ class CompanionAgent extends ChangeNotifier {
   bool _disposed = false;
 
   bool get running => (_run?.running ?? false) || _asideRequest != null;
+
+  /// Her reply itself is still going. A screen aside she asks for meanwhile
+  /// keeps her [running] but leaves her finished reply as it was.
+  bool get replyRunning => _run?.running ?? false;
   String get text => _run?.text ?? '';
   CompanionLightError? get error => _run?.error;
   bool get hasSessionReply => _run?.hasSessionReply ?? false;

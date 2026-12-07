@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
+
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
 import android.os.Build
@@ -63,6 +65,8 @@ internal class Capture(
     val imageTransitions: Long? = null,
     /** Every on-screen content window was scanned, including windows below an opaque front. */
     val targetComplete: Boolean = false,
+    /** Main driver's abort generation sampled before the enumeration. */
+    val driverGeneration: Long? = null,
     /** A content window could be missing entirely, independently of child traversal limits. */
     val mayOmitTargetWindows: Boolean = !targetComplete,
 ) {
@@ -108,7 +112,7 @@ internal object TreeCapture {
     }
 
     fun capture(service: AccessibilityService, screen: Box, ownPackage: String, budgetMs: Long, typedTransitions: Long? = null,
-                typedEvents: Long? = null, imageTransitions: Long? = null): Capture {
+                typedEvents: Long? = null, imageTransitions: Long? = null, driverGeneration: Long? = null): Capture {
         val st = State(SystemClock.uptimeMillis() + budgetMs, typedTransitions, typedEvents, (service as? PhoneA11yService)?.eventTexts)
         val all = try { service.windows } catch (_: Throwable) { null }
         val sorted = all.orEmpty().sortedByDescending { it.layer }
@@ -231,6 +235,7 @@ internal object TreeCapture {
             typedEvents = st.typedEvents.takeIf { st.typedFresh },
             visitedNodes = st.visitedNodes,
             imageTransitions = imageTransitions,
+            driverGeneration = driverGeneration,
             targetComplete = allTargetWindowsRead &&
                 !st.truncated && !st.partial && hidden == null && unreadable == null,
             mayOmitTargetWindows = !allTargetWindowsRead,
@@ -360,7 +365,8 @@ internal object TreeCapture {
         val range = node.rangeInfo
         val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
         // An empty node text may only be what the app hands accessibility (see EventTexts).
-        val text = node.text?.toString().let { own ->
+        val nativeText = node.text?.toString()
+        val text = nativeText.let { own ->
             if (!own.isNullOrEmpty() || showingHint || node.isPassword) own
             else st.eventTexts?.text(node)?.takeIf { it.isNotEmpty() } ?: own
         }
@@ -393,6 +399,8 @@ internal object TreeCapture {
             rawChildCount = rawChildren,
             actionClick = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
             subtreeReadComplete = subtreeRead.complete,
+            packageName = node.packageName?.toString(),
+            notificationMarker = PhoneNotificationMarker.onChrome(node.viewIdResourceName, node.isEditable, nativeText, node.contentDescription),
         )
     }
 }

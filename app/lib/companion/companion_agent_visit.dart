@@ -66,10 +66,19 @@ class CompanionAgentAttachment {
     final run = _visit.run;
     // Only a turn that already ran a tool is closed: retrying it could repeat
     // the tool's effect. A dropped stream with words only is an ordinary failure.
+    if (run?.error case final CompanionHostError error when error.hostFailure == CompanionHostFailure.interrupted) {
+      return error;
+    }
     if (run != null && run.error != null && run.toolDispatchStarted) {
       return run.onlyPhoneSteps ? _phoneRunStopped : _agentRetryClosed;
     }
     return run?.error;
+  }
+
+  // A confirmed Host interruption is reported beside the words that reached the room.
+  Object? get replyBubbleError {
+    final failure = error;
+    return failure is CompanionHostError && failure.hostFailure == CompanionHostFailure.interrupted ? null : failure;
   }
 
   CompanionMemoryOwner? get memory => _visit.memory;
@@ -688,7 +697,7 @@ class _CompanionAgentVisit {
     if (preparing || run?.running == true) return;
     if (residentUi == null && (!view.visible || !view.resumed || view.blocked)) return;
     try {
-      await owner.consolidate(this, offsetMinutes: clock().offsetMinutes);
+      await owner.consolidate(this);
     } on Object {
       // Existing cards remain available when optional maintenance cannot run.
     }
@@ -722,6 +731,7 @@ class _CompanionAgentVisit {
     }
     final useSession = !light && noticeReply == null;
     final sourceHostSession = screenLinePlace.host;
+    final sourceHostKey = sourceHostSession == null ? null : companionHostKey(boundHost);
     stop(cancelSession: !useSession);
     run = null;
     final number = ++submission;
@@ -788,6 +798,7 @@ class _CompanionAgentVisit {
           ? previous
           : owner.store.submitMessage(
               id: companionUserMessageId(sourceHostSession, companionMemoryId()),
+              sourceHostKey: sourceHostKey,
               sessionId: sessionId,
               text: raw,
               saidAtUtc: sourceClock?.utcMs ?? submittedAt.toUtc().millisecondsSinceEpoch,
@@ -998,7 +1009,12 @@ class _CompanionAgentVisit {
         // say has returned after its physical request's first cancel drain.
         // No tool callback has entered, so the original clock and budget can
         // survive until a later explicit click in this same live visit.
-        if (submittedRun.onlyPhoneSteps) {
+        if (error is CompanionHostError && error.hostFailure == CompanionHostFailure.interrupted) {
+          // The Host closed this admitted request. A general tool may already
+          // have acted, so its original source keeps the existing retry guard.
+          if (!submittedRun.toolDispatchStarted || submittedRun.onlyPhoneSteps) retrySource = null;
+          failed(error);
+        } else if (submittedRun.onlyPhoneSteps) {
           // The person's new message is the go-ahead, the same words included.
           // A turn that also saved a reminder or memory keeps the closed path
           // below: a fresh source would commit that a second time.
@@ -1150,6 +1166,14 @@ class _CompanionAgentVisit {
     ], now: now);
   }
 
+  // A shown screen line and its local date do not require elapsed time.
+  ({int wallMs, int offsetMinutes}) get screenClock {
+    final stamp = clock();
+    if (stamp.monoMs >= 0) return (wallMs: stamp.wallMs, offsetMinutes: stamp.offsetMinutes);
+    final now = clocks.clock.now();
+    return (wallMs: now.millisecondsSinceEpoch, offsetMinutes: now.timeZoneOffset.inMinutes);
+  }
+
   /// Where a screen line of hers goes: the conversation kept on this phone
   /// and, in full mode, the host one. Read before she says it, as starting
   /// over may move either meanwhile.
@@ -1181,10 +1205,11 @@ class _CompanionAgentVisit {
     final owner = memory;
     final id = companionScreenLineId(place.host);
     if (owner != null && said.isNotEmpty) {
-      final now = clock();
+      final now = screenClock;
       final saved = owner.store.submitMessage(
         id: id,
         sessionId: place.phone ?? owner.store.lightSessionId,
+        sourceHostKey: place.host == null ? null : companionHostKey(boundHost),
         role: 'assistant',
         text: said,
         saidAtUtc: now.wallMs,
@@ -1204,6 +1229,8 @@ class _CompanionAgentVisit {
       if (!light && client != null && hostSession != null) {
         final host = boundHost;
         final current = captureCurrent();
+        bool bound() => current() && !light && boundHost == host &&
+            identical(boundClient, client) && screenLinePlace.host == hostSession;
         final scope = (epoch: epoch, host: host, client: client, session: hostSession);
         // The next host delivery waits for this one's receipt, not the UI or
         // a user turn. A different binding never waits for the old connection.
@@ -1213,14 +1240,12 @@ class _CompanionAgentVisit {
         }
         screenLineTail = screenLineTail
             .then((_) async {
-              if (!current() ||
-                  light ||
-                  boundHost != host ||
-                  !identical(boundClient, client) ||
-                  screenLinePlace.host != hostSession) {
+              if (!bound()) {
                 debugPrint('Companion screen line $id deferred: session changed');
                 return;
               }
+              // Maintenance can forget this history while the visit stays current.
+              if ((saved['first_seq'] as int) <= (owner.store.archive['history_after_seq'] as int)) return;
               await client.appendCompanionScreenLine(
                 sessionId: hostSession,
                 id: id,
@@ -1228,6 +1253,8 @@ class _CompanionAgentVisit {
                 saidAtUtc: now.wallMs,
                 source: source,
                 saw: saved['screen_saw'] as String?,
+                canRetry: () => bound() &&
+                    (saved['first_seq']! as int) > (owner.store.archive['history_after_seq']! as int),
               );
             })
             .catchError((Object error) {

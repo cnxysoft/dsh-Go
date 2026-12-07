@@ -65,6 +65,25 @@ class PhoneOperatorScreen {
 
   static bool _hasNegative(String field) => _statusWords.allMatches(field).any((match) => match[1] != null);
 
+  // An empty title is also a complete title. It remains a boundary when nested titles collapse.
+  static const _emptyTitle = '《》';
+  static final _bookTitle = RegExp(r'《(?:[^《》\n]|《》)*》');
+  static final _wordOutsideTitles = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+  // A closed 《》 title names a work (书签《不确定性》已保存): its words are not
+  // the status when text outside the titles carries one and the quote stands
+  // there. Bracketed text alone (《保存失败》), or a quote inside it, still counts.
+  static bool _negativeStatus(String text, String? quote) {
+    var bare = text;
+    for (var previous = ''; previous != bare;) {
+      previous = bare;
+      bare = bare.replaceAll(_bookTitle, _emptyTitle); // Innermost first, then the titles around them.
+    }
+    final outside = bare.contains(_emptyTitle) && _wordOutsideTitles.hasMatch(bare) &&
+        (quote == null || bare.split(_emptyTitle).any((part) => part.contains(quote)));
+    return _hasNegative(outside ? bare : text);
+  }
+
   bool get canVerifyEvidence => true;
 
   Iterable<String> get evidenceRows => const LineSplitter().convert(text).where(_element.hasMatch);
@@ -85,7 +104,9 @@ class PhoneOperatorScreen {
   }
 
   bool _supportsQuote(String row, String? quote) {
-    final quotedFields = quote != null && quote.contains('\\') ? <(String, String)>[] : null;
+    final quotedFields = quote != null && (quote.contains('\\') || (_quoted && quote.contains('"')))
+        ? <(String, String)>[]
+        : null;
     final fields = PhoneOperatorElement.visibleFields(
       row,
       background: text.startsWith('屏幕 b'),
@@ -98,14 +119,25 @@ class PhoneOperatorScreen {
     final region = PhoneOperatorElement.ocrRow.firstMatch(source);
     final ocr = region ?? PhoneOperatorElement.visualLine.firstMatch(source);
     // OCR annotations describe the capture. Only the quoted app text carries a status.
-    if ((ocr == null && _hasNegative(row)) || fields.any(_hasNegative)) return false;
-    if (fields.any((field) => field.isNotEmpty && (quote == null || field.contains(quote)))) return true;
+    bool supportsStatus(String? printed, String? decoded) =>
+        (ocr != null || !_negativeStatus(row, printed)) && !fields.any((field) => _negativeStatus(field, decoded));
+    // Both spellings must belong to the same native token, starting at a character boundary.
+    bool supportsSpelling(String printed, String decoded) =>
+        quotedFields!.any((field) => field.$2.contains(decoded) && _containsQuotedFragment(field.$1, printed)) &&
+        supportsStatus(printed, _quoted ? decoded : printed);
+
+    if (fields.any((field) => field.isNotEmpty && (quote == null || field.contains(quote)))) {
+      if (supportsStatus(quote, quote)) return true;
+      if (_quoted && quote != null && quotedFields != null) {
+        final token = jsonEncode(quote);
+        final printed = token.substring(1, token.length - 1);
+        if (supportsSpelling(printed, quote)) return true;
+      }
+    }
     if (quote == null || quotedFields == null || quotedFields.isEmpty) return false;
-    // A copied spelling must fit one actual JSON label or value from a character boundary.
     try {
       final decoded = jsonDecode('"$quote"') as String;
-      return decoded.isNotEmpty &&
-          quotedFields.any((field) => field.$2.contains(decoded) && _containsQuotedFragment(field.$1, quote));
+      return decoded.isNotEmpty && supportsSpelling(quote, decoded);
     } on FormatException {
       return false;
     }

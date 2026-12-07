@@ -63,6 +63,7 @@ class CompanionAlwaysOnOwner {
     overlay.setCompanionActionHandler(_overlayAction);
     _speaker = ref.read(companionSpeakerProvider);
     _voiceEvents = _speaker.events.listen(_voiceEvent);
+    _voiceStops = _speaker.stops.listen((_) => _speechStopped());
     _screen = CompanionScreenObserver(
       agent: agent,
       isPresenting: () async {
@@ -78,6 +79,7 @@ class CompanionAlwaysOnOwner {
   final PetOverlayChannel overlay;
   late final StreamSubscription<CompanionResidentInput> _input;
   late final StreamSubscription<CompanionVoiceEvent> _voiceEvents;
+  late final StreamSubscription<void> _voiceStops;
   late final CompanionSpeaker _speaker;
   late final CompanionScreenObserver _screen;
   CompanionScreenObserver get screen => _screen;
@@ -269,13 +271,13 @@ class CompanionAlwaysOnOwner {
     final moves = _resident!.moves;
     final parsed = !agent.hasSessionReply ? null : parseCompanionReply(
       raw,
-      streaming: agent.running,
+      streaming: agent.replyRunning,
       emotions: moves.emotionLabels,
       actions: moves.actionLabels,
     );
     final activity = agent.sessionActivity;
     final visible = parsed == null ? raw.trim() : activity ??
-        (parsed.words.isEmpty && !agent.running && _sentText != null
+        (parsed.words.isEmpty && !agent.replyRunning && _sentText != null
             ? agent.error == null ? appL10n.stateAlertPublicDone : appL10n.stateAlertPublicFailed
             : parsed.words);
     final words = parsed?.words;
@@ -283,11 +285,11 @@ class CompanionAlwaysOnOwner {
     _watchPhoneStops(_onPhone);
     if (reply == null || visible.isEmpty) return;
     // Her status can stay put while her words go on: those are still heard.
-    final fresh = visible != _sentText || _sentRunning != agent.running || steps != _sentSteps;
+    final fresh = visible != _sentText || _sentRunning != agent.replyRunning || steps != _sentSteps;
     if (!fresh && words == _sentWords) return;
     _sentText = visible;
     _sentWords = words;
-    _sentRunning = agent.running;
+    _sentRunning = agent.replyRunning;
     _sentSteps = steps;
     final resident = _resident;
     // While her room is open, even behind another app, it reads her words aloud.
@@ -297,9 +299,9 @@ class CompanionAlwaysOnOwner {
     if (steps > 0) {
       // On the phone: her latest line in the bubble, and heard as she goes.
       final read = _phoneLines.read(
-        words ?? companionWithoutMarks(visible, streaming: agent.running),
+        words ?? companionWithoutMarks(visible, streaming: agent.replyRunning),
         steps: steps,
-        running: agent.running,
+        running: agent.replyRunning,
       );
       // No new words since her last step: her status (waiting for you to
       // confirm) holds the bubble instead.
@@ -309,7 +311,7 @@ class CompanionAlwaysOnOwner {
     final speak = steps == 0 &&
         voiced &&
         (parsed?.words ?? raw.trim()).isNotEmpty &&
-        !agent.running &&
+        !agent.replyRunning &&
         _fromFloat &&
         resident.ownsCurrentRun &&
         _spokenReplies.add(reply);
@@ -336,7 +338,7 @@ class CompanionAlwaysOnOwner {
     if (fresh) _postReply(reply, raw, visible);
   }
 
-  bool get _onPhone => agent.running && agent.phoneSteps > 0;
+  bool get _onPhone => agent.replyRunning && agent.phoneSteps > 0;
 
   /// While she works on the phone, the person stopping it from the island or
   /// pill stops her voice too.
@@ -450,6 +452,7 @@ class CompanionAlwaysOnOwner {
     overlay.setCompanionActionHandler(null);
     unawaited(_input.cancel());
     unawaited(_voiceEvents.cancel());
+    unawaited(_voiceStops.cancel());
     _watchPhoneStops(false);
     _screen.dispose();
     _screenRoute?.close();
@@ -501,18 +504,21 @@ class CompanionAlwaysOnOwner {
     final spoken = normalizeSpeechText(words);
     if (spoken.isEmpty) return;
     if (ambient) _latestAmbientBubble = bubble;
+    // Selecting a new source in ready() stops the old queue synchronously.
+    final readiness = _speaker.ready(settings!);
+    final voiceGeneration = _voiceGeneration;
     final preparation = Object();
     _voicePreparations.add(preparation);
     final bool ready;
     try {
       // A voice that never answers must not hold the screen capture gate.
-      ready = await _speaker.ready(settings!).timeout(const Duration(seconds: 10), onTimeout: () => false);
+      ready = await readiness.timeout(const Duration(seconds: 10), onTimeout: () => false);
     } finally {
       _voicePreparations.remove(preparation);
     }
     if (!ready ||
         !active ||
-        generation != _voiceGeneration ||
+        voiceGeneration != _voiceGeneration ||
         _screenInactive ||
         (ambient && _latestAmbientBubble != bubble)) {
       return;
@@ -552,12 +558,18 @@ class CompanionAlwaysOnOwner {
   }
 
   void _hush() {
+    if (_voices.isEmpty) {
+      _speechStopped();
+    } else {
+      _speaker.stop();
+    }
+  }
+
+  void _speechStopped() {
     ++_voiceGeneration;
     _voicePreparations.clear();
-    if (_voices.isEmpty) return;
     final old = _voices.values.toList();
     _voices.clear();
-    _speaker.stop();
     for (final line in old) {
       unawaited(overlay.companionSpeech(id: line.bubble, chars: 0, speaking: false));
     }

@@ -65,6 +65,8 @@ data class PlanStepResult(
     internal val observedPostconditions: List<PlanCondition> = emptyList(),
     /** Call-local masked sources from those after candidates; never retained in prepared records. */
     internal val postconditionClippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Source> = emptyList(),
+    /** Indices of optional facts observed inside the replacement tap's region. */
+    internal val repairRegionFacts: Set<Int> = emptySet(),
     /** False only when the resolved target cannot keep its identity as a public selector. */
     internal val targetRecordable: Boolean = true,
     /** Dispatch facts used only for parameter labels, never action or condition literals. */
@@ -73,8 +75,10 @@ data class PlanStepResult(
     internal val resolvedReadPackages: Set<String>? = null,
     /** Resolution finished without entering the action's native dispatch. Timing is not a dispatch witness. */
     internal val stoppedBeforeDispatch: Boolean = false,
-    /** Every positive page feature eligible for the knowledge group had a native witness in packageAfter. */
-    internal val pageFeaturesInPackage: Boolean = false,
+    /** Call-local attribution for observedPostconditions; null when the required page facts lack a witness. */
+    internal val pageCandidateOwners: List<Boolean>? = null,
+    /** Prepared receipt bound on positive exists leaves from this package, including any later rollback. */
+    internal val witnessedPageLeaves: Int = 0,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

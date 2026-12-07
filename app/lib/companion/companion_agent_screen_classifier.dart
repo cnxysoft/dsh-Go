@@ -85,6 +85,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     CompanionScreenImage? image,
     Future<bool> Function()? isCurrentObservation,
     void Function(String reason)? onFailure,
+    void Function()? onEmptyText,
   }) async {
     final visit = _visit;
     final ui = switch (visit?.residentUi) {
@@ -124,7 +125,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     await visit.ref.read(companionPersonaProvider.notifier).ready;
     if (!current()) return null;
     final persona = visit.ref.read(companionPersonaProvider);
-    final stamp = visit.clock();
+    final stamp = visit.screenClock;
     final selected = await owner.selectForAgent(
       _screenMemoryQuery(context),
       characterId: role, offsetMinutes: stamp.offsetMinutes, isCurrent: current, screenObservation: true,
@@ -242,10 +243,11 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     final request = _asideRequest = CompanionAgentModelRequest(id);
     owner.retainReceipt(request.settled.future);
     var modelAttempted = false;
+    var completeReceipt = false;
+    var hostTurnEnded = false;
     try {
-      // The image receipt has settled before reserving this text request. A
-      // native change during route lookup must still prevent its dispatch.
-      if (image != null && (!await isCurrentObservation!() || !live())) return null;
+      // The screen may have changed while the text route was being resolved.
+      if (isCurrentObservation != null && (!await isCurrentObservation() || !live())) return null;
       modelAttempted = true;
       final message = await route.readAgent(
         request: request,
@@ -269,6 +271,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           owner.store.recordUsage(id, usage);
           owner.store.finishRequest(id, terminal: usage['terminal']! as String);
           request.finalized = true;
+          completeReceipt = usage['terminal'] == 'complete';
+          hostTurnEnded = usage['terminal'] == 'provider_error' && usage['stop_reason'] == 'end_turn';
           owner.changed();
           if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
         },
@@ -282,11 +286,27 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         return null;
       }
       final decoded = _screenJson(message.text, ModelSelection(provider: route.provider, model: route.model));
-      if (decoded == null) failed('request_failed');
+      if (decoded == null) {
+        // A complete, empty message can pace this screen even when its adapter has no dispatch receipt.
+        if (image == null && completeReceipt && message.stopReason == 'end_turn' &&
+            message.text.trim().isEmpty) {
+          onEmptyText?.call();
+        }
+        failed('request_failed');
+      }
       return decoded;
     } on Object catch (error) {
       final reason = _screenFailureReason(error);
-      if (modelAttempted && reason != null && live()) failed(reason);
+      if (modelAttempted && reason != null && live()) {
+        // The Host can prove a completed empty response even when its adapter
+        // cannot attest dispatch. Older Hosts may instead supply an observed turn end.
+        if (image == null && (request.emptyResponseCompleted || (request.sent && hostTurnEnded)) &&
+            error is CompanionHostError &&
+            error.detail == 'EMPTY_RESPONSE') {
+          onEmptyText?.call();
+        }
+        failed(reason);
+      }
       return null;
     } finally {
       request.client?.close();

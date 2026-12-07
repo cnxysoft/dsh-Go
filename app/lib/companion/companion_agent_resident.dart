@@ -93,7 +93,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     if (visit == null || owner == null) return false;
     return companionScreenLineRepeats(
       companionScreenLineWords(text),
-      companionScreenLinesLately(owner, visit.characterId, now: visit.clock().wallMs, limit: null),
+      companionScreenLinesLately(owner, visit.characterId, now: visit.screenClock.wallMs, limit: null),
     );
   }
 
@@ -102,6 +102,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     required String text,
     required String emotion,
     required int observedAtMs,
+    String? sampleId,
     required ModelSelection source,
     String? app,
     String? scene,
@@ -120,7 +121,8 @@ extension CompanionAgentAmbient on CompanionAgent {
     final visitCurrent = visit.captureCurrent();
     final role = visit.characterId;
     final place = visit.screenLinePlace;
-    final shown = await ui.presentLine(id: 'screen-quip:$observedAtMs', text: text, emotion: emotion, speak: true);
+    final id = sampleId == null || sampleId.isEmpty ? 'screen-quip:$observedAtMs' : 'screen-quip:$observedAtMs:$sampleId';
+    final shown = await ui.presentLine(id: id, text: text, emotion: emotion, speak: true);
     if (shown) onShown?.call(text);
     // Her voice may have taken a while: a line said as one character is never kept as another's.
     if (shown && visitCurrent() && visit.characterId == role) {
@@ -179,7 +181,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     final selected = await owner.selectForAgent(
       _screenMemoryQuery(context),
       characterId: role,
-      offsetMinutes: visit.clock().offsetMinutes,
+      offsetMinutes: visit.screenClock.offsetMinutes,
       isCurrent: baseCurrent,
       screenObservation: true,
     );
@@ -187,8 +189,8 @@ extension CompanionAgentAmbient on CompanionAgent {
     await visit.ref.read(companionPersonaProvider.notifier).ready;
     if (!baseCurrent()) return false;
     final persona = visit.ref.read(companionPersonaProvider);
-    final now = visit.clock().wallMs;
-    final recentInput = _recentScreenInput(owner, role, now: now);
+    final stamp = visit.screenClock;
+    final recentInput = _recentScreenInput(owner, role, now: stamp.wallMs);
     final system =
         '${companionPersonaPart(custom: persona.custom, name: visit.ref.read(companionNameProvider) ?? visit.character.name, callMe: persona.callMe, whale: companionIsWhale(visit.characterSourceKey, visit.character.name))}\n\n'
         '$companionPersonaRules\n${visit.moves.rules() ?? ''}\n\n'
@@ -197,7 +199,6 @@ extension CompanionAgentAmbient on CompanionAgent {
         '$companionScreenStaticRule'
         '相关的共同回忆可以接你们聊过的旧梗，合适时自然提一句，不必每次都提；不合画面就不用。'
         '${recentInput.isEmpty ? '' : '\nyour_recent_screen_lines=${jsonEncode(recentInput)}。answered表示对方随后接过话；连着没接时换种说法或自言自语，别一直提问。$companionScreenRepeatRule'}';
-    final stamp = visit.clock();
     final sampled = companionTurnContext(
       now: DateTime.fromMillisecondsSinceEpoch(stamp.wallMs, isUtc: true),
       utcOffsetMinutes: stamp.offsetMinutes,

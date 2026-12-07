@@ -237,6 +237,7 @@ phone-task-call-run-id.diff
 phone-model-minimum-reasoning.diff
 phone-task-dispatch-seq.diff
 companion-screen-detail.diff
+companion-screen-line-checkpoint.diff
 # Android-only compatibility with DeepCode histories and request images.
 android-session-team-mode.diff
 android-request-preview.diff

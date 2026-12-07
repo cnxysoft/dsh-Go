@@ -50,8 +50,9 @@ class CompanionScreenPace {
     return backoff * replied;
   }
 
-  bool cheapDue(int now) =>
-      _cheapAt == null || now >= _cheapAt! && now - _cheapAt! >= (_tempo.glance * _factor(now)).ceil();
+  bool cheapDue(int now) => _cheapAt == null || glanceDueSince(now, _cheapAt!);
+
+  bool glanceDueSince(int now, int since) => now >= since && now - since >= (_tempo.glance * _factor(now)).ceil();
 
   /// A displayed or deliberately skipped reading starts the next glance wait.
   void cheapStarted(int now) {
@@ -114,22 +115,60 @@ class CompanionScreenPace {
     r'(?=\s*(?:$|[，。！？；!?;”」』）)\]]|[.,](?![0-9])|了|还|该|就|才|也|呢))',
   );
 
-  // Fold fullwidth digits and their numeric separators only for comparison.
+  // A bare 时间是 after a lap, result or running countdown can introduce its
+  // duration. 倒计时结束了 is not a countdown cue: its time is the clock.
+  static final _durationContext = RegExp(
+    r'(?:(?:(?:^|[，。！？；,.!?;\n])\s*用时|(?:的|总|净|实际|累计|预计|本次|这次)用时|耗时|成绩(?!单)|'
+    r'圈速|单圈|本圈|[这那上下]一?圈|一圈)(?:[^，。！？；,.!?;\n]|(?<=[0-9])[.,](?=[0-9]))*|倒计时|计时器)[，,]$',
+  );
+
+  // A standalone label can also identify the immediately preceding time.
+  static final _lapResultLabel = RegExp(
+    r'[\p{Zs}\t]*[，,][\p{Zs}\t]*(?:这是)?本圈的?成绩[\p{Zs}\t]*(?:$|[。.!！])',
+    unicode: true,
+  );
+
+  // Normalize the digits before checking adjacent signs and separators.
   // A Chinese comma still separates observations, including adjacent counts.
-  static final _fullwidthNumberChar = RegExp(r'[０-９]|[＋－](?=[.．]?[0-9０-９])|[．：](?=[0-9０-９])');
+  static final _arabicIndicDigit = RegExp(r'[\u0660-\u0669\u06f0-\u06f9]');
+  static final _numberChar = RegExp(
+    r'[０-９]|[＋－](?=[.．٫]?[0-9０-９])|[．：٫](?=[0-9０-９])|(?<=[0-9０-９])٬(?=[0-9０-９])',
+  );
+
+  // Punctuation after a time label leaves the existing clock and lap cues intact.
+  static final _clockLabelSeparator = RegExp(
+    r'(?<=时间是|时间已经)[\p{Zs}\t]*[:：][\p{Zs}\t]*(?=[0-9])', unicode: true,
+  );
 
   static String _withoutClockTimes(String text) {
-    final narrow = text.replaceAllMapped(
-      _fullwidthNumberChar,
-      (match) => String.fromCharCode(match[0]!.codeUnitAt(0) - 0xfee0),
-    );
-    return narrow.replaceAllMapped(_clockTime, (match) => '${match[1]}${match[2] ?? match[3]}时刻');
+    final digits = text.replaceAllMapped(_arabicIndicDigit, (match) {
+      final code = match[0]!.codeUnitAt(0);
+      return (code - (code >= 0x06f0 ? 0x06f0 : 0x0660)).toString();
+    });
+    final narrow = digits.replaceAllMapped(
+      _numberChar,
+      (match) => switch (match[0]!) {
+        '٫' => '.',
+        '٬' => ',',
+        final fullwidth => String.fromCharCode(fullwidth.codeUnitAt(0) - 0xfee0),
+      },
+    ).replaceAll(_clockLabelSeparator, '');
+    return narrow.replaceAllMapped(_clockTime, (match) {
+      if (match[3]?.trim() == '时间是') {
+        final before = narrow.substring(0, match.start + match[1]!.length);
+        if (_durationContext.hasMatch(before) || _lapResultLabel.matchAsPrefix(narrow, match.end) != null) {
+          return match[0]!;
+        }
+      }
+      return '${match[1]}${match[2] ?? match[3]}时刻';
+    });
   }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
   static String _words(String text) => _normalize(_withoutClockTimes(text).replaceAll(_number, '#'));
 
-  static String _numbers(String text) => _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ');
+  static String _numbers(String text) =>
+      _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ').replaceAll('−', '-');
 
   static bool _alike(String left, String right) {
     if (left == right) return true;

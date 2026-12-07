@@ -1013,7 +1013,8 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     }
     final id = _createId();
     final write = _agentPrepareEntry(turn, id, null, {...input, 'collection': collection}, const {}, const {});
-    if (turn['origin_kind'] == 'extract' && inputDigest != null && _appliedScreenExtraction(turn, write, inputDigest)) {
+    if (turn['origin_kind'] == 'extract' && inputDigest != null &&
+        _appliedScreenExtraction(turn, write, input, inputDigest)) {
       // The original receipt committed with the card. Do not grant an old
       // target or mark the source done: the turn may still discover other facts.
       return (changed: <String>{}, target: null);
@@ -1026,13 +1027,52 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     return (changed: {id}, target: id);
   }
 
-  bool _appliedScreenExtraction(Row turn, _AgentEntryWrite write, String inputDigest) {
+  bool _appliedScreenExtraction(Row turn, _AgentEntryWrite write, MemoryRow input, String inputDigest) {
     if (write.collection != 'our_story' || write.references.isNotEmpty ||
         !write.proofSources.any(isCompanionScreenMemorySource)) {
       return false;
     }
+    // Compare the original creation, even after an owner edit. A single source
+    // has two spellings, and every new fact may omit its default kind.
+    final alternate = switch ((input['source'], input['sources'])) {
+      (final String id, null) => {...input, 'sources': [id]}..remove('source'),
+      (null, [final String id]) => {...input, 'source': id}..remove('sources'),
+      _ => null,
+    };
+    String digest(MemoryRow value) => sha256.convert(utf8.encode(_canonicalJson(value))).toString();
+    final digests = {inputDigest, if (alternate != null) digest(alternate)};
+    if (!input.containsKey('kind') || input['kind'] == 'fact') {
+      for (final spelling in [input, ?alternate]) {
+        final other = Map<String, Object?>.from(spelling);
+        if (other.containsKey('kind')) {
+          other.remove('kind');
+        } else {
+          other['kind'] = 'fact';
+        }
+        digests.add(digest(other));
+      }
+    }
     final claim = _agentClaim(turn['claim_id'] as String);
     final sources = {for (final row in write.proofSources) row['id'] as String: row['source_rev'] as int};
+    // Creating a proof group keeps each source once. For a pair, both possible
+    // orders give the same group unless event_time binds it to the first source.
+    final listed = input['sources'];
+    if (listed is List && sources.length == 2) {
+      final pair = sources.keys.toList();
+      for (final order in [
+        if (listed.length > 2) pair,
+        if (!input.containsKey('event_time')) [pair.last, pair.first],
+      ]) {
+        final spelling = {...input, 'sources': order};
+        for (final candidate in [
+          spelling,
+          if (!input.containsKey('kind')) {...spelling, 'kind': 'fact'}
+          else if (input['kind'] == 'fact') Map.of(spelling)..remove('kind'),
+        ]) {
+          digests.add(sha256.convert(utf8.encode(_canonicalJson(candidate))).toString());
+        }
+      }
+    }
     // A new extraction can legitimately receive an old, already completed
     // screen line as context. Only an actual queued event still pending for
     // this role in BOTH claims proves that its unfinished work was resumed.
@@ -1041,7 +1081,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       JOIN memory_agent_turns t ON t.id=c.turn_id
       JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
       WHERE c.tool_name='remember' AND c.state='applied' AND c.changed_cards!='[]'
-        AND (c.input_sha256=? OR c.target_id IN (
+        AND (c.input_sha256 IN (SELECT value FROM json_each(?)) OR c.target_id IN (
           SELECT card_id FROM memory_card_sources WHERE message_id=? AND source_rev=?
         ))
         AND t.origin_kind='extract' AND t.closed=1 AND t.archive_id=? AND t.character_id=? AND p.id!=?
@@ -1056,9 +1096,9 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
           JOIN memory_messages m ON m.id=e.message_id AND m.event_seq=e.seq
           WHERE e.state='pending' AND m.character_id=t.character_id
         )
-    ''', [inputDigest, sources.keys.first, sources.values.first, turn['archive_id'],
+    ''', [jsonEncode(digests.toList()), sources.keys.first, sources.values.first, turn['archive_id'],
       turn['character_id'], claim['id'], jsonEncode(sources), claim['event_sequences']]);
-    return receipts.any((receipt) => receipt['input_sha256'] == inputDigest ||
+    return receipts.any((receipt) => digests.contains(receipt['input_sha256']) ||
         _sameScreenCreation(receipt['target_id'] as String, write));
   }
 
@@ -2118,7 +2158,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       ticket = matches.single;
       if ((kind == 'answered_followup' && ticket['kind'] != 'followup') ||
           (kind != 'answered_followup' && !const ['assistant', 'question'].contains(ticket['kind'])) ||
-          (source != null && (ticket['presented_at_ms'] as int) > (source['said_at_utc'] as int))) {
+          (source != null && !_presentationPrecedesAnswer(ticket, source['id']! as String, source['said_at_utc']! as int))) {
         throw const _AgentMemoryRejected('presentation_not_current');
       }
     }

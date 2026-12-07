@@ -6,6 +6,23 @@ import 'package:dsh_app/phone/operator/phone_operator_loop.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('book title markers cannot supply characters for an outside quote', () {
+    for (final header in ['屏幕 s1 · App', '屏幕 b1 · 后台屏 · App']) {
+      for (final (label, quote, accepted) in [
+        ('案号《失败条款§7》7月', '§7', false),
+        ('书签《未发布§》待核', '§', false),
+        ('案号《失败《条款§7》》7月', '§7', false),
+        ('书签《失败条款》§7已保存', '§7', true),
+        ('案号《失败条款§7》7月', '7月', true),
+        ('案号《失败条款§7》§7仍未保存', '§7', false),
+      ]) {
+        final row = '[1] 文本 $label';
+        final screen = PhoneOperatorScreen('$header\n$row');
+        expect(screen.verifyEvidence([quote]), accepted ? [row] : isNull, reason: '$label / $quote');
+      }
+    }
+  });
+
   for (final (status, fragment, accepted) in [
     ('Payment unsuccessful', 'successful', false),
     ('Payment processed unsuccessfully', 'successfully', false),
@@ -27,6 +44,14 @@ void main() {
     ('审核驳回，已保存', '已保存', false),
     ('验证码无效，已发送', '已发送', false),
     ('优惠券已过期，支付成功', '支付成功', false),
+    ('书签《不确定性》已保存', '已保存', true),
+    ('已添加《不能说的秘密》', '已添加', true),
+    ('《不确定性》未保存', '保存', false),
+    ('保存《星空》失败', '保存', false),
+    ('《不确定性 已保存', '已保存', false),
+    ('书签《不确定性与《星空》》已保存', '已保存', true),
+    ('《保存失败》', '保存', false),
+    ('《成功之路》保存失败', '成功', false),
   ]) {
     test('completion evidence respects the status in "$status"', () {
       final row = '[1] 文本 $status';
@@ -255,6 +280,22 @@ void main() {
     expect(PhoneOperatorScreen('$backgroundHeader\n$label').verifyEvidence([r'Saved \"Trip\"']), isNull);
     final joined = '$label   [2] 文本 Payment failed';
     expect(PhoneOperatorScreen('$header\n$joined').verifyEvidence([r'Saved \"Trip\"']), isNull);
+  });
+
+  test('a quoted status outside a book title supports its printed and decoded spellings', () {
+    const header = '屏幕 s1 · App（歧义原文加引号）';
+    for (final (row, accepted) in [
+      (r'[1] 文本 "书签《不确定性》已保存 \"Trip\""', true),
+      (r'[1] 输入框 Name = "书签《不确定性》已保存 \"Trip\""', true),
+      (r'[1] 文本 "书签《不确定性》已保存 \"Trip\"，同步失败"', false),
+      (r'[1] 文本 "《不确定性：已保存 \"Trip\"》书签"', false),
+      (r'[1] 文本 "书签《不确定性》" · 已保存 \"Trip\"', false),
+    ]) {
+      final screen = PhoneOperatorScreen('$header\n$row');
+      for (final fragment in [r'已保存 \"Trip\"', '已保存 "Trip"']) {
+        expect(screen.verifyEvidence([fragment]), accepted ? [row] : isNull, reason: '$row / $fragment');
+      }
+    }
   });
 
   test('background state words cannot supply a completion quote', () {

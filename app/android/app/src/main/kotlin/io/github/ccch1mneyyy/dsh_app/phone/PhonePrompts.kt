@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -29,9 +30,7 @@ class PhonePrompts(
 
     fun attachActivity(owner: Any, next: Activity?) {
         if (next == null && activityOwner !== owner) return
-        if (activity !== next && arbiter.current()?.let { it.presentationSurfaceIsApp() } == true) {
-            arbiter.current()?.stop("stale")
-        }
+        if (activity !== next) display?.first?.activityDetached()
         activityOwner = if (next == null) null else owner
         activity = next
     }
@@ -118,7 +117,8 @@ class PhonePrompts(
         if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.UNAVAILABLE
         val taskOwner = owner ?: return HandoffResult.UNAVAILABLE
         if (!task.isCurrent(taskOwner)) return HandoffResult.UNAVAILABLE
-        val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId),
+        val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId,
+                takeOverTaskId = PhoneControl.peek()?.takeOverCandidate(taskOwner)),
             timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -230,8 +230,8 @@ class PhonePrompts(
                 else main.postDelayed(this, 100)
             }
         }
-        ticket.onFinished { main.removeCallbacks(wait) }
         main.postDelayed(wait, 100)
+        ticket.onFinished { main.removeCallbacks(wait) }
     }
 
     /** Activity PendingIntent, not a receiver/service launching an Activity on a notification tap. */
@@ -240,7 +240,7 @@ class PhonePrompts(
         val nonce = intent.getStringExtra(EXTRA_NONCE) ?: return true
         val ticket = arbiter.current() ?: return true
         val p = ticket.presentation(nonce) ?: return true
-        if (!p.live || !p.shown) return true
+        if (!p.live || !p.shown || injectGuard.blocksNotificationChoice()) return true
         if (ticket.content.kind == PromptKind.REVIEW) p.choose(PromptChoice.OPEN)
         else {
             p.retire()
@@ -259,10 +259,6 @@ class PhonePrompts(
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
-
-    private fun PromptTicket.presentationSurfaceIsApp(): Boolean = display?.let { (t, _) ->
-        t === this && finalPresentationSurface() == PromptSurface.APP
-    } == true
 
     companion object {
         private const val ACTION_OPEN = "io.github.ccch1mneyyy.dsh_app.phone.OPEN_PROMPT"

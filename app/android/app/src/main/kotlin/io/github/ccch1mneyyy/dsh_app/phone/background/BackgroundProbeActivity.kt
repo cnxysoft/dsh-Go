@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
+
 import android.app.Activity
 import android.content.ComponentName
 import android.graphics.Canvas
@@ -167,7 +169,9 @@ class BackgroundProbeActivity : Activity() {
 
 /** Private Binder messages, never marshalled into the adb/root byte stream. */
 internal object ProbeActivityContract {
-    val component: ComponentName get() = ComponentName(Proto.APP_PACKAGE, BackgroundProbeActivity::class.java.name)
+    const val PACKAGE = BuildConfig.APPLICATION_ID
+    const val ACTIVITY = "io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundProbeActivity"
+    val component: ComponentName get() = ComponentName(PACKAGE, ACTIVITY)
     const val RECEIVER = "receiver"
     const val NONCE = "nonce"
     const val DISPLAY = "display"
