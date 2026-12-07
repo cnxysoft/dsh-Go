@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`upstream/main`（`63d05e34f`，于 `2026-12-05` 合并上游 356 个提交，含手机操控快车道 `run`/`task` 与 Batch 1/2、Android 17 后台虚拟屏修复 `#2897`、Android/iOS/鸿蒙语音通话后台与锁屏保活 `#2766`、伙伴小屋重构 `#2765`、对话流内联读图微缩图条 `#2589`、富文件预览 `#2466`、PRoot `5.1.107.104` 等）
+- **当前上游基线**：`v1.7.0`（`2afdebaf5`，于 `2026-12-07` 合并上游 `v1.7.0` 正式版 21 个提交，含手机操控 Batch 3/5/6/7 与停靠屏/接管、对话消息原地切换版本 `#2100`、独立内测包与更新通道 `DSH Run`、`chimneys.ai` 域名迁移 `#2929`/`#2938`、伙伴看屏记忆与悬浮聊天修复等）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -17,6 +17,7 @@
 - **本机输入请求关联（`android-phone-prompt-correlation.diff` + `LocalPromptReceipts.kt`）**：将本机 App 输入框发送的用户消息 `rpcId` 透传到引擎 `phoneCaller.promptRequestId`，与原生回执核对关联，确认调用是否对应本机当轮输入。
 - **可配置执行限额**：支持调整单次命令字节上限（2–64 KB）、超时上限（60 秒–10 分钟）、输出上限（64–512 KB，Shizuku 侧维持 Binder 256 KB 硬顶），同步放宽 `ShellWire.MAX_FRAME` 至 2 MB 与 `PhoneCore` 动态调用预算。
 - **息屏 / 锁屏保活与执行开关**：息屏时保留仅含 Android Shell 的任务会话，新增「锁屏时允许执行 Android Shell」开关（UI 操控仍受锁屏限制）。
+- **纯 `android_shell` 记账收窄与中断现场核对**：纯 `android_shell` 调用拿到明确退出码（或启动前拒绝）并排空后立即清理中断记录（超时/断连/取消保守保留到轮次结束），消除「命令已跑完、AI 写回答时进程被杀」的长期假阳性锁；`PhoneTaskJournal` 隔离 sidecar 仅记录脱敏后的时间/会话/工具/命令名，主聊天页顶部与 `AndroidShellPage` / `PhoneControlScreen` 同步展示详情，下次调用撞上残留记录时直接弹原生确认卡一键核销并继续执行。
 
 ### 2. 实验性原生 Root `chroot` 引擎后端与多目录挂载
 - 新增实验性 **原生 Root `chroot` 后端**，并自动清理过期宿主挂载点。
@@ -53,6 +54,16 @@
 ---
 
 ## 变更日志
+
+### 2026-12-07
+- **`ed65b97ef`** — **合并上游 `v1.7.0`（`2afdebaf5`，21 个提交）并重算运行时补丁链**：
+  - 完整合入上游 `v1.7.0` 正式版：对话消息原地切换版本（`#2100`）、手机操控 Batch 3/5/6/7（后台任务停靠屏 `parkScreen` / 接管 `handoffToMain` / `PhoneCallWork.holdUntilReply`）、独立内测通道 `DSH Run`（`.run`，与我们 `--side` 的 `DSH Go+` `.test` 完全隔离）、`chimneys.ai` 域名迁移与伙伴看屏记忆修复。
+  - 将 Fork 的 [android-phone-prompt-correlation.diff](runtime/patches/android-phone-prompt-correlation.diff) 变基到上游新增的 `companion-screen-line-checkpoint.diff` 之上，在 [pins.json](runtime/patches/pins.json) 与 [series](runtime/patches/series) 中精确重算并验证了全部 243 个 Android 补丁与 274 个 OHOS 补丁的 SHA-256 链。
+  - 合并审计并修复 1 个 P0 + 2 个 P1：[PhoneTaskSessions.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneTaskSessions.kt) 在 `stopAll` 启用 `preserveShell` 时同步清零被停任务的 `parkEpoch`（改绑 `screenStopEpoch`）并递增每任务 `stopEpoch`，防止息屏后误停靠虚拟屏卡死 `BackgroundControl.interruptRequested`；[chat_screen.dart](app/lib/ui/chat/chat_screen.dart) 与 [chat_state.dart](app/lib/state/chat_state.dart) 在 `_sendVersionPrompt` 中区分普通输入（`sendFromComposer`）与「重新回答」（`send`），防止为历史/远端消息伪造本机输入回执；[PhoneControl.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt) 将 `localPromptReceipts.matches(...)` 改为准入后延迟求值；[DshService.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/DshService.kt) 保留全部 `PhoneNotificationMarker.label(...)` 标记；[build.gradle.kts](app/android/app/build.gradle.kts) 与 [LauncherManifestTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/icons/LauncherManifestTest.kt) 同步兼容 `DSH Run` 与 `DSH Go+`；[README.md](README.md) / [README.en.md](README.en.md) 基线更新至 `v1.7.0`。
+- **`7de59f325`** — **纯 `android_shell` 中断记账收窄 + 上下文卡片 + 现场确认放行（A + B + C1 Plus）**：
+  - **C1 Plus**：[PhoneTaskSessions.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneTaskSessions.kt) 在纯 `android_shell` 调用拿到明确退出码（或启动前被拒）并物理排空后立即清理 journal，消除「命令已结束但 AI 仍在输出期间进程被杀」导致的长时假阳性锁；对 `timedOut` / `cancelled` / `transportLost` / `cleanupFailed` 等不确定终态保守留到轮次结束再清理。
+  - **B**：[PhoneTaskJournal.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneTaskJournal.kt) 保持核心 `records` 5 字段 schema 100% 兼容上游，另以故障隔离 sidecar 持久化脱敏摘要（`safeSummary`：`type` 恒不落盘、`open(url)` 仅留 `scheme://host`、`android_shell` 仅留去路径/环境变量后的命令名，从不喂给模型）；新增 [phone_interruption_banner.dart](app/lib/ui/phone/phone_interruption_banner.dart) 在主聊天页顶部（与 `BackgroundNetHost` 自动错层）、[phone_control_screen.dart](app/lib/ui/phone/phone_control_screen.dart) 与 [android_shell_page.dart](app/lib/ui/phone/android_shell_page.dart) 统一展示时间/会话/工具/脱敏命令并支持跳转原对话与一键核销。
+  - **A**：[PhonePrompts.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePrompts.kt) 与 [PhoneControl.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt) 在后续手机工具/`android_shell` 调用撞上残留中断记录时直接弹原生确认卡（绑定 `task.tasks` 生命周期与剩余期限），点「允许一次」即当场核销并继续执行本次调用；补充 [PhoneTaskJournalTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneTaskJournalTest.kt)、[PhoneTaskSessionsTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneTaskSessionsTest.kt) 与 [phone_task_interruption_test.dart](app/test/phone/phone_task_interruption_test.dart) 单测并纳入 Fork CI。
 
 ### 2026-12-05
 - **`54d55d8d5`** — **独立审计修复（右侧栏生命周期、意图开关缓存与 `AppStrings` 格式化顺序）**：
