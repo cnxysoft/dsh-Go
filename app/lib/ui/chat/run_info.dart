@@ -242,6 +242,51 @@ Map<String, ToolChatItem> toolsById(List<ChatItem> items) => {
     if (item is ToolChatItem) item.callId: item,
 };
 
+/// Value-equality subset of [ToolChatItem]s for a specific set of [callIds],
+/// extracted via reverse scan so streaming text deltas and unrelated turns do
+/// not rebuild trajectory/step detail views or allocate full-history maps.
+final class ScopedTools {
+  const ScopedTools(this.tools);
+
+  static const empty = ScopedTools(<String, ToolChatItem>{});
+
+  final Map<String, ToolChatItem> tools;
+
+  static ScopedTools extract(List<ChatItem> items, Set<String> callIds) {
+    if (callIds.isEmpty || items.isEmpty) return empty;
+    final found = <String, ToolChatItem>{};
+    for (var i = items.length - 1; i >= 0; i--) {
+      final item = items[i];
+      if (item is ToolChatItem && callIds.contains(item.callId) && !found.containsKey(item.callId)) {
+        found[item.callId] = item;
+        if (found.length == callIds.length) break;
+      }
+    }
+    return found.isEmpty ? empty : ScopedTools(found);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! ScopedTools || other.tools.length != tools.length) return false;
+    for (final entry in tools.entries) {
+      if (!identical(other.tools[entry.key], entry.value)) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAllUnordered(tools.values.map(identityHashCode));
+}
+
+/// Finds the latest [TurnTrace] for [turn] by scanning backwards (O(1) for the active turn).
+TurnTrace? findTurnTrace(List<TurnTrace> turns, int turn) {
+  for (var i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].turn == turn) return turns[i];
+  }
+  return null;
+}
+
 // -----------------------------------------------------------------------------
 // 此刻在做什么
 

@@ -11,9 +11,13 @@ import 'package:dsh_app/ui/chat/chat_rows.dart';
 import 'package:dsh_app/ui/chat/run_info.dart';
 import 'package:dsh_app/ui/chat/turn_summary.dart';
 import 'package:dsh_app/ui/chat/widgets/turn_footnote.dart';
+import 'package:dsh_app/ui/common/app_sheet.dart';
+import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shell/golden_harness.dart';
 import 'support/run_info_fixture.dart';
 import 'support/sample_chat.dart';
 
@@ -233,6 +237,85 @@ void main() {
       // The read saw the file, so the first edit lands; the second is placed
       // in the content as the first edit left it.
       expect(login.hunks.every((h) => h.numbered), isTrue);
+    });
+  });
+
+  group('ScopedTools & sheet glass', () {
+    test('ScopedTools extracts only matching callIds and stays equal across unrelated deltas', () {
+      final t1 = tool('c1', 'bash', {'command': 'ls'});
+      final tOther = tool('c2', 'bash', {'command': 'pwd'}, status: ToolStatus.running);
+      final a1 = assistant(5, 'hello');
+      final a2 = assistant(5, 'hello world');
+
+      final first = ScopedTools.extract([t1, tOther, a1], const {'c1'});
+      final second = ScopedTools.extract([t1, tOther, a2], const {'c1'});
+      expect(first, equals(second));
+      expect(first.tools.keys, ['c1']);
+
+      final t1Updated = tool('c1', 'bash', {'command': 'ls'}, result: 'ok');
+      final third = ScopedTools.extract([t1Updated, tOther, a2], const {'c1'});
+      expect(third, isNot(equals(first)));
+      expect(findTurnTrace([_modelTrace(turn: 1), _modelTrace(turn: 2)], 2)?.turn, 2);
+      expect(findTurnTrace([_modelTrace(turn: 1)], 99), isNull);
+    });
+
+    testWidgets('showAppSheet disables BackdropFilter while a secondary page pushes and pops over it', (tester) async {
+      await tester.pumpWidget(
+        goldenApp(
+          brightness: Brightness.dark,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAppSheet<void>(
+                  context,
+                  builder: (sheetCtx) => TextButton(
+                    onPressed: () => Navigator.of(sheetCtx).push(
+                      MaterialPageRoute<void>(
+                        builder: (pageCtx) => Scaffold(
+                          body: TextButton(
+                            onPressed: () => Navigator.of(pageCtx).pop(),
+                            child: const Text('close-detail'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: const Text('open-detail'),
+                  ),
+                ),
+                child: const Text('open-sheet'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open-sheet'));
+      await tester.pumpAndSettle();
+      final settledGlass = tester.widget<GlassSurface>(find.byType(GlassSurface).first);
+      expect(settledGlass.settled, 1.0);
+
+      // Push a secondary route over the sheet: blur must immediately drop to 0 during push.
+      await tester.tap(find.text('open-detail'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final pushingGlass = tester.widget<GlassSurface>(find.byType(GlassSurface, skipOffstage: false).first);
+      expect(pushingGlass.settled, 0.0);
+
+      // Finish push, then pop back: stays 0 during pop, and settles back to 1.0 once dismissed.
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('close-detail'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final poppingGlass = tester.widget<GlassSurface>(find.byType(GlassSurface).first);
+      expect(poppingGlass.settled, 0.0);
+
+      await tester.pumpAndSettle();
+      final restoredGlass = tester.widget<GlassSurface>(find.byType(GlassSurface).first);
+      expect(restoredGlass.settled, 1.0);
+
+      // Dismiss the sheet itself to exercise route/nextAnimation disposal cleanly.
+      Navigator.of(tester.element(find.text('open-detail'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('open-detail'), findsNothing);
     });
   });
 }

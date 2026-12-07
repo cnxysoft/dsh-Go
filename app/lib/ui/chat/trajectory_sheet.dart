@@ -43,8 +43,7 @@ class TrajectorySheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final trace = ref.watch(chatProvider(sessionId).select((s) => s.turns.where((t) => t.turn == turn).lastOrNull));
-    final items = ref.watch(chatProvider(sessionId).select((s) => s.items));
+    final trace = ref.watch(chatProvider(sessionId).select((s) => findTurnTrace(s.turns, turn)));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
     final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
@@ -66,7 +65,13 @@ class TrajectorySheet extends ConsumerWidget {
         ),
       );
     }
-    final tools = toolsById(items);
+    final callIds = <String>{
+      for (final span in trace.spans)
+        if (span.callId != null) span.callId!,
+    };
+    final tools = callIds.isEmpty
+        ? const <String, ToolChatItem>{}
+        : ref.watch(chatProvider(sessionId).select((s) => ScopedTools.extract(s.items, callIds))).tools;
 
     // Half height at first; drag the list up for the rest of a long turn.
     // Short turns open at their own height and stop there.

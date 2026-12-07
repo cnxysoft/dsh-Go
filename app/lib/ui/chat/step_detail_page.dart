@@ -64,7 +64,7 @@ class StepDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final trace = ref.watch(chatProvider(sessionId).select((s) => s.turns.where((t) => t.turn == turn).lastOrNull));
+    final trace = ref.watch(chatProvider(sessionId).select((s) => findTurnTrace(s.turns, turn)));
     final skew = ref.watch(chatProvider(sessionId).select((s) => s.clockSkew));
     final preferIntent = ref.watch(settingsProvider.select((s) => s.toolSummaryPreferIntent));
     if (trace == null) {
@@ -75,14 +75,32 @@ class StepDetailPage extends ConsumerWidget {
       if (span == null) {
         return AppPage(title: l10n.activityStepTitle, slivers: const [_Missing()]);
       }
-      final items = ref.watch(chatProvider(sessionId).select((s) => s.items));
-      final reply = items.whereType<AssistantChatItem>().where((a) => a.seq == span.seq).firstOrNull;
+      final seq = span.seq;
+      final reply = seq < 0
+          ? null
+          : ref.watch(
+              chatProvider(sessionId).select((s) {
+                for (var i = s.items.length - 1; i >= 0; i--) {
+                  final item = s.items[i];
+                  if (item is AssistantChatItem && item.seq == seq) return item;
+                }
+                return null;
+              }),
+            );
+      final callIds = <String>{
+        for (final s in trace.spans)
+          if (s.step == span.step && s.kind != TraceKind.model && s.kind != TraceKind.approval && s.callId != null)
+            s.callId!,
+      };
+      final tools = callIds.isEmpty
+          ? const <String, ToolChatItem>{}
+          : ref.watch(chatProvider(sessionId).select((s) => ScopedTools.extract(s.items, callIds))).tools;
       return _ModelStep(
         sessionId: sessionId,
         trace: trace,
         span: span,
         reply: reply,
-        tools: toolsById(items),
+        tools: tools,
         skew: skew,
         preferIntent: preferIntent,
       );
@@ -95,8 +113,13 @@ class StepDetailPage extends ConsumerWidget {
       return AppPage(title: l10n.activityStepTitle, slivers: const [_Missing()]);
     }
     final item = ref.watch(
-      chatProvider(sessionId)
-          .select((s) => s.items.reversed.whereType<ToolChatItem>().where((t) => t.callId == callId).firstOrNull),
+      chatProvider(sessionId).select((s) {
+        for (var i = s.items.length - 1; i >= 0; i--) {
+          final entry = s.items[i];
+          if (entry is ToolChatItem && entry.callId == callId) return entry;
+        }
+        return null;
+      }),
     );
     return _ToolStep(
       trace: trace,

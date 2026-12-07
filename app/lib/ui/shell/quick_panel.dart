@@ -142,8 +142,10 @@ class _ConversationPanelHost extends ConsumerStatefulWidget {
 
 class _ConversationPanelHostState extends ConsumerState<_ConversationPanelHost> {
   late bool _settled = _isSettled(widget.motion);
+  late bool _active = widget.motion.value > 0 || _settled;
   bool _warm = false;
   bool _postFrameScheduled = false;
+  bool _closeDeferScheduled = false;
 
   static bool _isSettled(Animation<double> motion) =>
       motion.value == 1 && (motion.status == AnimationStatus.completed || motion is AlwaysStoppedAnimation);
@@ -170,13 +172,18 @@ class _ConversationPanelHostState extends ConsumerState<_ConversationPanelHost> 
     }
     if (old.sessionId != widget.sessionId) {
       _settled = _isSettled(widget.motion);
+      _active = widget.motion.value > 0 || _settled;
       _warm = _canMount();
       if (!_warm) _schedulePrewarmCheck();
     } else {
       if (_isSettled(widget.motion)) {
         _settled = true;
-      } else if (widget.motion.value == 0) {
+        _active = true;
+      } else if (widget.motion.value == 0 && !_closeDeferScheduled) {
         _settled = false;
+        _active = false;
+      } else if (widget.motion.value > 0) {
+        _active = true;
       }
       if (!_warm && _canMount()) _warm = true;
     }
@@ -199,21 +206,40 @@ class _ConversationPanelHostState extends ConsumerState<_ConversationPanelHost> 
     });
   }
 
+  void _scheduleCloseTeardown() {
+    if (_closeDeferScheduled) return;
+    _closeDeferScheduled = true;
+    // Defer provider teardown off the closing animation's landing frame so
+    // dismissing the panel doesn't stutter as autoDispose subtrees dispose.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _closeDeferScheduled = false;
+      if (!mounted || widget.motion.value > 0) return;
+      if (_settled || _active) {
+        setState(() {
+          _settled = false;
+          _active = false;
+        });
+      }
+    });
+  }
+
   void _syncStatus(AnimationStatus _) => _sync();
 
   void _sync() {
     // Latch settled while closing or nudging an already-open panel so live
     // sections (Plugins, PR, Progress, Jobs) don't flash blank mid-slide or
-    // tear down autoDispose providers on a small nudge; reset once closed.
-    final nextSettled = _isSettled(widget.motion)
-        ? true
-        : widget.motion.value == 0
-        ? false
-        : _settled;
+    // tear down autoDispose providers on a small nudge; defer reset once closed.
+    if (widget.motion.value == 0) {
+      if (_settled || _active) _scheduleCloseTeardown();
+      return;
+    }
+    final nextSettled = _isSettled(widget.motion) ? true : _settled;
+    const nextActive = true;
     final nextWarm = _warm || widget.motion.value > 0;
-    if (nextSettled != _settled || nextWarm != _warm) {
+    if (nextSettled != _settled || nextActive != _active || nextWarm != _warm) {
       setState(() {
         _settled = nextSettled;
+        _active = nextActive;
         _warm = nextWarm;
       });
     }
@@ -224,6 +250,7 @@ class _ConversationPanelHostState extends ConsumerState<_ConversationPanelHost> 
     if (!_warm) return const SizedBox.shrink();
     return ConversationPanelActivity(
       settled: _settled,
+      active: _active,
       child: ConversationPanelClose(
         onClose: widget.onClose,
         child: ConversationPanel(sessionId: widget.sessionId, onOpen: widget.onOpen),

@@ -160,10 +160,39 @@ class _AppSheetRoute<T> extends ModalBottomSheetRoute<T> {
   });
   final void Function(ModalRoute<Object?> route, Route<dynamic>? nextRoute)? onRouteChanged;
 
+  /// PopupRoute does not drive `secondaryAnimation` when a PageRoute pushes on top;
+  /// expose the covering route's animation so [_SheetGlass] disables blur during
+  /// both push and pop transitions.
+  final ValueNotifier<Animation<double>?> nextAnimation = ValueNotifier<Animation<double>?>(null);
+  bool _disposed = false;
+
   @override
   void didChangeNext(Route<dynamic>? nextRoute) {
     super.didChangeNext(nextRoute);
+    nextAnimation.value = nextRoute is TransitionRoute ? nextRoute.animation : null;
     onRouteChanged?.call(this, nextRoute);
+  }
+
+  @override
+  void didPopNext(Route<dynamic> nextRoute) {
+    super.didPopNext(nextRoute);
+    if (nextRoute is TransitionRoute) {
+      final poppedAnim = nextRoute.animation;
+      unawaited(
+        nextRoute.completed.whenComplete(() {
+          if (!_disposed && identical(nextAnimation.value, poppedAnim)) {
+            nextAnimation.value = null;
+          }
+        }),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    nextAnimation.dispose();
+    super.dispose();
   }
 }
 
@@ -184,20 +213,59 @@ class _SheetGlass extends StatefulWidget {
 
 class _SheetGlassState extends State<_SheetGlass> with SingleTickerProviderStateMixin {
   late final AnimationController _settled = AnimationController(vsync: this, duration: AppMotion.glassIn);
+  ModalRoute<Object?>? _modal;
   Animation<double>? _route;
+  Animation<double>? _secondary;
+  ValueNotifier<Animation<double>?>? _nextSource;
+  Animation<double>? _nextAnim;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_route != null) return;
-    _route = ModalRoute.of(context)!.animation!..addStatusListener(_onRoute);
+    if (_route != null) {
+      _sync();
+      return;
+    }
+    final modal = ModalRoute.of(context)!;
+    _modal = modal;
+    _route = modal.animation!..addStatusListener(_onRoute);
+    _secondary = modal.secondaryAnimation?..addStatusListener(_onRoute);
+    if (modal is _AppSheetRoute) {
+      _nextSource = modal.nextAnimation..addListener(_onNextChanged);
+      _attachNext(modal.nextAnimation.value);
+    }
     widget.held?.addListener(_sync);
     _sync();
+  }
+
+  void _attachNext(Animation<double>? next) {
+    if (identical(_nextAnim, next)) return;
+    _nextAnim?.removeStatusListener(_onRoute);
+    _nextAnim = next;
+    _nextAnim?.addStatusListener(_onRoute);
+  }
+
+  void _onNextChanged() {
+    _attachNext(_nextSource?.value);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_SheetGlass oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.held, widget.held)) {
+      oldWidget.held?.removeListener(_sync);
+      widget.held?.addListener(_sync);
+      _sync();
+    }
   }
 
   @override
   void dispose() {
     _route?.removeStatusListener(_onRoute);
+    _secondary?.removeStatusListener(_onRoute);
+    _nextSource?.removeListener(_onNextChanged);
+    _nextAnim?.removeStatusListener(_onRoute);
     widget.held?.removeListener(_sync);
     _settled.dispose();
     super.dispose();
@@ -206,7 +274,12 @@ class _SheetGlassState extends State<_SheetGlass> with SingleTickerProviderState
   void _onRoute(AnimationStatus _) => _sync();
 
   void _sync() {
-    if (!_route!.isCompleted || (widget.held?.value ?? 0) != 0) {
+    if (!mounted || _route == null) return;
+    final coveredOrTransitioning =
+        (_secondary != null && !_secondary!.isDismissed) ||
+        (_nextAnim != null && !_nextAnim!.isDismissed) ||
+        (_modal != null && !_modal!.isCurrent);
+    if (!_route!.isCompleted || coveredOrTransitioning || (widget.held?.value ?? 0) != 0) {
       if (_settled.value != 0) _settled.value = 0;
     } else if (AppMotion.reduced(context)) {
       _settled.value = 1;

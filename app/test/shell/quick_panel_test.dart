@@ -719,6 +719,33 @@ void main() {
       await pumpFrames(tester, 4);
       expect(prBuilds, 1);
     });
+
+    testWidgets('closed QuickPanel keeps ConversationOverview figures inactive until dragged open', (tester) async {
+      useWindow(tester, _phone);
+      final motion = AnimationController(vsync: tester, value: 0);
+      addTearDown(motion.dispose);
+      await tester.pumpWidget(
+        testApp(
+          Scaffold(
+            body: QuickPanel(motion: motion, sessionId: 's1', onOpen: (_) {}),
+          ),
+          overrides: homeOverrides(),
+        ),
+      );
+      await pumpFrames(tester, 4);
+      expect(find.byKey(const ValueKey('overview-steps'), skipOffstage: false), findsNothing);
+
+      // Opening activates figures; closing defers teardown to post-frame instead of synchronous landing frame.
+      motion.value = 1;
+      await pumpFrames(tester, 4);
+      expect(find.byKey(const ValueKey('overview-steps')), findsOneWidget);
+
+      motion.value = 0;
+      // Still latched on the landing frame before post-frame teardown fires.
+      expect(find.byKey(const ValueKey('overview-steps'), skipOffstage: false), findsOneWidget);
+      await pumpFrames(tester, 2);
+      expect(find.byKey(const ValueKey('overview-steps'), skipOffstage: false), findsNothing);
+    });
   });
 }
 

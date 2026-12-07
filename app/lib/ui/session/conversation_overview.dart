@@ -84,15 +84,21 @@ class ConversationOverview extends ConsumerWidget {
 /// the panel is closed or mid-slide so swiping never starts network work or
 /// causes mid-flight layout jumps.
 class ConversationPanelActivity extends InheritedWidget {
-  const ConversationPanelActivity({super.key, required this.settled, required super.child});
+  const ConversationPanelActivity({super.key, required this.settled, this.active = true, required super.child});
 
   final bool settled;
+
+  /// True while the panel is visible (sliding or landed); false while closed offscreen.
+  final bool active;
 
   static bool settledOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ConversationPanelActivity>()?.settled ?? true;
 
+  static bool activeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ConversationPanelActivity>()?.active ?? true;
+
   @override
-  bool updateShouldNotify(ConversationPanelActivity old) => old.settled != settled;
+  bool updateShouldNotify(ConversationPanelActivity old) => old.settled != settled || old.active != active;
 }
 
 /// How the side panel slides itself away, for what it opens in the window.
@@ -267,6 +273,8 @@ class _Title extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Skip watching session title/turn selectors while the panel is closed offscreen.
+    if (!ConversationPanelActivity.activeOf(context)) return const SizedBox.shrink();
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
@@ -345,6 +353,8 @@ class _Figures extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Skip watching session title/turn selectors while the panel is closed offscreen.
+    if (!ConversationPanelActivity.activeOf(context)) return const SizedBox.shrink();
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -804,6 +814,8 @@ class _Subagents extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Skip watching subagent lineage while the panel is closed offscreen.
+    if (!ConversationPanelActivity.activeOf(context)) return const SizedBox.shrink();
     final l10n = context.l10n;
     final nodes = ref.watch(subagentLineageProvider(sessionId));
     if (nodes.isEmpty) return const SizedBox.shrink();
