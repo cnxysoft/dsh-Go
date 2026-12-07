@@ -38,7 +38,9 @@
 
 ### 5. 界面、交互与用量统计优化
 - **工具缩略行优先显示 AI 意图**：默认恢复原版 `dsh web` 体验，在 `bash` / `pwsh` / `run_code` 等折叠工具行优先展示 AI 填写的 `description` 调用意图（正文比例字体），并在「设置 → 外观 → 工具摘要显示意图」提供实时开关切换回原始命令（同步覆盖对话流、轨迹、回放、步骤详情与伙伴小屋日志）。
-- **右侧信息侧栏滑出防掉帧**：通过 `ValueNotifier` 消除拖出首帧触发的 `HomeShell` 全壳重建；在当前会话已有活跃 `chatProvider` 时静默预热 `ConversationPanel`；落位前延迟 PR / 进度 / 后台任务 / 预设 / 定时 / 插件子树加载，滑关或轻碰时锁存内容避免闪白与重复拉取；用轻量 `sessionChangedFileCount` 取代完整 diff 计算；`SlidingGlass` 弹簧回弹期间保持纯色不闪烁模糊。
+- **右侧信息侧栏滑出/收回防掉帧与离屏休眠**：通过 `ValueNotifier` 消除拖出首帧触发的 `HomeShell` 全壳重建；在当前会话已有活跃 `chatProvider` 时静默预热 `ConversationPanel`；落位前延迟 PR / 进度 / 后台任务 / 预设 / 定时 / 插件子树加载，滑关或轻碰时锁存内容并在闭合落地帧后延后拆卸 `.autoDispose` 子树避免收回掉帧；闭合离屏态通过 `ConversationPanelActivity.active` 暂停 `_Title` / `_Figures` / `_Subagents` 订阅，消除长会话流式输出时的后台空转；用轻量 `sessionChangedFileCount` 取代完整 diff 计算；`SlidingGlass` 弹簧回弹期间保持纯色不闪烁模糊。
+- **轨迹弹层 ↔ 步骤详情过渡顺滑优化**：`_AppSheetRoute` 暴露覆盖路由 `nextAnimation` 并在 `_SheetGlass` 中联动禁用 `BackdropFilter`，消除 `TrajectorySheet` 推入/返回 `StepDetailPage` 时整屏高斯模糊重采样导致的 120→44 fps 掉帧与功耗尖峰；新增 `ScopedTools` 与反向 `findTurnTrace`，让 `TrajectorySheet` 与 `StepDetailPage` 仅订阅当轮/当步关联工具与回复而非整段历史 `s.items`。
+- **闲置暗屏防误暗**：屏幕按下（`ACTION_DOWN`）即暂停暗屏倒计时、滑动期间零定时开销、抬手重计，并处理非暂停窗口抢焦与杂散触摸重武装；暗屏前通过零权限陀螺仪/加速度计短采 1.5 秒区分持续手持微动与平放静置（过滤单次轻碰）。
 - **全端 `DSH Go+` 品牌统一**：`AppStrings` 对原生字符串模板先做 `DSH Go` → `DSH Go+` 替换再执行格式化，覆盖任务完成通知（`DSH Go+ · 任务完成`）等全部原生文案，同时保护动态参数（如并行安装时提示打开原版 `DSH Go`）不被误改。
 - 修复十亿级 token 计数显示溢出：`1M–9.99M` 保留 2 位小数、`10M–99.9M` 保留 1 位小数、`100M–999M` 取整、`>= 1000M` 格式化为 `B`（如 `3.47B`）。
 - 用量统计数值外包 `FittedBox(BoxFit.scaleDown)`，防止超长数值与相邻列重叠。
@@ -56,7 +58,15 @@
 ## 变更日志
 
 ### 2026-12-07
-- **`816670c04`** — **闲置暗屏防误暗：按屏暂停计时 + 零权限手持微动探测**：
+- **`a98a6f894`** — **消除轨迹/步骤详情切换掉帧与右侧栏收回/离屏开销**：
+  - [app_sheet.dart](app/lib/ui/common/app_sheet.dart) 在 `_AppSheetRoute` 中暴露覆盖路由的 `nextAnimation`（含 `didPopNext` 退场完成自动清理）并在 `_SheetGlass` 中综合判断 `secondaryAnimation`、`nextAnimation` 与 `!isCurrent`，修复 `ModalBottomSheetRoute` 上推入 `MaterialPageRoute` 时 `BackdropFilter` 全程保持模糊重采样导致 120→44–92 fps 掉帧与功耗尖峰的问题。
+  - [run_info.dart](app/lib/ui/chat/run_info.dart)、[step_detail_page.dart](app/lib/ui/chat/step_detail_page.dart) 与 [trajectory_sheet.dart](app/lib/ui/chat/trajectory_sheet.dart) 新增按需反向提取且按实例相等判定的 `ScopedTools` 与 `findTurnTrace`，避免在数千轮长会话活跃流式输出时每来一个 token 增量就全量扫描 `s.items` 并重建 `toolsById`（流式未落盘 `seq < 0` 同步短路跳过扫描）。
+  - [quick_panel.dart](app/lib/ui/shell/quick_panel.dart) 与 [conversation_overview.dart](app/lib/ui/session/conversation_overview.dart) 新增 `ConversationPanelActivity.active` 并在闭合落地帧后通过 `addPostFrameCallback` 延后拆卸 `.autoDispose` 子树，消除右侧栏收回尾帧卡顿与闭合离屏态在活跃输出期间的 `_Title`/`_Figures`/`_Subagents` 空转计算。
+  - 补充 [run_info_test.dart](app/test/chat/run_info_test.dart) 与 [quick_panel_test.dart](app/test/shell/quick_panel_test.dart) 回归单测，并同步将 `run_info_test.dart`、`trajectory_header_geometry_test.dart`、`quick_panel_test.dart` 及相关分析路径纳入 [.github/workflows/android-fork-apk.yml](.github/workflows/android-fork-apk.yml) Fork CI 门禁。
+- **`5b5d2965c`** — **闲置暗屏独立审计修复（触摸/失焦重武装与加速度计单次轻碰防双计）**：
+  - [MainActivity.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 修复两处生命周期边界：非 `DOWN`/`UP`/`CANCEL` 的杂散触摸事件在未按屏时若取消了手持探针或唤醒了暗屏，立即重新武装 `scheduleDimTimer()`；新增 `onWindowFocusChanged` 覆写，在通知栏/输入法/分屏等非暂停窗口抢焦且未送达 `ACTION_CANCEL` 时清零 `touchActive` 并重武装暗屏倒计时。
+  - [RuntimeWakePolicy.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeWakePolicy.kt) 将 `HandheldMotionDetector` 加速度计回退模式改为相对 1.5 秒探针初始重力基线比对（替代相邻帧差分），避免单次桌面轻碰在上升与回落两帧各计 1 次而误判为持续手持；同步补充 [RuntimeWakePolicyTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeWakePolicyTest.kt) 小/大单次轻碰与 `NaN`/`Infinity` 单测。
+- **`8bdc03ce1`** — **闲置暗屏防误暗：按屏暂停计时 + 零权限手持微动探测**：
   - [MainActivity.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/MainActivity.kt) 改为在手指按下（`ACTION_DOWN`）时直接暂停暗屏计时器、滑动期间（`ACTION_MOVE`）零定时开销、抬手（`ACTION_UP`/`ACTION_CANCEL`）后重新起计，并补齐滚轮/按键活动重置；倒计时（维持系统息屏时长 3/4、15–45 秒上限防烧屏）到期前通过零权限 `SensorManager`（优先陀螺仪、回退加速度计）短采 1.5 秒，仅在检测到持续手持微动（≥2 个采样点超阈值）时顺延不暗屏，平放静置照常压暗。
   - [RuntimeWakePolicy.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeWakePolicy.kt) 与 [RuntimeWakePolicyTest.kt](app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeWakePolicyTest.kt) 新增纯 Kotlin `HandheldMotionDetector` 及静止/单次误碰/手持微动单测。
 - **`ed65b97ef`** — **合并上游 `v1.7.0`（`2afdebaf5`，21 个提交）并重算运行时补丁链**：
