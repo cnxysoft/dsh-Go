@@ -23,7 +23,7 @@
 - 新增实验性 **原生 Root `chroot` 后端**，并自动清理过期宿主挂载点。
 - 允许 Root `chroot` 引擎活跃时 `uid 0` 访问本机 HTTP 桥；优化 `chroot` 清理速度并改用 `toybox find -user 0` 修复文件属主。
 - 支持 **多目录宿主工作区挂载**，方便同时向引擎暴露多个手机目录。
-- 新增 **托管 `AGENTS.md` 开关**，可按需控制是否自动写入/接管工作区 `AGENTS.md`。
+- 新增 **托管 `AGENTS.md` 开关**，可按需控制是否自动写入/接管 `$DSH_HOME/AGENTS.md`（全局运行环境说明；不碰工作区 `AGENTS.md`）。
 
 ### 3. 手机操控提速（已于 `2026-12-05` 退役并全面采用上游快车道）
 - 原 Fork 的设备侧 `query` 筛选、`tap`/`open` 连点链（`then`）与 `wait_for` 轮询（`PhoneFastActions.kt`、`SafetyGate.filterScreenResult`）已由上游原生 **快车道（Fast Lane）+ 类型化本地 `run` 计划 + `expect` + `task` + 参数化技能脚本** 全面取代，同步上游 `63d05e34f` 时已正式下线，大幅降低 `PhoneCore.kt` / `PhoneToolCatalog.kt` / `SafetyGate.kt` 长期维护冲突面。
