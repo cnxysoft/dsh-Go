@@ -326,6 +326,14 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(customProviderIds: {...state.customProviderIds}..remove(id));
   }
 
+  /// After a vault reset the saved key is gone because the person asked for
+  /// it, not because it was lost: the next empty read is a first run.
+  Future<void> forgetLostApiKey() async {
+    await _markApiKeySaved(false);
+    if (!ref.mounted) return;
+    state = state.copyWith(apiKeyLost: false);
+  }
+
   Future<void> setApiKey(String key) async {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     final trimmed = key.trim();
