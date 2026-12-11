@@ -3,7 +3,7 @@
 </p>
 
 > **Fork 说明（`cnxysoft/dsh-Go` · 默认分支 `fork`）**
-> 本分支基于上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go)（`main` 分支纯净跟进上游，当前基线 `v1.7.0` / `2afdebaf5`）维护，新增 Android Shell 直连 Root（可调限额 / 4 档审批 / 锁屏续跑 / 中断核对交互增强）、实验性原生 Root `chroot` 后端与多目录挂载、长会话历史缓存与活跃图片 LRU、工具缩略行优先显示 AI 意图开关、右侧栏滑出防掉帧优化、全端 `DSH Go+` 品牌与任务提示音统一、十亿级用量格式化等特性。完整改动清单与变更日志见 [**FORK_CHANGELOG.md**](FORK_CHANGELOG.md)。
+> 本分支基于上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go)（`main` 分支纯净跟进上游，当前基线 `v1.8.2` / `2a5a8514c`）维护，新增 Android Shell 直连 Root（可调限额 / 4 档审批 / 锁屏续跑 / 中断核对交互增强）、实验性原生 Root `chroot` 后端与多目录挂载、长会话历史缓存与活跃图片 LRU、工具缩略行优先显示 AI 意图开关、右侧栏滑出防掉帧优化、全端 `DSH Go+` 品牌与任务提示音统一、十亿级用量格式化等特性；并已并入上游 1.8.0–1.8.2 的伙伴「门廊」跨手机对聊与串门记忆、精简模式、双源插件市场与双列创意工坊、对话轨迹直跳轮次等。完整改动清单与变更日志见 [**FORK_CHANGELOG.md**](FORK_CHANGELOG.md)。
 
 <p align="center">
   <picture>

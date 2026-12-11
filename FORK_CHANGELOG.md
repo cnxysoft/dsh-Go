@@ -48,6 +48,7 @@
 ### 6. 自检与后台屏稳定性
 - 关闭自检启动闪屏预览，稳定后台虚拟屏探测时序。
 - 修复并行测试包自检与自检锁泄漏、收尾清理问题。
+- 手机后台屏停车语义已转入上游：Fork 早期限制同会话第二次停车的 `!hasParkedScreen(task)` 守卫退役，采用上游 `v1.8.2` 按物理 `taskId` 独立停车的 `eligible()`；同一会话的并发 run 各自占槽、随会话续期（详见下方 2026-12-11 变更日志）。
 
 ### 7. Fork 独立打包与 CI 工作流
 - 独立 `.github/workflows/android-fork-apk.yml`：同步构建 runtime 与 arm64 APK，支持可选 Fork 签名密钥与固定 NDK 版本。
@@ -64,6 +65,8 @@
   - 运行时补丁链合并为 296 个补丁（上游新增 16 个「3 个 `companion-*` + 13 个 `piai-*`」+ Fork 6 个 `android-*`，另叠加 OHOS 专用补丁 31 个；series 共 301 行含 5 行注释），在干净 `npm ci` 前缀上以 `rtbuild.py patch-dsh` 重放，按钉校验全部落地（`target android` 259 条、`ohos` 290 条，0 失败），冲突的补丁体已按「取上游完整改动」解决，未再手工改写 hunk；重钉 5 个 `android-*` 补丁（`android-long-session-history-cache`、`android-phone-prompt-correlation`、`android-request-image-lru`、`android-request-preview`、`android-responses-before-stringify`）在上游新链上的前后 SHA-256，并把 [companion-task-source-pins.json](runtime/tests/fixtures/companion-task-source-pins.json) 中 Android 的 `dsh-agent-loop` 与 `dsh-llm-deepseek` 源文件哈希重钉为合并链实测值，使 `prepare-companion-task-source.py` 校验通过。
   - 上游文档大重构（`docs/design` 由 128 篇精简到 29 篇）：Fork 专属设计文档 [`android-chroot-feasibility.md`](docs/design/android-chroot-feasibility.md) 保留并登记进 [`docs/architecture.md`](docs/architecture.md) §5.3。
   - 修复合并引入的静态错误：[artifact_files.dart](app/lib/state/artifact_files.dart) 在 `_materializeViaClient` 补齐 `prefetchedStat` 参数并透传，[glass.dart](app/lib/ui/theme/glass.dart) 补 `package:flutter/foundation.dart` 导入。
+  - 手机停车守卫退役（行为变更）：Fork 的 `!hasParkedScreen(task)` 守卫在合并中让位给上游 `v1.8.2` 的 per-`taskId` `eligible()`——同会话多个并发 run 各自停车并在续期时恢复；JVM 设备测试 A/B 已确认（把守卫加回会使 `PhoneBackgroundCapacityTest.independentlyOwnedScreensSurviveBothEndOrdersAndRenewWithTheirSession` 失败）。
+- **`9b299a0d6`** — 修复流式 TTS 把数字区间波浪线切开的问题：`companionSpeakable` 在选择流式断句点时跳过两侧均为数字的 `~` / `～`（如 `30～45°` 不再被切成「30～」），并补回归测试。
 
 ### 2026-12-07
 - **`a98a6f894`** — **消除轨迹/步骤详情切换掉帧与右侧栏收回/离屏开销**：
