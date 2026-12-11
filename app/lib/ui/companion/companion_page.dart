@@ -1534,6 +1534,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _say(l10n.companionAdaptFailed(l10n.companionAdaptNetwork));
       return;
     }
+    if (!mounted) {
+      _releaseAdapting();
+      return;
+    }
     final phone = route is! CompanionHostMemoryTransport;
     final key = phone ? ref.read(settingsProvider).apiKey.trim() : '';
     if (!route.configured || (phone && key.isEmpty)) {
