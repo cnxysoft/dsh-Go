@@ -22,6 +22,7 @@ import '../../plugins/native/native_taps.dart' show openConfirmedLink;
 import '../../theme/theme.dart';
 import '../artifact_preview.dart';
 import '../dsh_ui/dsh_ui.dart';
+import '../dsh_ui/dsh_ui_app_block.dart';
 import 'code_block.dart';
 import 'markdown_blocks.dart';
 import 'markdown_image.dart';
@@ -527,6 +528,14 @@ class MarkdownBody extends StatefulWidget {
     // streaming; open without it means the reply was cut short.
     if (language == 'dsh-ui') {
       return DshUiBlock(
+        source: code.replaceAll(_cursorSentinel, ''),
+        streaming: !closed && (code.contains(_cursorSentinel) || _RevealStreaming.of(context)),
+        closed: closed,
+      );
+    }
+    // A mini app (dsh-app): HTML run in a sandboxed WebView card. Plain ```html stays code.
+    if (language == 'dsh-app') {
+      return DshUiAppBlock(
         source: code.replaceAll(_cursorSentinel, ''),
         streaming: !closed && (code.contains(_cursorSentinel) || _RevealStreaming.of(context)),
         closed: closed,

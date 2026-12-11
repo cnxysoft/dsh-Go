@@ -30,6 +30,9 @@ abstract final class AppIcons {
   /// 可切换的选择器:主机、工作区、余额。
   static const dropdown = DshGlyphs.caretUpDown;
   static const openExternal = DshGlyphs.arrowSquareOut;
+
+  /// 图表、函数图、表格放到全屏看。
+  static const fullscreen = DshGlyphs.scan;
   static const openLink = DshGlyphs.arrowUpRight;
   static const openWith = DshGlyphs.dotsNine;
   static const allFeatures = DshGlyphs.dotsNine;

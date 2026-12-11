@@ -11,6 +11,7 @@ import '../../whale_island/whale_island_client.dart';
 import 'social_card_codec.dart';
 import 'social_identity.dart';
 import 'social_mail.dart';
+import 'social_public_text.dart';
 import 'social_types.dart';
 
 class SocialClientException extends SocialException {
@@ -34,6 +35,12 @@ class SocialClient {
   final SocialCardCodec codec;
   final DateTime Function() _now;
   int? _lastSignatureTime;
+  DateTime? _mailRetryAt;
+
+  bool get mailCoolingDown {
+    final until = _mailRetryAt;
+    return until != null && _now().isBefore(until);
+  }
 
   static String _fishPath(String fishId) {
     if (fishId.length != 20 || !RegExp(r'^[0-9a-f]+$').hasMatch(fishId)) {
@@ -55,6 +62,7 @@ class SocialClient {
     try {
       final card = await codec.verify(_json(response));
       if (card.card.fishId != fishId) throw const FormatException('Wrong hosted card');
+      checkSocialTextEncoding([...socialCardText(card.card), card.card.island?.handle]);
       return card;
     } on FormatException {
       throw const SocialClientException(SocialFailure.neighborGone, 'bad_card');
@@ -86,7 +94,11 @@ class SocialClient {
       // A corrupt, identified entry should be discarded and acknowledged on its
       // own. Preserve the other frames even if this one's encoding is invalid.
       Uint8List bytes = Uint8List(0);
-      if (at is int && body is String && body.length <= (maxSocialMailBytes * 4 + 2) ~/ 3) {
+      if (at is int &&
+          at >= 0 &&
+          at <= 8640000000000000 &&
+          body is String &&
+          body.length <= (maxSocialMailBytes * 4 + 2) ~/ 3) {
         try {
           final decoded = base64Url.decode(base64Url.normalize(body));
           if (encodeSocialBase64(decoded) == body) bytes = decoded;
@@ -140,6 +152,14 @@ class SocialClient {
     return time;
   }
 
+  void _rememberMailRetryAfter(http.Response response) {
+    final seconds = int.tryParse(response.headers['retry-after'] ?? '', radix: 10);
+    if (seconds == null || seconds <= 0) return;
+    // The relay never asks for more than an hour.
+    final until = _now().add(Duration(seconds: seconds > 3600 ? 3600 : seconds));
+    if (_mailRetryAt == null || until.isAfter(_mailRetryAt!)) _mailRetryAt = until;
+  }
+
   Future<http.Response> _request(
     String method,
     String path, {
@@ -181,6 +201,9 @@ class SocialClient {
     } on FormatException {
       // Some network intermediaries return HTML. The HTTP status still applies.
     }
+    // Only this phone's own sending quota holds back every letter; a full
+    // mailbox is one neighbor's, and the others still go out.
+    if (code == 'rate_limited' && method == 'POST' && path.endsWith('/mail')) _rememberMailRetryAfter(response);
     final failure = switch (code) {
       'rate_limited' || 'mailbox_full' => SocialFailure.rateLimited,
       'not_found' => SocialFailure.neighborGone,

@@ -174,7 +174,7 @@ jobs:
           (cd market && npm ci --ignore-scripts --no-audit --no-fund && npm test)
           (cd site/home && npm run check && npm run check:content && npm test)
           (cd services/share-worker && npm ci --ignore-scripts --no-audit --no-fund && npm run build && npm run typecheck && npm test)
-          node --test site/share/test/viewer_test.mjs
+          node --test site/share/test/viewer_test.mjs site/share/test/share_test.mjs
 
   # A job of its own: on a test shard its minute was the difference between that shard and the others.
   analyze:

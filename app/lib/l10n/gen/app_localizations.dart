@@ -23058,11 +23058,47 @@ abstract class L10n {
   /// **'准备'**
   String get iosPhoneLinkDdiPrepare;
 
+  /// No description provided for @iosPhoneLinkDdiMount.
+  ///
+  /// In zh, this message translates to:
+  /// **'挂载'**
+  String get iosPhoneLinkDdiMount;
+
   /// No description provided for @iosPhoneLinkDdiMounted.
   ///
   /// In zh, this message translates to:
   /// **'已挂载'**
   String get iosPhoneLinkDdiMounted;
+
+  /// No description provided for @iosPhoneLinkDdiMountedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已检测到本机开发者镜像，无需重复下载。'**
+  String get iosPhoneLinkDdiMountedHint;
+
+  /// No description provided for @iosPhoneLinkDdiCachedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'镜像已缓存在本机。接通 LocalDevVPN 后点「挂载」，由 Apple 个性化并挂载。'**
+  String get iosPhoneLinkDdiCachedHint;
+
+  /// No description provided for @iosPhoneLinkDdiDownloadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'先下载镜像缓存'**
+  String get iosPhoneLinkDdiDownloadOnly;
+
+  /// No description provided for @iosPhoneLinkDdiDownloadOnlyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'无需 LocalDevVPN；可先在能访问 GitHub 的网络下下载，再切回 LocalDevVPN 挂载'**
+  String get iosPhoneLinkDdiDownloadOnlyHint;
+
+  /// No description provided for @iosPhoneLinkDdiDownload.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载'**
+  String get iosPhoneLinkDdiDownload;
 
   /// No description provided for @iosPhoneLinkWorking.
   ///
@@ -42282,6 +42318,12 @@ abstract class L10n {
   /// **'她半路折回来了，晚点再出门试试'**
   String get porchFailVisit;
 
+  /// No description provided for @porchFailDraft.
+  ///
+  /// In zh, this message translates to:
+  /// **'这次没写成，再试一次，或者换个模型'**
+  String get porchFailDraft;
+
   /// No description provided for @porchPairWaiting.
   ///
   /// In zh, this message translates to:
@@ -42371,6 +42413,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'邻居来串门时，她亲口回话'**
   String get porchReceiveGuestsHint;
+
+  /// No description provided for @porchHostCap.
+  ///
+  /// In zh, this message translates to:
+  /// **'每天最多亲自接待'**
+  String get porchHostCap;
+
+  /// No description provided for @porchHostCapNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'超出的客人照样能来，这趟由对方的伙伴在她自己那边走完，不用你的额度。'**
+  String get porchHostCapNote;
 
   /// No description provided for @porchShareMemories.
   ///
@@ -55842,6 +55896,1010 @@ abstract class L10n {
   /// **'播放速度'**
   String get viewPlaybackSpeed;
 
+  /// No description provided for @viewUiPlotRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围要写成 [最小, 最大]'**
+  String get viewUiPlotRange;
+
+  /// No description provided for @viewUiPlotEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有能画的函数、点或标记'**
+  String get viewUiPlotEmpty;
+
+  /// No description provided for @viewUiQuizAnswer.
+  ///
+  /// In zh, this message translates to:
+  /// **'answer 要指向一个选项：从 0 数的序号，或选项原文'**
+  String get viewUiQuizAnswer;
+
+  /// No description provided for @viewUiSummaryPlot.
+  ///
+  /// In zh, this message translates to:
+  /// **'函数图：{value}'**
+  String viewUiSummaryPlot(String value);
+
+  /// No description provided for @viewUiSummaryQuiz.
+  ///
+  /// In zh, this message translates to:
+  /// **'测验：{value}'**
+  String viewUiSummaryQuiz(String value);
+
+  /// No description provided for @viewUiReplyForm.
+  ///
+  /// In zh, this message translates to:
+  /// **'提交：{value}'**
+  String viewUiReplyForm(String value);
+
+  /// No description provided for @viewUiSubmitted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已提交'**
+  String get viewUiSubmitted;
+
+  /// No description provided for @viewUiSubmittedValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'已提交：{value}'**
+  String viewUiSubmittedValue(String value);
+
+  /// No description provided for @viewUiSubmitAfterEnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复结束后可以提交'**
+  String get viewUiSubmitAfterEnd;
+
+  /// No description provided for @viewUiQuizCorrect.
+  ///
+  /// In zh, this message translates to:
+  /// **'答对了'**
+  String get viewUiQuizCorrect;
+
+  /// No description provided for @viewUiQuizWrong.
+  ///
+  /// In zh, this message translates to:
+  /// **'再想想'**
+  String get viewUiQuizWrong;
+
+  /// No description provided for @viewUiQuizAnswerIs.
+  ///
+  /// In zh, this message translates to:
+  /// **'正确答案：{value}'**
+  String viewUiQuizAnswerIs(String value);
+
+  /// No description provided for @viewUiQuizCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'核对答案'**
+  String get viewUiQuizCheck;
+
+  /// No description provided for @viewUiQuizRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'再试一次'**
+  String get viewUiQuizRetry;
+
+  /// No description provided for @viewUiQuizPickAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'选出所有正确的'**
+  String get viewUiQuizPickAll;
+
+  /// No description provided for @viewChartArea.
+  ///
+  /// In zh, this message translates to:
+  /// **'面积图'**
+  String get viewChartArea;
+
+  /// No description provided for @viewAppUntitled.
+  ///
+  /// In zh, this message translates to:
+  /// **'小应用'**
+  String get viewAppUntitled;
+
+  /// No description provided for @viewAppStreaming.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在编写小应用'**
+  String get viewAppStreaming;
+
+  /// No description provided for @viewAppWriting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在编写'**
+  String get viewAppWriting;
+
+  /// No description provided for @viewAppLines.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 行'**
+  String viewAppLines(int count);
+
+  /// No description provided for @viewAppIncomplete.
+  ///
+  /// In zh, this message translates to:
+  /// **'小应用没有写完'**
+  String get viewAppIncomplete;
+
+  /// No description provided for @viewAppTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'小应用有 {size} KB，超过上限 {limit} KB，没有运行'**
+  String viewAppTooLarge(int size, int limit);
+
+  /// No description provided for @viewAppUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备不能运行小应用，下面是它的源码'**
+  String get viewAppUnsupported;
+
+  /// No description provided for @viewAppStarting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在启动小应用'**
+  String get viewAppStarting;
+
+  /// No description provided for @viewAppTapToRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'点按运行'**
+  String get viewAppTapToRun;
+
+  /// No description provided for @viewAppInFullscreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在全屏运行'**
+  String get viewAppInFullscreen;
+
+  /// No description provided for @viewAppFullscreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'全屏'**
+  String get viewAppFullscreen;
+
+  /// No description provided for @viewAppReload.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新运行'**
+  String get viewAppReload;
+
+  /// No description provided for @viewAppSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'源码'**
+  String get viewAppSource;
+
+  /// No description provided for @viewAppClosed.
+  ///
+  /// In zh, this message translates to:
+  /// **'小应用已停止'**
+  String get viewAppClosed;
+
+  /// No description provided for @viewAppErrors.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个错误'**
+  String viewAppErrors(int count);
+
+  /// No description provided for @viewAppFix.
+  ///
+  /// In zh, this message translates to:
+  /// **'让 AI 修复'**
+  String get viewAppFix;
+
+  /// No description provided for @viewAppFixMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'小应用「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 dsh-app。'**
+  String viewAppFixMessage(String title, String errors);
+
+  /// No description provided for @viewAppOpenLink.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器打开 {host}？'**
+  String viewAppOpenLink(String host);
+
+  /// No description provided for @viewAppOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'好'**
+  String get viewAppOk;
+
+  /// No description provided for @viewAppLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'小应用试图离开自己的页面，已重新载入'**
+  String get viewAppLeft;
+
+  /// No description provided for @viewChartScatter.
+  ///
+  /// In zh, this message translates to:
+  /// **'散点图'**
+  String get viewChartScatter;
+
+  /// No description provided for @viewChartBubble.
+  ///
+  /// In zh, this message translates to:
+  /// **'气泡图'**
+  String get viewChartBubble;
+
+  /// No description provided for @viewChartRadar.
+  ///
+  /// In zh, this message translates to:
+  /// **'雷达图'**
+  String get viewChartRadar;
+
+  /// No description provided for @viewChartGauge.
+  ///
+  /// In zh, this message translates to:
+  /// **'仪表盘'**
+  String get viewChartGauge;
+
+  /// No description provided for @viewChartHeatmap.
+  ///
+  /// In zh, this message translates to:
+  /// **'热力图'**
+  String get viewChartHeatmap;
+
+  /// No description provided for @viewChartStackedBar.
+  ///
+  /// In zh, this message translates to:
+  /// **'堆叠柱状图'**
+  String get viewChartStackedBar;
+
+  /// No description provided for @viewChartStackedHorizontalBar.
+  ///
+  /// In zh, this message translates to:
+  /// **'堆叠横向柱状图'**
+  String get viewChartStackedHorizontalBar;
+
+  /// No description provided for @viewChartStackedArea.
+  ///
+  /// In zh, this message translates to:
+  /// **'堆叠面积图'**
+  String get viewChartStackedArea;
+
+  /// No description provided for @viewChartCombo.
+  ///
+  /// In zh, this message translates to:
+  /// **'柱线组合图'**
+  String get viewChartCombo;
+
+  /// No description provided for @viewChartUnitRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'右轴：{value}'**
+  String viewChartUnitRight(String value);
+
+  /// No description provided for @viewChartAxisTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label}（{unit}）'**
+  String viewChartAxisTitle(String label, String unit);
+
+  /// No description provided for @viewChartX.
+  ///
+  /// In zh, this message translates to:
+  /// **'x'**
+  String get viewChartX;
+
+  /// No description provided for @viewChartY.
+  ///
+  /// In zh, this message translates to:
+  /// **'y'**
+  String get viewChartY;
+
+  /// No description provided for @viewChartSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'大小'**
+  String get viewChartSize;
+
+  /// No description provided for @viewChartTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标 {value}'**
+  String viewChartTarget(String value);
+
+  /// No description provided for @viewChartNoData.
+  ///
+  /// In zh, this message translates to:
+  /// **'无数据'**
+  String get viewChartNoData;
+
+  /// No description provided for @viewChartPointsSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个点，x 从 {xLow} 到 {xHigh}，y 从 {yLow} 到 {yHigh}'**
+  String viewChartPointsSemantics(int count, String xLow, String xHigh, String yLow, String yHigh);
+
+  /// No description provided for @viewChartTrendSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'趋势斜率 {value}'**
+  String viewChartTrendSemantics(String value);
+
+  /// No description provided for @viewChartGaugeSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{value}，范围 {low} 到 {high}'**
+  String viewChartGaugeSemantics(String value, String low, String high);
+
+  /// No description provided for @viewChartHeatSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{rows} 行 × {columns} 列，最高 {high}，最低 {low}'**
+  String viewChartHeatSemantics(int rows, int columns, String high, String low);
+
+  /// No description provided for @viewChartSummaryPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'{kind}，{count} 个点'**
+  String viewChartSummaryPoints(String kind, int count);
+
+  /// No description provided for @viewChartSummaryHeat.
+  ///
+  /// In zh, this message translates to:
+  /// **'热力图 {rows}×{columns}，最高 {where}={value}'**
+  String viewChartSummaryHeat(int rows, int columns, String where, String value);
+
+  /// No description provided for @viewChartUnknownKind.
+  ///
+  /// In zh, this message translates to:
+  /// **'未知图表 {value}，按柱状图画；可用：bar, hbar, line, area, donut, scatter, radar, gauge, heatmap, gantt, funnel, waterfall, boxplot, candlestick'**
+  String viewChartUnknownKind(String value);
+
+  /// No description provided for @viewChartRadarAxes.
+  ///
+  /// In zh, this message translates to:
+  /// **'雷达图要 3–12 个轴（categories），这里有 {count} 个，按柱状图画'**
+  String viewChartRadarAxes(int count);
+
+  /// No description provided for @viewChartStackedKinds.
+  ///
+  /// In zh, this message translates to:
+  /// **'只有 bar、hbar、area 能堆叠，stacked 已忽略'**
+  String get viewChartStackedKinds;
+
+  /// No description provided for @viewChartSkippedPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是点的数组，每个点有 x 和 y，这组已跳过'**
+  String get viewChartSkippedPoints;
+
+  /// No description provided for @viewChartBadPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个点缺少有效的 x 或 y（都要是有限数），已跳过'**
+  String viewChartBadPoints(int count);
+
+  /// No description provided for @viewChartPointLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'{first} 个点，超过上限 {second}'**
+  String viewChartPointLimit(int first, int second);
+
+  /// No description provided for @viewChartGaugeRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'max 要大于 min，已改成 {low} 到 {high}'**
+  String viewChartGaugeRange(String low, String high);
+
+  /// No description provided for @viewChartBadBands.
+  ///
+  /// In zh, this message translates to:
+  /// **'bands 里 {count} 项缺 to 或 tone，已忽略'**
+  String viewChartBadBands(int count);
+
+  /// No description provided for @viewChartExpectedMatrix.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是二维数组：每行一组数'**
+  String get viewChartExpectedMatrix;
+
+  /// No description provided for @viewChartHeatLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'热力图最多 {maxRows} 行、{maxColumns} 列、共 {max} 格，只画前 {rows} 行、{columns} 列'**
+  String viewChartHeatLimit(int max, int maxRows, int maxColumns, int rows, int columns);
+
+  /// No description provided for @viewChartFirstCells.
+  ///
+  /// In zh, this message translates to:
+  /// **'只画前 {rows} 行 × {columns} 列'**
+  String viewChartFirstCells(int rows, int columns);
+
+  /// No description provided for @viewChartGantt.
+  ///
+  /// In zh, this message translates to:
+  /// **'甘特图'**
+  String get viewChartGantt;
+
+  /// No description provided for @viewChartFunnel.
+  ///
+  /// In zh, this message translates to:
+  /// **'漏斗图'**
+  String get viewChartFunnel;
+
+  /// No description provided for @viewChartWaterfall.
+  ///
+  /// In zh, this message translates to:
+  /// **'瀑布图'**
+  String get viewChartWaterfall;
+
+  /// No description provided for @viewChartBoxplot.
+  ///
+  /// In zh, this message translates to:
+  /// **'箱线图'**
+  String get viewChartBoxplot;
+
+  /// No description provided for @viewChartCandlestick.
+  ///
+  /// In zh, this message translates to:
+  /// **'K 线图'**
+  String get viewChartCandlestick;
+
+  /// No description provided for @viewChartToday.
+  ///
+  /// In zh, this message translates to:
+  /// **'今天'**
+  String get viewChartToday;
+
+  /// No description provided for @viewChartMilestone.
+  ///
+  /// In zh, this message translates to:
+  /// **'里程碑'**
+  String get viewChartMilestone;
+
+  /// No description provided for @viewChartProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'进度'**
+  String get viewChartProgress;
+
+  /// No description provided for @viewChartDayCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 天'**
+  String viewChartDayCount(int count);
+
+  /// No description provided for @viewChartHoursText.
+  ///
+  /// In zh, this message translates to:
+  /// **'{value} 小时'**
+  String viewChartHoursText(String value);
+
+  /// No description provided for @viewChartDateRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'{from} – {to}'**
+  String viewChartDateRange(String from, String to);
+
+  /// No description provided for @viewChartTaskSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name}：{from} 到 {to}'**
+  String viewChartTaskSemantics(String name, String from, String to);
+
+  /// No description provided for @viewChartProgressSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'进度 {value}'**
+  String viewChartProgressSemantics(String value);
+
+  /// No description provided for @viewChartMilestoneSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name}：{at}，里程碑'**
+  String viewChartMilestoneSemantics(String name, String at);
+
+  /// No description provided for @viewChartSummaryGantt.
+  ///
+  /// In zh, this message translates to:
+  /// **'甘特图，{count} 项，{from} 到 {to}'**
+  String viewChartSummaryGantt(int count, String from, String to);
+
+  /// No description provided for @viewChartShareOfFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'占首层'**
+  String get viewChartShareOfFirst;
+
+  /// No description provided for @viewChartConversion.
+  ///
+  /// In zh, this message translates to:
+  /// **'转化率'**
+  String get viewChartConversion;
+
+  /// No description provided for @viewChartStageSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label} {value}，转化 {rate}'**
+  String viewChartStageSemantics(String label, String value, String rate);
+
+  /// No description provided for @viewChartRunningTotal.
+  ///
+  /// In zh, this message translates to:
+  /// **'累计'**
+  String get viewChartRunningTotal;
+
+  /// No description provided for @viewChartStepSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label} {change}，累计 {total}'**
+  String viewChartStepSemantics(String label, String change, String total);
+
+  /// No description provided for @viewChartTotalSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label}：合计 {total}'**
+  String viewChartTotalSemantics(String label, String total);
+
+  /// No description provided for @viewChartMin.
+  ///
+  /// In zh, this message translates to:
+  /// **'最小'**
+  String get viewChartMin;
+
+  /// No description provided for @viewChartQ1.
+  ///
+  /// In zh, this message translates to:
+  /// **'下四分位'**
+  String get viewChartQ1;
+
+  /// No description provided for @viewChartMedian.
+  ///
+  /// In zh, this message translates to:
+  /// **'中位数'**
+  String get viewChartMedian;
+
+  /// No description provided for @viewChartQ3.
+  ///
+  /// In zh, this message translates to:
+  /// **'上四分位'**
+  String get viewChartQ3;
+
+  /// No description provided for @viewChartMax.
+  ///
+  /// In zh, this message translates to:
+  /// **'最大'**
+  String get viewChartMax;
+
+  /// No description provided for @viewChartOutliers.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个异常值'**
+  String viewChartOutliers(int count);
+
+  /// No description provided for @viewChartSampleCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 个数'**
+  String viewChartSampleCount(int count);
+
+  /// No description provided for @viewChartBoxSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label}：最小 {min}，下四分位 {q1}，中位数 {median}，上四分位 {q3}，最大 {max}'**
+  String viewChartBoxSemantics(String label, String min, String q1, String median, String q3, String max);
+
+  /// No description provided for @viewChartMedianOf.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label} 中位数 {value}'**
+  String viewChartMedianOf(String label, String value);
+
+  /// No description provided for @viewChartOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'开盘'**
+  String get viewChartOpen;
+
+  /// No description provided for @viewChartHigh.
+  ///
+  /// In zh, this message translates to:
+  /// **'最高'**
+  String get viewChartHigh;
+
+  /// No description provided for @viewChartLow.
+  ///
+  /// In zh, this message translates to:
+  /// **'最低'**
+  String get viewChartLow;
+
+  /// No description provided for @viewChartClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'收盘'**
+  String get viewChartClose;
+
+  /// No description provided for @viewChartVolume.
+  ///
+  /// In zh, this message translates to:
+  /// **'成交量'**
+  String get viewChartVolume;
+
+  /// No description provided for @viewChartChange.
+  ///
+  /// In zh, this message translates to:
+  /// **'涨跌'**
+  String get viewChartChange;
+
+  /// No description provided for @viewChartCandleSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 根，{from} 到 {to}：最高 {high}，最低 {low}，最后收盘 {close}，涨跌 {change}'**
+  String viewChartCandleSemantics(
+    int count,
+    String from,
+    String to,
+    String high,
+    String low,
+    String close,
+    String change,
+  );
+
+  /// No description provided for @viewChartSummaryCandles.
+  ///
+  /// In zh, this message translates to:
+  /// **'K 线 {count} 根，最后收盘 {close}（{change}）'**
+  String viewChartSummaryCandles(int count, String close, String change);
+
+  /// No description provided for @viewChartExpectedTasks.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是任务数组，每项有 name、start，以及 end 或 days'**
+  String get viewChartExpectedTasks;
+
+  /// No description provided for @viewChartBadTasks.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项没有能读的 start 日期（如 2026-12-01），已跳过'**
+  String viewChartBadTasks(int count);
+
+  /// No description provided for @viewChartTaskSwapped.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项的 end 早于 start，已对调'**
+  String viewChartTaskSwapped(int count);
+
+  /// No description provided for @viewChartBadDate.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是日期，如 2026-12-01'**
+  String get viewChartBadDate;
+
+  /// No description provided for @viewChartItemLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项，超过上限 {limit}'**
+  String viewChartItemLimit(int count, int limit);
+
+  /// No description provided for @viewChartFirstItems.
+  ///
+  /// In zh, this message translates to:
+  /// **'只画前 {limit} 项'**
+  String viewChartFirstItems(int limit);
+
+  /// No description provided for @viewChartExpectedStages.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是阶段数组，每项有 label 和 value'**
+  String get viewChartExpectedStages;
+
+  /// No description provided for @viewChartNegativeStages.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个阶段小于 0，按 0 画'**
+  String viewChartNegativeStages(int count);
+
+  /// No description provided for @viewChartExpectedSteps.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是步骤数组，每项有 label 和 value，合计项写 total: true'**
+  String get viewChartExpectedSteps;
+
+  /// No description provided for @viewChartExpectedBoxes.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是一组箱子，每个有 values，或 min、q1、median、q3、max'**
+  String get viewChartExpectedBoxes;
+
+  /// No description provided for @viewChartBadBoxes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个箱子读不出数，已跳过'**
+  String viewChartBadBoxes(int count);
+
+  /// No description provided for @viewChartBoxOrder.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个箱子的五个数不是从小到大，已排序'**
+  String viewChartBoxOrder(int count);
+
+  /// No description provided for @viewChartBoxValueLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'每个箱子最多读 {limit} 个数'**
+  String viewChartBoxValueLimit(int limit);
+
+  /// No description provided for @viewChartExpectedCandles.
+  ///
+  /// In zh, this message translates to:
+  /// **'应该是 K 线数组，每根有 t、o、h、l、c'**
+  String get viewChartExpectedCandles;
+
+  /// No description provided for @viewChartBadCandles.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 根缺少有效的开高低收，已跳过'**
+  String viewChartBadCandles(int count);
+
+  /// No description provided for @viewChartCandleRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 根的最高 / 最低没包住开收盘，已放宽'**
+  String viewChartCandleRange(int count);
+
+  /// No description provided for @viewChartLastCandles.
+  ///
+  /// In zh, this message translates to:
+  /// **'只画最近 {limit} 根'**
+  String viewChartLastCandles(int limit);
+
+  /// No description provided for @viewChartOutliersName.
+  ///
+  /// In zh, this message translates to:
+  /// **'异常值'**
+  String get viewChartOutliersName;
+
+  /// No description provided for @viewChartCountName.
+  ///
+  /// In zh, this message translates to:
+  /// **'个数'**
+  String get viewChartCountName;
+
+  /// Box plot readout: the name of the row giving Q1–Q3.
+  ///
+  /// In zh, this message translates to:
+  /// **'四分位'**
+  String get viewChartQuartiles;
+
+  /// Box plot readout: the name of the row giving the whiskers' ends (min–max without outliers).
+  ///
+  /// In zh, this message translates to:
+  /// **'须线范围'**
+  String get viewChartWhiskers;
+
+  /// Gantt chart diagnostic: tasks whose given duration in days is longer than the cap are drawn at the cap.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项任务长过 {years} 年，按 {years} 年画'**
+  String viewChartLongTasks(int count, int years);
+
+  /// No description provided for @viewFullOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'全屏查看'**
+  String get viewFullOpen;
+
+  /// No description provided for @viewFullReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'复原'**
+  String get viewFullReset;
+
+  /// No description provided for @viewFullPlotHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'双指缩放 · 拖动平移 · 双击复原'**
+  String get viewFullPlotHint;
+
+  /// No description provided for @viewFullChartHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'双指缩放 · 左右滑动'**
+  String get viewFullChartHint;
+
+  /// No description provided for @viewFullChart.
+  ///
+  /// In zh, this message translates to:
+  /// **'图表'**
+  String get viewFullChart;
+
+  /// No description provided for @viewFullPlot.
+  ///
+  /// In zh, this message translates to:
+  /// **'函数图'**
+  String get viewFullPlot;
+
+  /// No description provided for @viewFullTable.
+  ///
+  /// In zh, this message translates to:
+  /// **'表格'**
+  String get viewFullTable;
+
+  /// No description provided for @viewCardShareImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享图片'**
+  String get viewCardShareImage;
+
+  /// No description provided for @viewCardCopyText.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制文字'**
+  String get viewCardCopyText;
+
+  /// No description provided for @viewCardCopyData.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制数据'**
+  String get viewCardCopyData;
+
+  /// No description provided for @viewTimerAlarmText.
+  ///
+  /// In zh, this message translates to:
+  /// **'{length}到了'**
+  String viewTimerAlarmText(String length);
+
+  /// No description provided for @viewTimerAlarmHours.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 小时'**
+  String viewTimerAlarmHours(int count);
+
+  /// No description provided for @viewTimerAlarmMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 分钟'**
+  String viewTimerAlarmMinutes(int count);
+
+  /// No description provided for @viewTimerAlarmSeconds.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 秒'**
+  String viewTimerAlarmSeconds(int count);
+
+  /// No description provided for @viewTimerAlarmChannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'计时器'**
+  String get viewTimerAlarmChannel;
+
+  /// No description provided for @viewTimerAlarmOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'通知没开，App 在后台时计时到点不会提醒你'**
+  String get viewTimerAlarmOff;
+
+  /// No description provided for @viewTimerAlarmSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'去打开'**
+  String get viewTimerAlarmSettings;
+
+  /// No description provided for @viewUiTimerStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始'**
+  String get viewUiTimerStart;
+
+  /// No description provided for @viewUiTimerPause.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂停'**
+  String get viewUiTimerPause;
+
+  /// No description provided for @viewUiTimerResume.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续'**
+  String get viewUiTimerResume;
+
+  /// No description provided for @viewUiTimerReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'重来'**
+  String get viewUiTimerReset;
+
+  /// No description provided for @viewUiTimerPaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'已暂停'**
+  String get viewUiTimerPaused;
+
+  /// No description provided for @viewUiTimerDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间到'**
+  String get viewUiTimerDone;
+
+  /// No description provided for @viewUiTimerDays.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, other{天}}'**
+  String viewUiTimerDays(int count);
+
+  /// No description provided for @viewUiTimerLeftTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'倒计时'**
+  String get viewUiTimerLeftTitle;
+
+  /// No description provided for @viewUiTimerSinceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已经过去'**
+  String get viewUiTimerSinceTitle;
+
+  /// No description provided for @viewUiTimerLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'还有 {days} 天 {rest}'**
+  String viewUiTimerLeft(int days, String rest);
+
+  /// No description provided for @viewUiTimerSince.
+  ///
+  /// In zh, this message translates to:
+  /// **'已过 {days} 天 {rest}'**
+  String viewUiTimerSince(int days, String rest);
+
+  /// No description provided for @viewUiTimerUntil.
+  ///
+  /// In zh, this message translates to:
+  /// **'倒计时需要一个能识别的时间（如 2026-12-31T00:00:00+08:00）'**
+  String get viewUiTimerUntil;
+
+  /// No description provided for @viewUiTimerSeconds.
+  ///
+  /// In zh, this message translates to:
+  /// **'计时器的时长要在 1 秒到 1 天之间'**
+  String get viewUiTimerSeconds;
+
+  /// No description provided for @viewUiSummaryTimer.
+  ///
+  /// In zh, this message translates to:
+  /// **'计时：{value}'**
+  String viewUiSummaryTimer(String value);
+
+  /// No description provided for @viewUiChecklistFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'只显示前 {limit} 项'**
+  String viewUiChecklistFirst(int limit);
+
+  /// No description provided for @viewUiChecklistProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'{done}/{total}'**
+  String viewUiChecklistProgress(int done, int total);
+
+  /// No description provided for @viewUiChecklistAllDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部完成'**
+  String get viewUiChecklistAllDone;
+
+  /// No description provided for @viewUiChecklistClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空勾选'**
+  String get viewUiChecklistClear;
+
+  /// No description provided for @viewUiSummaryChecklist.
+  ///
+  /// In zh, this message translates to:
+  /// **'清单：{value}'**
+  String viewUiSummaryChecklist(String value);
+
+  /// No description provided for @viewUiSummaryApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'[小应用] {value}'**
+  String viewUiSummaryApp(String value);
+
   /// No description provided for @visitCalendarTitle.
   ///
   /// In zh, this message translates to:
@@ -55943,6 +57001,48 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'{stars} 人在 GitHub 点了 Star'**
   String visitStarsLine(int stars);
+
+  /// No description provided for @talkHeatPastYear.
+  ///
+  /// In zh, this message translates to:
+  /// **'过去一年的对话'**
+  String get talkHeatPastYear;
+
+  /// No description provided for @talkHeatTurnsUnit.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, other{轮}}'**
+  String talkHeatTurnsUnit(int count);
+
+  /// No description provided for @talkHeatLess.
+  ///
+  /// In zh, this message translates to:
+  /// **'少'**
+  String get talkHeatLess;
+
+  /// No description provided for @talkHeatMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'多'**
+  String get talkHeatMore;
+
+  /// No description provided for @talkHeatBest.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多的一天聊了 {count} 轮'**
+  String talkHeatBest(int count);
+
+  /// No description provided for @talkHeatEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'聊一轮，今天这格就会亮起来'**
+  String get talkHeatEmpty;
+
+  /// No description provided for @talkHeatFilling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在翻出以前的对话…'**
+  String get talkHeatFilling;
 
   /// No description provided for @voiceSettingsTitle.
   ///
