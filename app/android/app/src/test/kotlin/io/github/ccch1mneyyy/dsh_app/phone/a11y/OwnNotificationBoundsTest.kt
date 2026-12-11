@@ -36,12 +36,15 @@ class OwnNotificationBoundsTest {
             true, text, text))
     }
 
-    @Test fun markerStaysZeroWidthYetChromeStillOwnsIt() {
+    @Test fun markerUsesFormatCharactersAndStillOwnsChrome() {
         val text = PhoneNotificationMarker.label("Allow once")
         assertTrue(text.endsWith("Allow once"))
         val prefix = text.dropLast("Allow once".length)
         assertTrue(prefix.isNotEmpty())
         assertTrue(prefix.all { Character.getType(it) == Character.FORMAT.toInt() })
+        assertTrue(prefix.none { Character.isWhitespace(it) })
+        assertTrue(prefix.none { Character.isSpaceChar(it) })
+        assertEquals("Allow once", ScreenFormat.clean(text))
         assertTrue(PhoneNotificationMarker.present(text))
         assertTrue(PhoneNotificationMarker.onChrome("android:id/title", false, text, null))
     }

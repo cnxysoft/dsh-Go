@@ -1,10 +1,13 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
-/** Present in the collapsed title and detached actions for accessibility ownership, never visible, never used to grant access. */
+/** Present in the collapsed title and detached actions for accessibility ownership, expected to render zero-width, never used to grant access. */
 internal object PhoneNotificationMarker {
-    // A lone U+200B is also used for blank notification titles, so foreign notifications would
-    // look owned; two adjacent format code points stay zero width and make that a non-issue.
-    private const val PREFIX = "\u200B\u2060" // l10n:keep accessibility ownership marker
+    // U+2060 WORD JOINER + U+2063 INVISIBLE SEPARATOR: both are format characters expected to
+    // render zero width, and neither is whitespace, a BOM, nor a combining mark, so trimming,
+    // collapsing or bidi reordering cannot eat the marker. Two of them because a lone U+200B is
+    // also emitted for blank notification titles and web text pipelines may fold it as spacing,
+    // which would make foreign notifications look owned.
+    private const val PREFIX = "\u2060\u2063" // l10n:keep accessibility ownership marker
 
     fun label(text: CharSequence): String = "$PREFIX$text"
 
