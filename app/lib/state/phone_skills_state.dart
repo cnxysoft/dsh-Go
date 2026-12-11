@@ -13,7 +13,7 @@ final _skillOutcomesProvider = Provider<StreamController<PhoneSkillOutcomeEvent>
   return outcomes;
 });
 
-/// 手机技能 (docs/design/phone-skills.md §6): the learned skills, the drafts
+/// 手机技能 (docs/design/phone-control.md): the learned skills, the drafts
 /// waiting for the person, and the 「从做过的事里学」 switch, as the native side
 /// keeps them. A new draft or a promotion / suspension reloads the listing.
 class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
@@ -85,8 +85,10 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
     await reload();
   }
 
-  Future<PhoneSkill> accept(String draftId, {PhoneSkillSections? edited}) =>
-      _then(_channel.acceptSkill(draftId, edited: edited), reloadOnChanged: true);
+  Future<PhoneSkill> importMarkdown(String markdown) => _then(_channel.importSkillMarkdown(markdown));
+
+  Future<PhoneSkill> accept(String draftId, {PhoneSkillSections? edited, String? acceptedFingerprint}) =>
+      _then(_channel.acceptSkill(draftId, edited: edited, acceptedFingerprint: acceptedFingerprint), reloadOnChanged: true);
 
   Future<void> discard(String draftId) => _then(_channel.discardSkill(draftId));
 

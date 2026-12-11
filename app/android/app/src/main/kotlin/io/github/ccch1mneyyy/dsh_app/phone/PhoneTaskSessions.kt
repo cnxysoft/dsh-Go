@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.background.Reasons
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.name
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.planWarningText
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
@@ -181,6 +182,7 @@ class PhoneTaskSessions(
 
     private class Parked(val launch: Long, val domain: CompanionDomain?, val session: String, val taskId: Long, var lastRun: String, var lastTurnAt: Long) {
         var releasing = false
+        var closeRequested = false
         var cleanupFailed = false
     }
     // The only physical identifier here is the retired task ID, used for cleanup. No driver or grant.
@@ -274,9 +276,11 @@ class PhoneTaskSessions(
         allowScreenOffBypass: Boolean = false,
     ): Admission {
         val startedAt = clock()
-        // Platform state reads may use Binder; bind their result to the current stop epoch.
-        val readinessEpoch = synchronized(lock) { screenStopEpoch }
-        val ambientReady = attribution?.runLifecycle == 1 && recoveryReady()
+        // Only ambient recovery needs platform state. Bind the out-of-lock read to its stop epoch.
+        val readinessEpoch = synchronized(lock) {
+            screenStopEpoch.takeIf { attribution?.runLifecycle == 1 && attribution.sessionId in recoverableStoppedSessions }
+        }
+        val ambientReady = readinessEpoch != null && recoveryReady()
         return synchronized(lock) {
             if (attribution?.runLifecycle == 1) modernCallerSeen = true
             // l10n:keep agent resource admission
@@ -311,11 +315,8 @@ class PhoneTaskSessions(
             if (allowScreenOffBypass && !task.usedNonShell) task.shellOnlyTask = true
             if (!blocked(task) && !task.closing) {
                 lastAdmitted[task.sessionId] = task
-                if (caller != null) parked.values.firstOrNull {
-                    it.launch == callerLaunch && it.domain === companionDomain && it.session == caller.sessionId &&
-                        !it.releasing && !it.cleanupFailed && startedAt - it.lastTurnAt < PARK_IDLE_MS
-                }?.let { screen ->
-                    if (screen.lastRun != caller.runId) {
+                if (caller != null) for (screen in parked.values) {
+                    if (screen.canRenew(caller.sessionId, companionDomain, startedAt) && screen.lastRun != caller.runId) {
                         screen.lastRun = caller.runId
                         screen.lastTurnAt = startedAt
                     }
@@ -1009,6 +1010,14 @@ class PhoneTaskSessions(
         skill.settled = true
     }
 
+    internal fun backgroundPeerDied(owner: PhoneTasks.Owner) {
+        val record = task(owner.taskId)
+        if (record != null && stopCommitted(record) {
+                record.tasks.stopForOwner(owner, Reasons.of("deviceUnavailable"), PhoneTasks.StopSource.ENVIRONMENT)
+            }) return
+        if (!stopParked(owner.taskId, peerGone = true)) retryCleanup(owner.taskId)
+    }
+
     /** A user retry only repeats cleanup for the original physical task; it never resumes work. */
     fun retryCleanup(taskId: Long): Boolean {
         val pending = synchronized(lock) { parked[taskId]?.takeIf { it.cleanupFailed } }
@@ -1026,15 +1035,14 @@ class PhoneTaskSessions(
     private fun releasePhysical(task: Task, taskId: Long, tryPark: Boolean = false) {
         val session = task.sessionId
         val run = task.runId
-        fun eligible() = task in backgroundHolders && registered(task) && task.parkEpoch == screenStopEpoch &&
-            !task.sessionClosed && !hasParkedScreen(task)
+        // Concurrent runs can already own separate slots. Retire each screen under its physical task ID.
+        fun eligible() = task in backgroundHolders && registered(task) && task.parkEpoch == screenStopEpoch && !task.sessionClosed
         val retained = if (tryPark && session != null && run != null && parkScreen != null &&
             synchronized(lock) { eligible() } && parkScreen.invoke(taskId)) {
             synchronized(lock) {
                 // A real delete, stop or retirement may have arrived while the original resource was sealing.
                 if (!eligible()) false else {
-                    val last = lastAdmitted[session]?.takeIf { it.companionDomain === task.companionDomain }?.runId ?: run
-                    parked[taskId] = Parked(callerLaunch, task.companionDomain, session, taskId, last, clock())
+                    parked[taskId] = Parked(callerLaunch, task.companionDomain, session, taskId, run, clock())
                     backgroundHolders.remove(task)
                     true
                 }
@@ -1075,7 +1083,7 @@ class PhoneTaskSessions(
             current.forEach { it.sessionClosed = true }
             current to parked.values.filter { it.launch == launch && it.domain == null && it.session == session }
         }
-        tasks.forEach { task -> task.tasks.activeOwner()?.let { stop(task, it, PhoneTasks.STOPPED_MESSAGE) } }
+        tasks.forEach { task -> task.tasks.closeAdmissions()?.let { stop(task, it, PhoneTasks.STOPPED_MESSAGE) } }
         screens.forEach(::releaseParked)
         return true
     }
@@ -1089,14 +1097,20 @@ class PhoneTaskSessions(
         screens.forEach(::releaseParked)
     }
 
+    private fun Parked.canRenew(sessionId: String, source: CompanionDomain?, now: Long) =
+        launch == callerLaunch && domain === source && session == sessionId &&
+            !releasing && !cleanupFailed && now - lastTurnAt < PARK_IDLE_MS
+
     /** One receipt for the start of a local host turn, including a text-only turn. */
     fun localTurnStarted(launch: Long, session: String): Boolean = synchronized(lock) {
         if (launch != callerLaunch) return false
         val now = clock()
-        val screen = parked.values.firstOrNull { it.launch == launch && it.domain == null && it.session == session &&
-            !it.releasing && !it.cleanupFailed && now - it.lastTurnAt < PARK_IDLE_MS } ?: return false
-        screen.lastTurnAt = now
-        true
+        var renewed = false
+        for (screen in parked.values) if (screen.canRenew(session, null, now)) {
+            screen.lastTurnAt = now
+            renewed = true
+        }
+        renewed
     }
 
     fun expireParkedDisplays(dispatch: (() -> Unit) -> Unit = { it() }) {
@@ -1107,27 +1121,44 @@ class PhoneTaskSessions(
         due.forEach { releaseParked(it, idleOnly = true, dispatch = dispatch) }
     }
 
-    internal fun stopParked(taskId: Long): Boolean {
-        val screen = synchronized(lock) { parked[taskId] } ?: return false
+    internal fun stopParked(taskId: Long): Boolean = stopParked(taskId, peerGone = false)
+
+    private fun stopParked(taskId: Long, peerGone: Boolean): Boolean {
+        val screen = synchronized(lock) {
+            // The closing owner can have sealed its driver without publishing its parked record yet.
+            if (peerGone) backgroundHolders.firstOrNull { it.resourceTaskId == taskId }?.parkEpoch = null
+            parked[taskId]
+        } ?: return false
         releaseParked(screen)
         return true
     }
 
     private fun releaseParked(screen: Parked, idleOnly: Boolean = false, dispatch: (() -> Unit) -> Unit = dispatchCleanup): Boolean {
         synchronized(lock) {
-            if (parked[screen.taskId] !== screen || screen.releasing ||
+            if (parked[screen.taskId] !== screen ||
                 idleOnly && (screen.cleanupFailed || clock() - screen.lastTurnAt < PARK_IDLE_MS)) return false
+            if (screen.releasing) {
+                if (!idleOnly) screen.closeRequested = true
+                return false
+            }
             screen.releasing = true
         }
         dispatch {
-            val confirmed = try { settleResources(screen.taskId); true } catch (_: Exception) { false }
-            synchronized(lock) {
-                if (parked[screen.taskId] === screen) {
-                    if (confirmed) parked.remove(screen.taskId) else screen.cleanupFailed = true
-                    screen.releasing = false
-                    lock.notifyAll()
+            var idleAttempt = idleOnly
+            do {
+                val confirmed = try { settleResources(screen.taskId); true } catch (_: Exception) { false }
+                val retry = synchronized(lock) {
+                    val requested = idleAttempt && !confirmed && screen.closeRequested
+                    screen.closeRequested = false
+                    if (!requested && parked[screen.taskId] === screen) {
+                        if (confirmed) parked.remove(screen.taskId) else screen.cleanupFailed = true
+                        screen.releasing = false
+                        lock.notifyAll()
+                    }
+                    requested
                 }
-            }
+                idleAttempt = false
+            } while (retry)
             parkedCleanupChanged()
             changed()
         }

@@ -22,6 +22,7 @@ import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../bots/bot_alerts.dart';
 import '../chat/chat_screen.dart';
 import '../chat/composer_toast.dart' show composerToastGap;
+import '../companion/social/social_invite_host.dart';
 import '../engine/engine_screen.dart';
 import '../engine/reset_outcome.dart';
 import '../features/all_features_page.dart';
@@ -97,7 +98,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   late final AnimationController _quickPanel = AnimationController(vsync: this, duration: AppMotion.emphasized);
 
   /// Mirrors "drawer at all open" so only PopScope / ExcludeSemantics update on
-  /// the 0 ↔ >0 edge without rebuilding HomeShell on the first drag frame.
+  /// the 0 ↔ >0 edge without rebuilding ChatScreen, WallpaperBackdrop or drawers.
   late final ValueNotifier<bool> _drawerOpen = ValueNotifier<bool>(widget.initiallyOpen);
 
   /// The same for [_quickPanel].
@@ -383,6 +384,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                       StarPromptHost(drawer: _drawer, quickPanel: _quickPanel),
                       // App links / shared files: routes them to their feature (draws nothing).
                       const LinkHost(),
+                      // Pairing links for the companion's neighbors: asks before pairing (draws nothing).
+                      const SocialInviteHost(),
                       // Share codes (分享码): registers its links and files with the router.
                       const ShareCodeHost(),
                       // Character cards opened with the app: into 酒馆.
@@ -554,15 +557,18 @@ class _SideParallax extends StatelessWidget {
   final Widget child;
 
   static const _share = 0.14;
+  static const _still = AlwaysStoppedAnimation<double>(0);
 
   @override
   Widget build(BuildContext context) {
     final fluid = AppMotion.fluid(context);
     return AnimatedBuilder(
-      animation: Listenable.merge([drawer, quickPanel]),
+      animation: fluid ? Listenable.merge([drawer, quickPanel]) : _still,
       child: child,
       builder: (context, child) => Transform.translate(
-        offset: Offset(fluid ? _share * (drawer.value * drawerWidth - quickPanel.value * quickPanelWidth) : 0, 0),
+        offset: fluid
+            ? Offset(_share * (drawer.value * drawerWidth - quickPanel.value * quickPanelWidth), 0)
+            : Offset.zero,
         child: child,
       ),
     );

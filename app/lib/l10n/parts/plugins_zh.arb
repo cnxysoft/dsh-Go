@@ -156,11 +156,14 @@
   "pluginsMarketLoadFailed": "插件目录没打开",
   "pluginsMarketInvalid": "目录格式有误",
   "pluginsAll": "全部",
-  "pluginsMarketCount": "{count} 个插件 · 来自 dshfind",
+  "pluginsMarketCount": "{count} 个插件 · 来自 {source}",
   "@pluginsMarketCount": {
     "placeholders": {
       "count": {
         "type": "int"
+      },
+      "source": {
+        "type": "String"
       }
     }
   },
@@ -865,5 +868,24 @@
   "notifyChimeQuietHours": "夜间静音（22:00–07:00）",
   "notifyChimeQuietHoursHint": "深夜定时任务或后台提醒期间保持静音。",
   "notifyChimePreview": "试听提示音",
-  "notifyChimeFooter": "使用通知音频流播放 0.3 秒短提示音，严格遵循系统静音、振动与勿扰模式。选择「仅保亮期间」时只在启用前台保持亮屏或暗屏期间触发，与系统通知不重复。"
+  "notifyChimeFooter": "使用通知音频流播放 0.3 秒短提示音，严格遵循系统静音、振动与勿扰模式。选择「仅保亮期间」时只在启用前台保持亮屏或暗屏期间触发，与系统通知不重复。",
+  "pluginsWorkshopSection": "创意工坊作品",
+  "pluginsWorkshopCount": "{count} 件工坊作品",
+  "@pluginsWorkshopCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopNotFound": "工坊目录中未找到",
+  "pluginsWorkshopUnavailable": "当前无法从工坊安装",
+  "pluginsWorkshopNeedHostForPlugins": "需要连接可安装插件的主机",
+  "pluginsWorkshopShareTitle": "分享桌搭",
+  "pluginsWorkshopShareDefaultName": "我的桌搭",
+  "pluginsWorkshopShareNameHint": "合集名称（选填）",
+  "pluginsWorkshopKindPet": "像素宠物",
+  "pluginsWorkshopKindCompanion": "伙伴",
+  "pluginsWorkshopKindTheme": "主题包",
+  "pluginsWorkshopInstallFailed": "没能从工坊安装"
 }

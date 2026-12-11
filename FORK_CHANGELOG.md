@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v1.7.0`（`2afdebaf5`，于 `2026-12-07` 合并上游 `v1.7.0` 正式版 21 个提交，含手机操控 Batch 3/5/6/7 与停靠屏/接管、对话消息原地切换版本 `#2100`、独立内测包与更新通道 `DSH Run`、`chimneys.ai` 域名迁移 `#2929`/`#2938`、伙伴看屏记忆与悬浮聊天修复等）
+- **当前上游基线**：`v1.8.2`（`2a5a8514c`，于 `2026-12-11` 合并上游 `v1.8.2` 正式版自 `v1.7.0` 起的 230 个提交，含伙伴「门廊」跨手机真实对聊与串门记忆、精简模式、纸面鲸屿卡片与 3D 盒庭、双源插件市场与双列创意工坊、对话轨迹直跳轮次与官方渠道防投毒提示，以及 1.8.1 门廊/酒馆第三方模型修复、1.8.0 的长会话/冷启动性能与视觉打磨等）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -56,6 +56,14 @@
 ---
 
 ## 变更日志
+
+### 2026-12-11
+- **合并上游 `v1.8.2`（`2a5a8514c`，自 `v1.7.0` 起 230 个提交 / 2440 个文件变更）并重算运行时补丁链**：
+  - 完整合入 1.8.0 / 1.8.1 / 1.8.2：伙伴「门廊」邻里串门与跨手机真实对聊（加密盲信箱 + 串门记忆）、精简模式、纸面鲸屿卡片与 3D 盒庭精修、双源插件市场与双列创意工坊/主题包实时预览、对话轨迹直跳轮次与消息时间、官方下载渠道与防投毒提示页；1.8.1 修复仅配第三方模型时门廊/酒馆不可用；1.8.0 带来长会话（200+ 轮 / 600+ 工具调用）、冷启动与 120 Hz 动效的性能与视觉打磨，手机操控提示词收窄为仅外发/支付/删除需确认。
+  - 36 个冲突文件按「功能互补取并集、同一处取更优实现」解决：Kotlin 侧保留 Fork 的 Android Shell 审批策略、本机输入关联、调用预算、锁屏执行与托管 `AGENTS.md`、`chroot` 兜底，同时采纳上游的 `HandoffTakeover`、懒就绪任务结构、出口分类与异常收尾；Flutter 侧采纳上游玻璃表面「覆盖路由采样抑制」、`app_sheet` 重写、伙伴/设置/工坊新界面，同时保留 Fork 的边缘监听、`_oneLine`、`toolSummaryIntent`、`setChrootEngine`、`cueFilter` 等；l10n、用户指南与插件技能产物全部重新生成。
+  - 运行时补丁链合并为 296 个补丁（上游新增 16 个「3 个 `companion-*` + 13 个 `piai-*`」+ Fork 6 个 `android-*`，另叠加 OHOS 专用补丁 31 个；series 共 301 行含 5 行注释），在干净 `npm ci` 前缀上以 `rtbuild.py patch-dsh` 重放，按钉校验全部落地（`target android` 259 条、`ohos` 290 条，0 失败），冲突的补丁体已按「取上游完整改动」解决，未再手工改写 hunk；重钉 5 个 `android-*` 补丁（`android-long-session-history-cache`、`android-phone-prompt-correlation`、`android-request-image-lru`、`android-request-preview`、`android-responses-before-stringify`）在上游新链上的前后 SHA-256，并把 [companion-task-source-pins.json](runtime/tests/fixtures/companion-task-source-pins.json) 中 Android 的 `dsh-agent-loop` 与 `dsh-llm-deepseek` 源文件哈希重钉为合并链实测值，使 `prepare-companion-task-source.py` 校验通过。
+  - 上游文档大重构（`docs/design` 由 128 篇精简到 29 篇）：Fork 专属设计文档 [`android-chroot-feasibility.md`](docs/design/android-chroot-feasibility.md) 保留并登记进 [`docs/architecture.md`](docs/architecture.md) §5.3。
+  - 修复合并引入的静态错误：[artifact_files.dart](app/lib/state/artifact_files.dart) 在 `_materializeViaClient` 补齐 `prefetchedStat` 参数并透传，[glass.dart](app/lib/ui/theme/glass.dart) 补 `package:flutter/foundation.dart` 导入。
 
 ### 2026-12-07
 - **`a98a6f894`** — **消除轨迹/步骤详情切换掉帧与右侧栏收回/离屏开销**：

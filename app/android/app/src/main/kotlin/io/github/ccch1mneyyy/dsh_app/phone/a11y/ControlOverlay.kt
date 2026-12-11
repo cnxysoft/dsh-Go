@@ -55,12 +55,14 @@ import io.github.ccch1mneyyy.dsh_app.phone.Decision
 import io.github.ccch1mneyyy.dsh_app.links.LinkTrampolineActivity
 import io.github.ccch1mneyyy.dsh_app.phone.HandoffCause
 import io.github.ccch1mneyyy.dsh_app.phone.HandoffResult
+import io.github.ccch1mneyyy.dsh_app.phone.HandoffTakeover
 import io.github.ccch1mneyyy.dsh_app.notify.LiveActivity
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneRegistry
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneThoughts
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks
 import io.github.ccch1mneyyy.dsh_app.phone.UserGate
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 import io.github.ccch1mneyyy.dsh_app.phone.PhonePromptPresenter
 import io.github.ccch1mneyyy.dsh_app.phone.PhonePromptUi
 import io.github.ccch1mneyyy.dsh_app.phone.PromptPresentation
@@ -81,7 +83,7 @@ import java.util.concurrent.TimeUnit
  * (no SYSTEM_ALERT_WINDOW). Blocking calls come from the bridge worker; all views live on
  * the main thread.
  *
- * While a task runs the person sees one control, in three forms (docs/design/phone-overlay.md):
+ * While a task runs the person sees one control, in three forms (docs/design/phone-control.md):
  * the capsule with the line, 暂停 and 回到 DSH Go ([OverlayCapsule]), an island at the top centre
  * until the person drags it elsewhere, the card it grows into (what DSH thinks and its steps), and
  * the ball it folds into ([OverlayBall]), with a band of light round the screen's edge
@@ -360,12 +362,17 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     override fun handoff(reason: String, timeoutMs: Long): HandoffResult = handoff(reason, timeoutMs, null)
 
-    override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?): HandoffResult {
-        PhoneRegistry.promptGate?.let { return it.handoff(reason, timeoutMs, cause) }
+    override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?): HandoffResult =
+        PhoneRegistry.promptGate?.handoff(reason, timeoutMs, cause) ?: localHandoff(reason, timeoutMs, cause, null)
+
+    override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner, takeover: HandoffTakeover?): HandoffResult =
+        PhoneRegistry.promptGate?.handoff(reason, timeoutMs, cause, owner, takeover) ?: localHandoff(reason, timeoutMs, cause, takeover)
+
+    private fun localHandoff(reason: String, timeoutMs: Long, cause: HandoffCause?, takeover: HandoffTakeover?): HandoffResult {
         if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.STOP
         val limit = timeoutMs.coerceIn(5_000, 10 * 60_000)
         val pending = Pending<HandoffResult>()
-        val shown = onMain(1_500) { showHandoff(reason, limit, pending, cause) } == true
+        val shown = onMain(1_500) { showHandoff(reason, limit, pending, cause, takeover) } == true
         if (!shown) {
             pending.resolve(HandoffResult.STOP)
             main.post { if (pendingHandoff === pending) dismissHandoff() }
@@ -1403,7 +1410,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     // ---- handoff --------------------------------------------------------------------------------
 
-    private fun showHandoff(reason: String, timeoutMs: Long, pending: Pending<HandoffResult>, cause: HandoffCause?): Boolean {
+    private fun showHandoff(reason: String, timeoutMs: Long, pending: Pending<HandoffResult>, cause: HandoffCause?, takeover: HandoffTakeover?): Boolean {
         if (sharedPrompt != null || pending.value != null) return false
         pendingHandoff?.resolve(HandoffResult.STOP)
         dismissHandoff()
@@ -1430,7 +1437,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             setLineSpacing(0f, 1.25f); setPadding(0, dp(6), 0, dp(2))
         })
         // The app stays on the background screen with its progress; the person may bring it over.
-        val takeOverTask = PhoneControl.peek()?.takeOverCandidate()
+        val takeOverTask = PhoneControl.peek()?.takeOverCandidate(takeover)
         val hint = TextView(service).apply {
             text = AppStrings.get(service, if (takeOverTask != null) R.string.overlay_handoff_hint_background else R.string.overlay_handoff_hint)
             textSize = 12f; setTextColor(c.faint); setPadding(0, 0, 0, dp(6))
@@ -1476,7 +1483,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     /** Moves the handed-off app to the main screen. The card stays: Continue still ends the handoff. */
-    private fun takeOverButton(taskId: Long, hint: TextView, pending: Pending<HandoffResult>, c: OverlayPalette): TextView {
+    private fun takeOverButton(takeover: HandoffTakeover, hint: TextView, pending: Pending<HandoffResult>, c: OverlayPalette): TextView {
         val idle = AppStrings.get(service, R.string.overlay_take_over)
         lateinit var button: TextView
         fun ready() { button.text = idle; button.isEnabled = true; button.alpha = 1f }
@@ -1501,7 +1508,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             button.text = AppStrings.get(service, R.string.overlay_taking_over)
             // The move waits for the task's own lane; keep it off the main thread.
             Thread({
-                try { control.takeOverBackgroundTask(taskId, joinHandoffOnly = true) { reply -> main.post { answered(reply) } } }
+                try { control.takeOverBackgroundTask(takeover.owner.taskId, takeover) { reply -> main.post { answered(reply) } } }
                 catch (_: Exception) { main.post { answered(null) } }
             }, "dsh-take-over").apply { isDaemon = true }.start()
         }
