@@ -13,6 +13,7 @@
   "shellClearField": "清空",
   "shellShow": "显示",
   "shellApiKeyEncrypted": "加密保存在本机",
+  "shellApiKeyLost": "官方 API Key 已丢失或无法读取，请重新填写",
   "shellGetApiKey": "获取 API Key",
   "shellConnectDeepSeek": "连接 DeepSeek",
   "shellConnectDeepSeekMessage": "登录 DeepSeek 账号即可开始，无需 API Key",

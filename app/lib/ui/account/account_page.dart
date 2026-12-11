@@ -445,7 +445,10 @@ class ApiKeyTile extends ConsumerWidget {
       title: 'DeepSeek API Key',
       value: settings.hasApiKey
           ? Text(maskApiKey(settings.apiKey), style: AppType.monoLabel(color: scheme.onSurfaceVariant))
-          : Text(l10n.commonNotSet, style: TextStyle(color: colors.textTertiary)),
+          : Text(
+              settings.apiKeyLost ? l10n.shellApiKeyLost : l10n.commonNotSet,
+              style: TextStyle(color: settings.apiKeyLost ? colors.warning : colors.textTertiary),
+            ),
       onTap: () => manageApiKey(context, ref),
     );
   }

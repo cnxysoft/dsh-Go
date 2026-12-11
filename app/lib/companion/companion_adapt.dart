@@ -9,8 +9,10 @@
 // `character/adapter.json`, which the stage wears at once (stage.js
 // `adapter`). Nothing of the model itself is sent: names and numbers only.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'companion_adapt_contract.dart';
 import 'companion_light.dart';
+import 'companion_memory_worker.dart';
 
 export 'companion_adapt_contract.dart';
 
@@ -58,11 +61,65 @@ Future<Map<String, Object?>> companionAdaptAsk({
   )) {
     text.write(delta);
   }
-  final answer = companionAdaptJson(text.toString());
+  return companionAdaptFromText(text.toString(), probe: probe, evidence: evidence);
+}
+
+/// Reads one answer and checks it against [probe]; throws
+/// [CompanionAdaptError] when it carries no usable adapter.
+Map<String, Object?> companionAdaptFromText(
+  String text, {
+  required CompanionProbe probe,
+  CompanionAdaptEvidence evidence = const CompanionAdaptEvidence(),
+}) {
+  final answer = companionAdaptJson(text);
   if (answer == null) throw const CompanionAdaptError('unreadable');
   final (:adapter, dropped: _) = companionAdapterCheck(answer, probe, evidence: evidence);
   if (companionAdapterEmpty(adapter)) throw const CompanionAdaptError('empty');
   return adapter;
+}
+
+/// Asks through her own route instead of the phone's DeepSeek client: a Host
+/// session's model (third-party providers included) when one is open, the
+/// phone's direct route otherwise. The answer is checked like
+/// [companionAdaptAsk]'s; transport errors reach the caller so the page can
+/// tell "no model" from "it failed".
+Future<Map<String, Object?>> companionAdaptAskOn({
+  required CompanionMemoryTransport transport,
+  required CompanionProbe probe,
+  String? note,
+  Map<String, Object?>? current,
+  CompanionAdaptEvidence evidence = const CompanionAdaptEvidence(),
+  void Function()? onSent,
+  void Function(CompanionUsage usage)? onUsage,
+  void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
+}) async {
+  final random = Random.secure();
+  final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  final cancelled = Completer<void>();
+  try {
+    final reply = await transport.call(
+      requestId: 'adapt-$id',
+      reservedModel: companionLightModel,
+      category: 'followup',
+      system: companionAdaptSystem,
+      input: companionAdaptRequest(probe, note: note, current: current, evidence: evidence),
+      maxTokens: 3000,
+      cancelled: cancelled.future,
+      onDispatchUncertain: () {},
+      onSent: () => onSent?.call(),
+      onUsage: (raw) {
+        final receipt = CompanionUsage.fromReceipt(raw);
+        onUsage?.call(receipt);
+        final telemetry = CompanionUsage.normalizedTelemetry(raw);
+        if (telemetry != null) onUsageSettled?.call(telemetry, partial: !receipt.complete);
+      },
+    );
+    return companionAdaptFromText(reply.text, probe: probe, evidence: evidence);
+  } finally {
+    // The phone route closes its HTTP client when this resolves; the Host
+    // route treats it as a late abort, which is harmless after an answer.
+    if (!cancelled.isCompleted) cancelled.complete();
+  }
 }
 
 /// `character/adapter.json` of the pack at [pack].

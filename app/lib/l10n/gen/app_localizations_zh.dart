@@ -6443,7 +6443,7 @@ class L10nZh extends L10n {
   String get companionAdaptUndone => '好，换回原来的样子了。';
 
   @override
-  String get companionAdaptNoKey => '要用你的模型帮我适配，先在设置里填上 API Key。';
+  String get companionAdaptNoKey => '要用你的模型帮我适配，先在设置里填上 API Key，或打开一个可用的会话。';
 
   @override
   String companionAdaptFailed(String reason) {
@@ -21646,6 +21646,9 @@ class L10nZh extends L10n {
 
   @override
   String get shellApiKeyEncrypted => '加密保存在本机';
+
+  @override
+  String get shellApiKeyLost => '官方 API Key 已丢失或无法读取，请重新填写';
 
   @override
   String get shellGetApiKey => '获取 API Key';

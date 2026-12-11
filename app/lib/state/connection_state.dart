@@ -11,6 +11,7 @@ import '../remote/relay/relay_backend.dart';
 import '../remote/ssh/ssh_link.dart';
 import '../remote/ssh/ssh_transport.dart';
 import '../runtime/runtime_bridge.dart';
+import '../secrets/engine_credentials.dart';
 import '../runtime/container_paths.dart';
 import 'workspaces_state.dart';
 import '../runtime/runtime_state.dart';
@@ -147,6 +148,16 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     state = AsyncData(connection);
     await ready;
     if (!r.mounted) return null;
+    // A system key/algorithm change can leave the keystore unable to decrypt the
+    // saved key. The local engine still holds its copy in the credentials file,
+    // so take it back and let the settings screens show the key again.
+    unawaited(
+      recoverLostApiKey(
+        lost: r.read(settingsProvider).apiKeyLost,
+        read: readEngineApiKey,
+        save: r.read(settingsProvider.notifier).setApiKey,
+      ),
+    );
     // Custom providers' keys kept on the phone go back in where the engine
     // lost them; never awaited (the catalog refreshes when they land).
     unawaited(

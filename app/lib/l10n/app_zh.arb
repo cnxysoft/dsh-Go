@@ -3796,7 +3796,7 @@
     }
   },
   "companionAdaptUndone": "好，换回原来的样子了。",
-  "companionAdaptNoKey": "要用你的模型帮我适配，先在设置里填上 API Key。",
+  "companionAdaptNoKey": "要用你的模型帮我适配，先在设置里填上 API Key，或打开一个可用的会话。",
   "companionAdaptFailed": "这次没适应好（{reason}），可以在菜单的「适配这个模型」里再试一次。",
   "@companionAdaptFailed": {
     "placeholders": {
@@ -12810,6 +12810,7 @@
   "shellClearField": "清空",
   "shellShow": "显示",
   "shellApiKeyEncrypted": "加密保存在本机",
+  "shellApiKeyLost": "官方 API Key 已丢失或无法读取，请重新填写",
   "shellGetApiKey": "获取 API Key",
   "shellConnectDeepSeek": "连接 DeepSeek",
   "shellConnectDeepSeekMessage": "登录 DeepSeek 账号即可开始，无需 API Key",

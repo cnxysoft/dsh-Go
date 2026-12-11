@@ -466,6 +466,7 @@ void main() {
       expect(c.read(settingsProvider).apiKey, isEmpty);
       expect(c.read(settingsProvider).customProviderIds, isEmpty);
       expect(c.read(settingsProvider).loaded, isTrue, reason: 'no trip back to the splash');
+      expect(c.read(settingsProvider).apiKeyLost, isFalse, reason: 'cleared on purpose, not lost');
       expect(c.read(hostedLinksProvider).links, isEmpty);
       expect(c.read(forumAuthProvider).signedIn, isFalse);
       expect(relays.length, greaterThan(relaysBefore), reason: 'the old account object is gone');

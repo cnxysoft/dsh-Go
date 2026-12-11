@@ -11993,7 +11993,7 @@ abstract class L10n {
   /// No description provided for @companionAdaptNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'要用你的模型帮我适配，先在设置里填上 API Key。'**
+  /// **'要用你的模型帮我适配，先在设置里填上 API Key，或打开一个可用的会话。'**
   String get companionAdaptNoKey;
 
   /// No description provided for @companionAdaptFailed.
@@ -39857,6 +39857,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'加密保存在本机'**
   String get shellApiKeyEncrypted;
+
+  /// No description provided for @shellApiKeyLost.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方 API Key 已丢失或无法读取，请重新填写'**
+  String get shellApiKeyLost;
 
   /// No description provided for @shellGetApiKey.
   ///

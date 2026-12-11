@@ -15,6 +15,7 @@ import 'read_list_epoch.dart';
 class AppSettings {
   const AppSettings({
     this.apiKey = '',
+    this.apiKeyLost = false,
     this.themeMode = ThemeMode.system,
     this.autoStartLocal = true,
     this.autoStartLocalExplicit = true,
@@ -36,6 +37,10 @@ class AppSettings {
   });
 
   final String apiKey;
+
+  /// A key was saved before, but the keystore no longer returns it (or reading
+  /// failed). The key screens say so instead of looking untouched.
+  final bool apiKeyLost;
   final ThemeMode themeMode;
 
   /// Start the local DSH automatically when the app opens.
@@ -105,6 +110,7 @@ class AppSettings {
 
   AppSettings copyWith({
     String? apiKey,
+    bool? apiKeyLost,
     ThemeMode? themeMode,
     bool? autoStartLocal,
     bool? autoStartLocalExplicit,
@@ -125,6 +131,7 @@ class AppSettings {
     bool? loaded,
   }) => AppSettings(
     apiKey: apiKey ?? this.apiKey,
+    apiKeyLost: apiKeyLost ?? this.apiKeyLost,
     themeMode: themeMode ?? this.themeMode,
     autoStartLocal: autoStartLocal ?? this.autoStartLocal,
     autoStartLocalExplicit: autoStartLocalExplicit ?? this.autoStartLocalExplicit,
@@ -156,6 +163,10 @@ List<(double, String)> get chatTextScales => [
 
 class SettingsController extends Notifier<AppSettings> {
   static const _apiKeyKey = 'deepseek_api_key';
+  /// Hint that a key was saved: the keystore entry itself can vanish, and this
+  /// is what turns a missing key into a "lost" notice instead of a first run.
+  /// Public so tests can pre-seed it.
+  static const apiKeySavedKey = 'deepseek_api_key_saved';
   static const _themeKey = 'theme_mode';
   static const _autoStartKey = 'auto_start_local';
   static const _autoApproveKey = 'auto_approve_commands';
@@ -183,31 +194,64 @@ class SettingsController extends Notifier<AppSettings> {
     return const AppSettings(autoStartLocalExplicit: false);
   }
 
-  Future<({String apiKey, Set<String> providerIds})> _readCredentials(ProviderKeyVault vault) async {
+  Future<({String apiKey, Set<String> providerIds, bool readFailed})> _readCredentials(
+    ProviderKeyVault vault,
+  ) async {
     if (vault is SecureProviderKeyVault && vault.sharesAppSecureStorage) {
       try {
-        final all = await _secure.readAll();
-        return (
-          apiKey: all[_apiKeyKey] ?? '',
-          providerIds: SecureProviderKeyVault.extractProviderKeys(all).keys.toSet(),
-        );
-      } catch (_) {
-        // Keystore `readAll` failed (e.g. a corrupted entry); still try the
-        // primary API key alone so the user does not lose access unnecessarily.
-        var apiKey = '';
-        try {
-          apiKey = await _secure.read(key: _apiKeyKey) ?? '';
-        } catch (_) {
-          // Keystore unavailable or corrupted; the user can re-enter the key.
+        final all = await _secure.readAllDetailed();
+        if (!all.unreadable) {
+          return (
+            apiKey: all.value[_apiKeyKey] ?? '',
+            providerIds: SecureProviderKeyVault.extractProviderKeys(all.value).keys.toSet(),
+            readFailed: false,
+          );
         }
-        return (apiKey: apiKey, providerIds: const <String>{});
+        // One entry failed to decrypt; still try the primary API key alone so
+        // the user does not lose it because another secret is broken.
+        final key = await _secure.readDetailed(key: _apiKeyKey);
+        return (apiKey: key.value ?? '', providerIds: const <String>{}, readFailed: key.unreadable);
+      } catch (_) {
+        // OH native failures still surface as an exception; re-entering is the fix.
+        return (apiKey: '', providerIds: const <String>{}, readFailed: true);
       }
     }
     final results = await Future.wait<Object?>([
-      _secure.read(key: _apiKeyKey).then<String>((v) => v ?? '', onError: (Object _) => ''),
+      _readApiKey(),
       vault.readAll().then<Set<String>>((m) => m.keys.toSet(), onError: (Object _) => const <String>{}),
     ]);
-    return (apiKey: results[0]! as String, providerIds: results[1]! as Set<String>);
+    final (apiKey, readFailed) = results[0]! as (String, bool);
+    return (apiKey: apiKey, providerIds: results[1]! as Set<String>, readFailed: readFailed);
+  }
+
+  Future<(String, bool)> _readApiKey() async {
+    try {
+      final read = await _secure.readDetailed(key: _apiKeyKey);
+      return (read.value ?? '', read.unreadable);
+    } catch (_) {
+      return ('', true);
+    }
+  }
+
+  Future<bool> _wasApiKeySaved() async {
+    try {
+      return (await SharedPreferences.getInstance()).getBool(apiKeySavedKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _markApiKeySaved(bool saved) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (saved) {
+        await prefs.setBool(apiKeySavedKey, true);
+      } else {
+        await prefs.remove(apiKeySavedKey);
+      }
+    } catch (_) {
+      // Losing this hint only weakens the loss notice; the key itself is safe.
+    }
   }
 
   Future<void> _load() async {
@@ -221,11 +265,13 @@ class SettingsController extends Notifier<AppSettings> {
     );
     final results = await Future.wait<Object?>([credsFuture, prefsFuture, perfFuture]);
     if (!ref.mounted) return;
-    final creds = results[0]! as ({String apiKey, Set<String> providerIds});
+    final creds = results[0]! as ({String apiKey, Set<String> providerIds, bool readFailed});
     final prefs = results[1] as SharedPreferences?;
+    final apiKeySaved = prefs?.getBool(apiKeySavedKey) ?? false;
     final explicitAutoStart = prefs?.containsKey(_autoStartKey) ?? false;
     state = AppSettings(
       apiKey: creds.apiKey,
+      apiKeyLost: creds.apiKey.trim().isEmpty && (apiKeySaved || creds.readFailed),
       themeMode: ThemeMode.values.firstWhere(
         (m) => m.name == prefs?.getString(_themeKey),
         orElse: () => ThemeMode.system,
@@ -257,8 +303,13 @@ class SettingsController extends Notifier<AppSettings> {
     await _loaded;
     if (!ref.mounted) return;
     final creds = await _readCredentials(ref.read(providerKeyVaultProvider));
+    final apiKeySaved = await _wasApiKeySaved();
     if (!ref.mounted) return;
-    state = state.copyWith(apiKey: creds.apiKey, customProviderIds: creds.providerIds);
+    state = state.copyWith(
+      apiKey: creds.apiKey,
+      customProviderIds: creds.providerIds,
+      apiKeyLost: creds.apiKey.trim().isEmpty && (apiKeySaved || creds.readFailed),
+    );
   }
 
   /// Keeps [key] for the local engine's custom provider [id] (see
@@ -275,6 +326,14 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(customProviderIds: {...state.customProviderIds}..remove(id));
   }
 
+  /// After a vault reset the saved key is gone because the person asked for
+  /// it, not because it was lost: the next empty read is a first run.
+  Future<void> forgetLostApiKey() async {
+    await _markApiKeySaved(false);
+    if (!ref.mounted) return;
+    state = state.copyWith(apiKeyLost: false);
+  }
+
   Future<void> setApiKey(String key) async {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     final trimmed = key.trim();
@@ -283,7 +342,8 @@ class SettingsController extends Notifier<AppSettings> {
     } else {
       await _secure.write(key: _apiKeyKey, value: trimmed);
     }
-    state = state.copyWith(apiKey: trimmed);
+    await _markApiKeySaved(trimmed.isNotEmpty);
+    state = state.copyWith(apiKey: trimmed, apiKeyLost: false);
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
