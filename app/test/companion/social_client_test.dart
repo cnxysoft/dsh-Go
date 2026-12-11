@@ -96,6 +96,36 @@ void main() {
     expect(await client((_) async => http.Response('', 404)).getCard(self.fishId), isNull);
   });
 
+  test('new hosted text is checked after optional invalid stamps are discarded', () async {
+    for (final text in ['Tea\uD800', 'Tea\uDC00', 'Cafe\u0301 👩🏽‍🌾']) {
+      final signed = await const SocialCardCodec().sign(
+        card.card.copyWith(greetingLine: text),
+        self,
+        updatedAtMs: 18,
+      );
+      final api = client((_) async => http.Response.bytes(utf8.encode(signed.canonical), 200));
+      if (text.startsWith('Tea')) {
+        await expectLater(
+          api.getCard(self.fishId),
+          throwsA(isA<SocialClientException>().having((e) => e.code, 'code', 'bad_card')),
+        );
+      } else {
+        expect((await api.getCard(self.fishId))!.card.greetingLine, text);
+      }
+      // Saved signed cards retain their original verification contract.
+      expect((await const SocialCardCodec().verify(signed.json)).canonical, signed.canonical);
+    }
+
+    final wire = card.json..remove('signature');
+    wire['whaleIsland'] = {'fishId': 'another-fish', 'handle': 'ignored\uD800'};
+    wire['signature'] = await self.sign(utf8.encode(canonicalSocialJson(wire)));
+    final api = client((_) async => http.Response.bytes(utf8.encode(jsonEncode(wire)), 200));
+    final ordinary = (await api.getCard(self.fishId))!;
+    expect(ordinary.card.fishName, card.card.fishName);
+    expect(ordinary.card.island, isNull);
+    expect(ordinary.json['whaleIsland'], wire['whaleIsland']);
+  });
+
   test('public mail is raw bytes; pulse sends no keys or body', () async {
     final frame = Uint8List.fromList([0, 0x80, 0xff]);
     final api = client((req) async {
@@ -164,6 +194,30 @@ void main() {
           isA<SocialClientException>()
               .having((e) => e.code, 'code', 'http_$status')
               .having((e) => e.failure, 'failure', failure),
+        ),
+      );
+    });
+  }
+
+  test('only the sending quota holds back later letters, not one full mailbox', () async {
+    for (final (code, cooling) in [('mailbox_full', false), ('rate_limited', true)]) {
+      final api = client((_) async => http.Response(jsonEncode({'error': code}), 429, headers: {'retry-after': '300'}));
+      await expectLater(api.postMail(self.fishId, Uint8List(1)), throwsA(isA<SocialClientException>()));
+      expect(api.mailCoolingDown, cooling, reason: code);
+    }
+  });
+
+  for (final value in ['invalid', '-1', '9223372036854775807', '8640000000001', '9999999999999999999999999999']) {
+    test('an unusable Retry-After value $value preserves the mail HTTP error', () async {
+      final api = client(
+        (_) async => http.Response('{"error":"rate_limited"}', 429, headers: {'retry-after': value}),
+      );
+      await expectLater(
+        api.postMail(self.fishId, Uint8List(1)),
+        throwsA(
+          isA<SocialClientException>()
+              .having((error) => error.code, 'code', 'rate_limited')
+              .having((error) => error.failure, 'failure', SocialFailure.rateLimited),
         ),
       );
     });

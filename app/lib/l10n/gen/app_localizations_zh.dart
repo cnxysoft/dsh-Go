@@ -12413,7 +12413,25 @@ class L10nZh extends L10n {
   String get iosPhoneLinkDdiPrepare => '准备';
 
   @override
+  String get iosPhoneLinkDdiMount => '挂载';
+
+  @override
   String get iosPhoneLinkDdiMounted => '已挂载';
+
+  @override
+  String get iosPhoneLinkDdiMountedHint => '已检测到本机开发者镜像，无需重复下载。';
+
+  @override
+  String get iosPhoneLinkDdiCachedHint => '镜像已缓存在本机。接通 LocalDevVPN 后点「挂载」，由 Apple 个性化并挂载。';
+
+  @override
+  String get iosPhoneLinkDdiDownloadOnly => '先下载镜像缓存';
+
+  @override
+  String get iosPhoneLinkDdiDownloadOnlyHint => '无需 LocalDevVPN；可先在能访问 GitHub 的网络下下载，再切回 LocalDevVPN 挂载';
+
+  @override
+  String get iosPhoneLinkDdiDownload => '下载';
 
   @override
   String get iosPhoneLinkWorking => '正在处理…';
@@ -23008,6 +23026,9 @@ class L10nZh extends L10n {
   String get porchFailVisit => '她半路折回来了，晚点再出门试试';
 
   @override
+  String get porchFailDraft => '这次没写成，再试一次，或者换个模型';
+
+  @override
   String porchPairWaiting(String fish) {
     return '已经递给 $fish 了';
   }
@@ -23059,6 +23080,12 @@ class L10nZh extends L10n {
 
   @override
   String get porchReceiveGuestsHint => '邻居来串门时，她亲口回话';
+
+  @override
+  String get porchHostCap => '每天最多亲自接待';
+
+  @override
+  String get porchHostCapNote => '超出的客人照样能来，这趟由对方的伙伴在她自己那边走完，不用你的额度。';
 
   @override
   String get porchShareMemories => '串门时可以聊起你们的事';
@@ -30578,6 +30605,647 @@ class L10nZh extends L10n {
   String get viewPlaybackSpeed => '播放速度';
 
   @override
+  String get viewUiPlotRange => '范围要写成 [最小, 最大]';
+
+  @override
+  String get viewUiPlotEmpty => '没有能画的函数、点或标记';
+
+  @override
+  String get viewUiQuizAnswer => 'answer 要指向一个选项：从 0 数的序号，或选项原文';
+
+  @override
+  String viewUiSummaryPlot(String value) {
+    return '函数图：$value';
+  }
+
+  @override
+  String viewUiSummaryQuiz(String value) {
+    return '测验：$value';
+  }
+
+  @override
+  String viewUiReplyForm(String value) {
+    return '提交：$value';
+  }
+
+  @override
+  String get viewUiSubmitted => '已提交';
+
+  @override
+  String viewUiSubmittedValue(String value) {
+    return '已提交：$value';
+  }
+
+  @override
+  String get viewUiSubmitAfterEnd => '回复结束后可以提交';
+
+  @override
+  String get viewUiQuizCorrect => '答对了';
+
+  @override
+  String get viewUiQuizWrong => '再想想';
+
+  @override
+  String viewUiQuizAnswerIs(String value) {
+    return '正确答案：$value';
+  }
+
+  @override
+  String get viewUiQuizCheck => '核对答案';
+
+  @override
+  String get viewUiQuizRetry => '再试一次';
+
+  @override
+  String get viewUiQuizPickAll => '选出所有正确的';
+
+  @override
+  String get viewChartArea => '面积图';
+
+  @override
+  String get viewAppUntitled => '小应用';
+
+  @override
+  String get viewAppStreaming => '正在编写小应用';
+
+  @override
+  String get viewAppWriting => '正在编写';
+
+  @override
+  String viewAppLines(int count) {
+    return '$count 行';
+  }
+
+  @override
+  String get viewAppIncomplete => '小应用没有写完';
+
+  @override
+  String viewAppTooLarge(int size, int limit) {
+    return '小应用有 $size KB，超过上限 $limit KB，没有运行';
+  }
+
+  @override
+  String get viewAppUnsupported => '这台设备不能运行小应用，下面是它的源码';
+
+  @override
+  String get viewAppStarting => '正在启动小应用';
+
+  @override
+  String get viewAppTapToRun => '点按运行';
+
+  @override
+  String get viewAppInFullscreen => '正在全屏运行';
+
+  @override
+  String get viewAppFullscreen => '全屏';
+
+  @override
+  String get viewAppReload => '重新运行';
+
+  @override
+  String get viewAppSource => '源码';
+
+  @override
+  String get viewAppClosed => '小应用已停止';
+
+  @override
+  String viewAppErrors(int count) {
+    return '$count 个错误';
+  }
+
+  @override
+  String get viewAppFix => '让 AI 修复';
+
+  @override
+  String viewAppFixMessage(String title, String errors) {
+    return '小应用「$title」运行出错：\n$errors\n请修复后重新给出完整的 dsh-app。';
+  }
+
+  @override
+  String viewAppOpenLink(String host) {
+    return '在浏览器打开 $host？';
+  }
+
+  @override
+  String get viewAppOk => '好';
+
+  @override
+  String get viewAppLeft => '小应用试图离开自己的页面，已重新载入';
+
+  @override
+  String get viewChartScatter => '散点图';
+
+  @override
+  String get viewChartBubble => '气泡图';
+
+  @override
+  String get viewChartRadar => '雷达图';
+
+  @override
+  String get viewChartGauge => '仪表盘';
+
+  @override
+  String get viewChartHeatmap => '热力图';
+
+  @override
+  String get viewChartStackedBar => '堆叠柱状图';
+
+  @override
+  String get viewChartStackedHorizontalBar => '堆叠横向柱状图';
+
+  @override
+  String get viewChartStackedArea => '堆叠面积图';
+
+  @override
+  String get viewChartCombo => '柱线组合图';
+
+  @override
+  String viewChartUnitRight(String value) {
+    return '右轴：$value';
+  }
+
+  @override
+  String viewChartAxisTitle(String label, String unit) {
+    return '$label（$unit）';
+  }
+
+  @override
+  String get viewChartX => 'x';
+
+  @override
+  String get viewChartY => 'y';
+
+  @override
+  String get viewChartSize => '大小';
+
+  @override
+  String viewChartTarget(String value) {
+    return '目标 $value';
+  }
+
+  @override
+  String get viewChartNoData => '无数据';
+
+  @override
+  String viewChartPointsSemantics(int count, String xLow, String xHigh, String yLow, String yHigh) {
+    return '$count 个点，x 从 $xLow 到 $xHigh，y 从 $yLow 到 $yHigh';
+  }
+
+  @override
+  String viewChartTrendSemantics(String value) {
+    return '趋势斜率 $value';
+  }
+
+  @override
+  String viewChartGaugeSemantics(String value, String low, String high) {
+    return '$value，范围 $low 到 $high';
+  }
+
+  @override
+  String viewChartHeatSemantics(int rows, int columns, String high, String low) {
+    return '$rows 行 × $columns 列，最高 $high，最低 $low';
+  }
+
+  @override
+  String viewChartSummaryPoints(String kind, int count) {
+    return '$kind，$count 个点';
+  }
+
+  @override
+  String viewChartSummaryHeat(int rows, int columns, String where, String value) {
+    return '热力图 $rows×$columns，最高 $where=$value';
+  }
+
+  @override
+  String viewChartUnknownKind(String value) {
+    return '未知图表 $value，按柱状图画；可用：bar, hbar, line, area, donut, scatter, radar, gauge, heatmap, gantt, funnel, waterfall, boxplot, candlestick';
+  }
+
+  @override
+  String viewChartRadarAxes(int count) {
+    return '雷达图要 3–12 个轴（categories），这里有 $count 个，按柱状图画';
+  }
+
+  @override
+  String get viewChartStackedKinds => '只有 bar、hbar、area 能堆叠，stacked 已忽略';
+
+  @override
+  String get viewChartSkippedPoints => '应该是点的数组，每个点有 x 和 y，这组已跳过';
+
+  @override
+  String viewChartBadPoints(int count) {
+    return '$count 个点缺少有效的 x 或 y（都要是有限数），已跳过';
+  }
+
+  @override
+  String viewChartPointLimit(int first, int second) {
+    return '$first 个点，超过上限 $second';
+  }
+
+  @override
+  String viewChartGaugeRange(String low, String high) {
+    return 'max 要大于 min，已改成 $low 到 $high';
+  }
+
+  @override
+  String viewChartBadBands(int count) {
+    return 'bands 里 $count 项缺 to 或 tone，已忽略';
+  }
+
+  @override
+  String get viewChartExpectedMatrix => '应该是二维数组：每行一组数';
+
+  @override
+  String viewChartHeatLimit(int max, int maxRows, int maxColumns, int rows, int columns) {
+    return '热力图最多 $maxRows 行、$maxColumns 列、共 $max 格，只画前 $rows 行、$columns 列';
+  }
+
+  @override
+  String viewChartFirstCells(int rows, int columns) {
+    return '只画前 $rows 行 × $columns 列';
+  }
+
+  @override
+  String get viewChartGantt => '甘特图';
+
+  @override
+  String get viewChartFunnel => '漏斗图';
+
+  @override
+  String get viewChartWaterfall => '瀑布图';
+
+  @override
+  String get viewChartBoxplot => '箱线图';
+
+  @override
+  String get viewChartCandlestick => 'K 线图';
+
+  @override
+  String get viewChartToday => '今天';
+
+  @override
+  String get viewChartMilestone => '里程碑';
+
+  @override
+  String get viewChartProgress => '进度';
+
+  @override
+  String viewChartDayCount(int count) {
+    return '$count 天';
+  }
+
+  @override
+  String viewChartHoursText(String value) {
+    return '$value 小时';
+  }
+
+  @override
+  String viewChartDateRange(String from, String to) {
+    return '$from – $to';
+  }
+
+  @override
+  String viewChartTaskSemantics(String name, String from, String to) {
+    return '$name：$from 到 $to';
+  }
+
+  @override
+  String viewChartProgressSemantics(String value) {
+    return '进度 $value';
+  }
+
+  @override
+  String viewChartMilestoneSemantics(String name, String at) {
+    return '$name：$at，里程碑';
+  }
+
+  @override
+  String viewChartSummaryGantt(int count, String from, String to) {
+    return '甘特图，$count 项，$from 到 $to';
+  }
+
+  @override
+  String get viewChartShareOfFirst => '占首层';
+
+  @override
+  String get viewChartConversion => '转化率';
+
+  @override
+  String viewChartStageSemantics(String label, String value, String rate) {
+    return '$label $value，转化 $rate';
+  }
+
+  @override
+  String get viewChartRunningTotal => '累计';
+
+  @override
+  String viewChartStepSemantics(String label, String change, String total) {
+    return '$label $change，累计 $total';
+  }
+
+  @override
+  String viewChartTotalSemantics(String label, String total) {
+    return '$label：合计 $total';
+  }
+
+  @override
+  String get viewChartMin => '最小';
+
+  @override
+  String get viewChartQ1 => '下四分位';
+
+  @override
+  String get viewChartMedian => '中位数';
+
+  @override
+  String get viewChartQ3 => '上四分位';
+
+  @override
+  String get viewChartMax => '最大';
+
+  @override
+  String viewChartOutliers(int count) {
+    return '$count 个异常值';
+  }
+
+  @override
+  String viewChartSampleCount(int count) {
+    return '共 $count 个数';
+  }
+
+  @override
+  String viewChartBoxSemantics(String label, String min, String q1, String median, String q3, String max) {
+    return '$label：最小 $min，下四分位 $q1，中位数 $median，上四分位 $q3，最大 $max';
+  }
+
+  @override
+  String viewChartMedianOf(String label, String value) {
+    return '$label 中位数 $value';
+  }
+
+  @override
+  String get viewChartOpen => '开盘';
+
+  @override
+  String get viewChartHigh => '最高';
+
+  @override
+  String get viewChartLow => '最低';
+
+  @override
+  String get viewChartClose => '收盘';
+
+  @override
+  String get viewChartVolume => '成交量';
+
+  @override
+  String get viewChartChange => '涨跌';
+
+  @override
+  String viewChartCandleSemantics(
+    int count,
+    String from,
+    String to,
+    String high,
+    String low,
+    String close,
+    String change,
+  ) {
+    return '$count 根，$from 到 $to：最高 $high，最低 $low，最后收盘 $close，涨跌 $change';
+  }
+
+  @override
+  String viewChartSummaryCandles(int count, String close, String change) {
+    return 'K 线 $count 根，最后收盘 $close（$change）';
+  }
+
+  @override
+  String get viewChartExpectedTasks => '应该是任务数组，每项有 name、start，以及 end 或 days';
+
+  @override
+  String viewChartBadTasks(int count) {
+    return '$count 项没有能读的 start 日期（如 2026-12-01），已跳过';
+  }
+
+  @override
+  String viewChartTaskSwapped(int count) {
+    return '$count 项的 end 早于 start，已对调';
+  }
+
+  @override
+  String get viewChartBadDate => '应该是日期，如 2026-12-01';
+
+  @override
+  String viewChartItemLimit(int count, int limit) {
+    return '$count 项，超过上限 $limit';
+  }
+
+  @override
+  String viewChartFirstItems(int limit) {
+    return '只画前 $limit 项';
+  }
+
+  @override
+  String get viewChartExpectedStages => '应该是阶段数组，每项有 label 和 value';
+
+  @override
+  String viewChartNegativeStages(int count) {
+    return '$count 个阶段小于 0，按 0 画';
+  }
+
+  @override
+  String get viewChartExpectedSteps => '应该是步骤数组，每项有 label 和 value，合计项写 total: true';
+
+  @override
+  String get viewChartExpectedBoxes => '应该是一组箱子，每个有 values，或 min、q1、median、q3、max';
+
+  @override
+  String viewChartBadBoxes(int count) {
+    return '$count 个箱子读不出数，已跳过';
+  }
+
+  @override
+  String viewChartBoxOrder(int count) {
+    return '$count 个箱子的五个数不是从小到大，已排序';
+  }
+
+  @override
+  String viewChartBoxValueLimit(int limit) {
+    return '每个箱子最多读 $limit 个数';
+  }
+
+  @override
+  String get viewChartExpectedCandles => '应该是 K 线数组，每根有 t、o、h、l、c';
+
+  @override
+  String viewChartBadCandles(int count) {
+    return '$count 根缺少有效的开高低收，已跳过';
+  }
+
+  @override
+  String viewChartCandleRange(int count) {
+    return '$count 根的最高 / 最低没包住开收盘，已放宽';
+  }
+
+  @override
+  String viewChartLastCandles(int limit) {
+    return '只画最近 $limit 根';
+  }
+
+  @override
+  String get viewChartOutliersName => '异常值';
+
+  @override
+  String get viewChartCountName => '个数';
+
+  @override
+  String get viewChartQuartiles => '四分位';
+
+  @override
+  String get viewChartWhiskers => '须线范围';
+
+  @override
+  String viewChartLongTasks(int count, int years) {
+    return '$count 项任务长过 $years 年，按 $years 年画';
+  }
+
+  @override
+  String get viewFullOpen => '全屏查看';
+
+  @override
+  String get viewFullReset => '复原';
+
+  @override
+  String get viewFullPlotHint => '双指缩放 · 拖动平移 · 双击复原';
+
+  @override
+  String get viewFullChartHint => '双指缩放 · 左右滑动';
+
+  @override
+  String get viewFullChart => '图表';
+
+  @override
+  String get viewFullPlot => '函数图';
+
+  @override
+  String get viewFullTable => '表格';
+
+  @override
+  String get viewCardShareImage => '分享图片';
+
+  @override
+  String get viewCardCopyText => '复制文字';
+
+  @override
+  String get viewCardCopyData => '复制数据';
+
+  @override
+  String viewTimerAlarmText(String length) {
+    return '$length到了';
+  }
+
+  @override
+  String viewTimerAlarmHours(int count) {
+    return '$count 小时';
+  }
+
+  @override
+  String viewTimerAlarmMinutes(int count) {
+    return '$count 分钟';
+  }
+
+  @override
+  String viewTimerAlarmSeconds(int count) {
+    return '$count 秒';
+  }
+
+  @override
+  String get viewTimerAlarmChannel => '计时器';
+
+  @override
+  String get viewTimerAlarmOff => '通知没开，App 在后台时计时到点不会提醒你';
+
+  @override
+  String get viewTimerAlarmSettings => '去打开';
+
+  @override
+  String get viewUiTimerStart => '开始';
+
+  @override
+  String get viewUiTimerPause => '暂停';
+
+  @override
+  String get viewUiTimerResume => '继续';
+
+  @override
+  String get viewUiTimerReset => '重来';
+
+  @override
+  String get viewUiTimerPaused => '已暂停';
+
+  @override
+  String get viewUiTimerDone => '时间到';
+
+  @override
+  String viewUiTimerDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '天');
+    return '$_temp0';
+  }
+
+  @override
+  String get viewUiTimerLeftTitle => '倒计时';
+
+  @override
+  String get viewUiTimerSinceTitle => '已经过去';
+
+  @override
+  String viewUiTimerLeft(int days, String rest) {
+    return '还有 $days 天 $rest';
+  }
+
+  @override
+  String viewUiTimerSince(int days, String rest) {
+    return '已过 $days 天 $rest';
+  }
+
+  @override
+  String get viewUiTimerUntil => '倒计时需要一个能识别的时间（如 2026-12-31T00:00:00+08:00）';
+
+  @override
+  String get viewUiTimerSeconds => '计时器的时长要在 1 秒到 1 天之间';
+
+  @override
+  String viewUiSummaryTimer(String value) {
+    return '计时：$value';
+  }
+
+  @override
+  String viewUiChecklistFirst(int limit) {
+    return '只显示前 $limit 项';
+  }
+
+  @override
+  String viewUiChecklistProgress(int done, int total) {
+    return '$done/$total';
+  }
+
+  @override
+  String get viewUiChecklistAllDone => '全部完成';
+
+  @override
+  String get viewUiChecklistClear => '清空勾选';
+
+  @override
+  String viewUiSummaryChecklist(String value) {
+    return '清单：$value';
+  }
+
+  @override
+  String viewUiSummaryApp(String value) {
+    return '[小应用] $value';
+  }
+
+  @override
   String get visitCalendarTitle => '来过的日子';
 
   @override
@@ -30639,6 +31307,32 @@ class L10nZh extends L10n {
 
     return '$starsString 人在 GitHub 点了 Star';
   }
+
+  @override
+  String get talkHeatPastYear => '过去一年的对话';
+
+  @override
+  String talkHeatTurnsUnit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '轮');
+    return '$_temp0';
+  }
+
+  @override
+  String get talkHeatLess => '少';
+
+  @override
+  String get talkHeatMore => '多';
+
+  @override
+  String talkHeatBest(int count) {
+    return '最多的一天聊了 $count 轮';
+  }
+
+  @override
+  String get talkHeatEmpty => '聊一轮，今天这格就会亮起来';
+
+  @override
+  String get talkHeatFilling => '正在翻出以前的对话…';
 
   @override
   String get voiceSettingsTitle => '语音';

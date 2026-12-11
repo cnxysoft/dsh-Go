@@ -7301,7 +7301,13 @@
   "iosPhoneLinkDdi": "开发者镜像",
   "iosPhoneLinkDdiHint": "部分功能需要，约 17 MB。下载自第三方 DeveloperDiskImage 镜像仓库（非 Apple 官网），经固定哈希校验后再由 Apple 为本机个性化。",
   "iosPhoneLinkDdiPrepare": "准备",
+  "iosPhoneLinkDdiMount": "挂载",
   "iosPhoneLinkDdiMounted": "已挂载",
+  "iosPhoneLinkDdiMountedHint": "已检测到本机开发者镜像，无需重复下载。",
+  "iosPhoneLinkDdiCachedHint": "镜像已缓存在本机。接通 LocalDevVPN 后点「挂载」，由 Apple 个性化并挂载。",
+  "iosPhoneLinkDdiDownloadOnly": "先下载镜像缓存",
+  "iosPhoneLinkDdiDownloadOnlyHint": "无需 LocalDevVPN；可先在能访问 GitHub 的网络下下载，再切回 LocalDevVPN 挂载",
+  "iosPhoneLinkDdiDownload": "下载",
   "iosPhoneLinkWorking": "正在处理…",
   "iosPhoneLinkDownloading": "正在下载 {done} / {total}",
   "@iosPhoneLinkDownloading": {
@@ -13745,6 +13751,7 @@
   "porchFailNoModel": "先在设置里配好模型，她才能出门",
   "porchFailRateLimited": "太频繁了，歇一会儿再来",
   "porchFailVisit": "她半路折回来了，晚点再出门试试",
+  "porchFailDraft": "这次没写成，再试一次，或者换个模型",
   "porchPairWaiting": "已经递给 {fish} 了",
   "@porchPairWaiting": {
     "placeholders": {
@@ -13788,6 +13795,8 @@
   "porchVisitStalled": "串门时有一句话没说出来",
   "porchReceiveGuests": "她自己接待客人",
   "porchReceiveGuestsHint": "邻居来串门时，她亲口回话",
+  "porchHostCap": "每天最多亲自接待",
+  "porchHostCapNote": "超出的客人照样能来，这趟由对方的伙伴在她自己那边走完，不用你的额度。",
   "porchShareMemories": "串门时可以聊起你们的事",
   "porchShareMemoriesHint": "挑一件最近的小事聊，隐去私人信息",
   "speechReadAloud": "朗读",
@@ -18915,6 +18924,807 @@
   "viewAudioBack": "后退 15 秒",
   "viewAudioForward": "前进 15 秒",
   "viewPlaybackSpeed": "播放速度",
+  "viewUiPlotRange": "范围要写成 [最小, 最大]",
+  "viewUiPlotEmpty": "没有能画的函数、点或标记",
+  "viewUiQuizAnswer": "answer 要指向一个选项：从 0 数的序号，或选项原文",
+  "viewUiSummaryPlot": "函数图：{value}",
+  "@viewUiSummaryPlot": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryQuiz": "测验：{value}",
+  "@viewUiSummaryQuiz": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiReplyForm": "提交：{value}",
+  "@viewUiReplyForm": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSubmitted": "已提交",
+  "viewUiSubmittedValue": "已提交：{value}",
+  "@viewUiSubmittedValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSubmitAfterEnd": "回复结束后可以提交",
+  "viewUiQuizCorrect": "答对了",
+  "viewUiQuizWrong": "再想想",
+  "viewUiQuizAnswerIs": "正确答案：{value}",
+  "@viewUiQuizAnswerIs": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiQuizCheck": "核对答案",
+  "viewUiQuizRetry": "再试一次",
+  "viewUiQuizPickAll": "选出所有正确的",
+  "viewChartArea": "面积图",
+  "viewAppUntitled": "小应用",
+  "viewAppStreaming": "正在编写小应用",
+  "viewAppWriting": "正在编写",
+  "viewAppLines": "{count} 行",
+  "@viewAppLines": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppIncomplete": "小应用没有写完",
+  "viewAppTooLarge": "小应用有 {size} KB，超过上限 {limit} KB，没有运行",
+  "@viewAppTooLarge": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppUnsupported": "这台设备不能运行小应用，下面是它的源码",
+  "viewAppStarting": "正在启动小应用",
+  "viewAppTapToRun": "点按运行",
+  "viewAppInFullscreen": "正在全屏运行",
+  "viewAppFullscreen": "全屏",
+  "viewAppReload": "重新运行",
+  "viewAppSource": "源码",
+  "viewAppClosed": "小应用已停止",
+  "viewAppErrors": "{count} 个错误",
+  "@viewAppErrors": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppFix": "让 AI 修复",
+  "viewAppFixMessage": "小应用「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 dsh-app。",
+  "@viewAppFixMessage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "errors": {
+        "type": "String"
+      }
+    }
+  },
+  "viewAppOpenLink": "在浏览器打开 {host}？",
+  "@viewAppOpenLink": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "viewAppOk": "好",
+  "viewAppLeft": "小应用试图离开自己的页面，已重新载入",
+  "viewChartScatter": "散点图",
+  "viewChartBubble": "气泡图",
+  "viewChartRadar": "雷达图",
+  "viewChartGauge": "仪表盘",
+  "viewChartHeatmap": "热力图",
+  "viewChartStackedBar": "堆叠柱状图",
+  "viewChartStackedHorizontalBar": "堆叠横向柱状图",
+  "viewChartStackedArea": "堆叠面积图",
+  "viewChartCombo": "柱线组合图",
+  "viewChartUnitRight": "右轴：{value}",
+  "@viewChartUnitRight": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartAxisTitle": "{label}（{unit}）",
+  "@viewChartAxisTitle": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartX": "x",
+  "viewChartY": "y",
+  "viewChartSize": "大小",
+  "viewChartTarget": "目标 {value}",
+  "@viewChartTarget": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartNoData": "无数据",
+  "viewChartPointsSemantics": "{count} 个点，x 从 {xLow} 到 {xHigh}，y 从 {yLow} 到 {yHigh}",
+  "@viewChartPointsSemantics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "xLow": {
+        "type": "String"
+      },
+      "xHigh": {
+        "type": "String"
+      },
+      "yLow": {
+        "type": "String"
+      },
+      "yHigh": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTrendSemantics": "趋势斜率 {value}",
+  "@viewChartTrendSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartGaugeSemantics": "{value}，范围 {low} 到 {high}",
+  "@viewChartGaugeSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartHeatSemantics": "{rows} 行 × {columns} 列，最高 {high}，最低 {low}",
+  "@viewChartHeatSemantics": {
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      },
+      "high": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryPoints": "{kind}，{count} 个点",
+  "@viewChartSummaryPoints": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartSummaryHeat": "热力图 {rows}×{columns}，最高 {where}={value}",
+  "@viewChartSummaryHeat": {
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      },
+      "where": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartUnknownKind": "未知图表 {value}，按柱状图画；可用：bar, hbar, line, area, donut, scatter, radar, gauge, heatmap, gantt, funnel, waterfall, boxplot, candlestick",
+  "@viewChartUnknownKind": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartRadarAxes": "雷达图要 3–12 个轴（categories），这里有 {count} 个，按柱状图画",
+  "@viewChartRadarAxes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartStackedKinds": "只有 bar、hbar、area 能堆叠，stacked 已忽略",
+  "viewChartSkippedPoints": "应该是点的数组，每个点有 x 和 y，这组已跳过",
+  "viewChartBadPoints": "{count} 个点缺少有效的 x 或 y（都要是有限数），已跳过",
+  "@viewChartBadPoints": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartPointLimit": "{first} 个点，超过上限 {second}",
+  "@viewChartPointLimit": {
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "second": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartGaugeRange": "max 要大于 min，已改成 {low} 到 {high}",
+  "@viewChartGaugeRange": {
+    "placeholders": {
+      "low": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartBadBands": "bands 里 {count} 项缺 to 或 tone，已忽略",
+  "@viewChartBadBands": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedMatrix": "应该是二维数组：每行一组数",
+  "viewChartHeatLimit": "热力图最多 {maxRows} 行、{maxColumns} 列、共 {max} 格，只画前 {rows} 行、{columns} 列",
+  "@viewChartHeatLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      },
+      "maxRows": {
+        "type": "int"
+      },
+      "maxColumns": {
+        "type": "int"
+      },
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartFirstCells": "只画前 {rows} 行 × {columns} 列",
+  "@viewChartFirstCells": {
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartGantt": "甘特图",
+  "viewChartFunnel": "漏斗图",
+  "viewChartWaterfall": "瀑布图",
+  "viewChartBoxplot": "箱线图",
+  "viewChartCandlestick": "K 线图",
+  "viewChartToday": "今天",
+  "viewChartMilestone": "里程碑",
+  "viewChartProgress": "进度",
+  "viewChartDayCount": "{count} 天",
+  "@viewChartDayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartHoursText": "{value} 小时",
+  "@viewChartHoursText": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartDateRange": "{from} – {to}",
+  "@viewChartDateRange": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTaskSemantics": "{name}：{from} 到 {to}",
+  "@viewChartTaskSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartProgressSemantics": "进度 {value}",
+  "@viewChartProgressSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMilestoneSemantics": "{name}：{at}，里程碑",
+  "@viewChartMilestoneSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "at": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryGantt": "甘特图，{count} 项，{from} 到 {to}",
+  "@viewChartSummaryGantt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartShareOfFirst": "占首层",
+  "viewChartConversion": "转化率",
+  "viewChartStageSemantics": "{label} {value}，转化 {rate}",
+  "@viewChartStageSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartRunningTotal": "累计",
+  "viewChartStepSemantics": "{label} {change}，累计 {total}",
+  "@viewChartStepSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTotalSemantics": "{label}：合计 {total}",
+  "@viewChartTotalSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMin": "最小",
+  "viewChartQ1": "下四分位",
+  "viewChartMedian": "中位数",
+  "viewChartQ3": "上四分位",
+  "viewChartMax": "最大",
+  "viewChartOutliers": "{count} 个异常值",
+  "@viewChartOutliers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartSampleCount": "共 {count} 个数",
+  "@viewChartSampleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxSemantics": "{label}：最小 {min}，下四分位 {q1}，中位数 {median}，上四分位 {q3}，最大 {max}",
+  "@viewChartBoxSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      },
+      "q1": {
+        "type": "String"
+      },
+      "median": {
+        "type": "String"
+      },
+      "q3": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMedianOf": "{label} 中位数 {value}",
+  "@viewChartMedianOf": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartOpen": "开盘",
+  "viewChartHigh": "最高",
+  "viewChartLow": "最低",
+  "viewChartClose": "收盘",
+  "viewChartVolume": "成交量",
+  "viewChartChange": "涨跌",
+  "viewChartCandleSemantics": "{count} 根，{from} 到 {to}：最高 {high}，最低 {low}，最后收盘 {close}，涨跌 {change}",
+  "@viewChartCandleSemantics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "close": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryCandles": "K 线 {count} 根，最后收盘 {close}（{change}）",
+  "@viewChartSummaryCandles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "close": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartExpectedTasks": "应该是任务数组，每项有 name、start，以及 end 或 days",
+  "viewChartBadTasks": "{count} 项没有能读的 start 日期（如 2026-12-01），已跳过",
+  "@viewChartBadTasks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartTaskSwapped": "{count} 项的 end 早于 start，已对调",
+  "@viewChartTaskSwapped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBadDate": "应该是日期，如 2026-12-01",
+  "viewChartItemLimit": "{count} 项，超过上限 {limit}",
+  "@viewChartItemLimit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartFirstItems": "只画前 {limit} 项",
+  "@viewChartFirstItems": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedStages": "应该是阶段数组，每项有 label 和 value",
+  "viewChartNegativeStages": "{count} 个阶段小于 0，按 0 画",
+  "@viewChartNegativeStages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedSteps": "应该是步骤数组，每项有 label 和 value，合计项写 total: true",
+  "viewChartExpectedBoxes": "应该是一组箱子，每个有 values，或 min、q1、median、q3、max",
+  "viewChartBadBoxes": "{count} 个箱子读不出数，已跳过",
+  "@viewChartBadBoxes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxOrder": "{count} 个箱子的五个数不是从小到大，已排序",
+  "@viewChartBoxOrder": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxValueLimit": "每个箱子最多读 {limit} 个数",
+  "@viewChartBoxValueLimit": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedCandles": "应该是 K 线数组，每根有 t、o、h、l、c",
+  "viewChartBadCandles": "{count} 根缺少有效的开高低收，已跳过",
+  "@viewChartBadCandles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartCandleRange": "{count} 根的最高 / 最低没包住开收盘，已放宽",
+  "@viewChartCandleRange": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartLastCandles": "只画最近 {limit} 根",
+  "@viewChartLastCandles": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartOutliersName": "异常值",
+  "viewChartCountName": "个数",
+  "viewChartQuartiles": "四分位",
+  "@viewChartQuartiles": {
+    "description": "Box plot readout: the name of the row giving Q1–Q3."
+  },
+  "viewChartWhiskers": "须线范围",
+  "@viewChartWhiskers": {
+    "description": "Box plot readout: the name of the row giving the whiskers' ends (min–max without outliers)."
+  },
+  "viewChartLongTasks": "{count} 项任务长过 {years} 年，按 {years} 年画",
+  "@viewChartLongTasks": {
+    "description": "Gantt chart diagnostic: tasks whose given duration in days is longer than the cap are drawn at the cap.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "viewFullOpen": "全屏查看",
+  "viewFullReset": "复原",
+  "viewFullPlotHint": "双指缩放 · 拖动平移 · 双击复原",
+  "viewFullChartHint": "双指缩放 · 左右滑动",
+  "viewFullChart": "图表",
+  "viewFullPlot": "函数图",
+  "viewFullTable": "表格",
+  "viewCardShareImage": "分享图片",
+  "viewCardCopyText": "复制文字",
+  "viewCardCopyData": "复制数据",
+  "viewTimerAlarmText": "{length}到了",
+  "@viewTimerAlarmText": {
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "viewTimerAlarmHours": "{count} 小时",
+  "@viewTimerAlarmHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmMinutes": "{count} 分钟",
+  "@viewTimerAlarmMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmSeconds": "{count} 秒",
+  "@viewTimerAlarmSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmChannel": "计时器",
+  "viewTimerAlarmOff": "通知没开，App 在后台时计时到点不会提醒你",
+  "viewTimerAlarmSettings": "去打开",
+  "viewUiTimerStart": "开始",
+  "viewUiTimerPause": "暂停",
+  "viewUiTimerResume": "继续",
+  "viewUiTimerReset": "重来",
+  "viewUiTimerPaused": "已暂停",
+  "viewUiTimerDone": "时间到",
+  "viewUiTimerDays": "{count, plural, other{天}}",
+  "@viewUiTimerDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiTimerLeftTitle": "倒计时",
+  "viewUiTimerSinceTitle": "已经过去",
+  "viewUiTimerLeft": "还有 {days} 天 {rest}",
+  "@viewUiTimerLeft": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerSince": "已过 {days} 天 {rest}",
+  "@viewUiTimerSince": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerUntil": "倒计时需要一个能识别的时间（如 2026-12-31T00:00:00+08:00）",
+  "viewUiTimerSeconds": "计时器的时长要在 1 秒到 1 天之间",
+  "viewUiSummaryTimer": "计时：{value}",
+  "@viewUiSummaryTimer": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiChecklistFirst": "只显示前 {limit} 项",
+  "@viewUiChecklistFirst": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistProgress": "{done}/{total}",
+  "@viewUiChecklistProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistAllDone": "全部完成",
+  "viewUiChecklistClear": "清空勾选",
+  "viewUiSummaryChecklist": "清单：{value}",
+  "@viewUiSummaryChecklist": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryApp": "[小应用] {value}",
+  "@viewUiSummaryApp": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "visitCalendarTitle": "来过的日子",
   "visitStreakLabel": "连续来了",
   "visitDaysUnit": "{count, plural, other{天}}",
@@ -18961,6 +19771,27 @@
       }
     }
   },
+  "talkHeatPastYear": "过去一年的对话",
+  "talkHeatTurnsUnit": "{count, plural, other{轮}}",
+  "@talkHeatTurnsUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatLess": "少",
+  "talkHeatMore": "多",
+  "talkHeatBest": "最多的一天聊了 {count} 轮",
+  "@talkHeatBest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatEmpty": "聊一轮，今天这格就会亮起来",
+  "talkHeatFilling": "正在翻出以前的对话…",
   "voiceSettingsTitle": "语音",
   "voiceModeAuto": "自动",
   "voiceModeSystem": "系统",

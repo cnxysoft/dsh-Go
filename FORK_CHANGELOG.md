@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v1.8.2`（`2a5a8514c`，于 `2026-12-11` 合并上游 `v1.8.2` 正式版自 `v1.7.0` 起的 230 个提交，含伙伴「门廊」跨手机真实对聊与串门记忆、精简模式、纸面鲸屿卡片与 3D 盒庭、双源插件市场与双列创意工坊、对话轨迹直跳轮次与官方渠道防投毒提示，以及 1.8.1 门廊/酒馆第三方模型修复、1.8.0 的长会话/冷启动性能与视觉打磨等）
+- **当前上游基线**：`upstream/main`（`4fa388a58`，于 `2026-12-12` 合并上游自 `v1.8.2` 起的 38 个提交，含伙伴「门廊」跨手机真实对聊与串门记忆、精简模式、纸面鲸屿卡片与 3D 盒庭、双源插件市场与双列创意工坊、对话轨迹直跳轮次与官方渠道防投毒提示，以及 1.8.1 门廊/酒馆第三方模型修复、1.8.0 的长会话/冷启动性能与视觉打磨等）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -57,6 +57,14 @@
 ---
 
 ## 变更日志
+
+### 2026-12-12
+- **合并上游 `main`（`4fa388a58`，自 `v1.8.2` 起 38 个提交 / 333 个文件变更）**：
+  - 仅 1 个冲突文件 [NotifyPlugin.kt](app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/NotifyPlugin.kt)：保留 Fork 的任务提示音通道 `chime`（`NotifyChimePlayer` 生命周期照旧），同时采纳上游新增的直播卡片倒计时 `scheduleTimer` / `cancelTimer`（`TimerAlarm`），两组 `when` 分支并列且 `else -> result.notImplemented()` 不变；文档注释同步合并。语义核对：`TimerAlarm$Receiver` 经 `ChatNotifier.sessionIntent(sessionId, host, kind, eventId, requestCode)` 发通知、`PhoneNotificationMarker.label(...)` 取零宽标记，均与合并后 Kotlin 签名一致。
+  - 运行时补丁链无需改动：上游未改 DSH 引擎版本（仍 `0.2.2-rc.1`），`runtime/patches/` 未被合并触碰（296 个补丁 / series 301 行含 5 行注释 / `pins.json` 原样），WSL 下 `test_patch_dsh.py` 33 项全过（含「补丁文件表 = `pins.json` 声明」「android / ohos `targetSets` 与 `select_dsh_patches` 一致」的结构校验）；上游仅把 PRoot 钉到 Termux `5.1.107.105`（`.104` 已下架）。
+  - 主要带入：可视化回复第四批（按需加载技能、五种新图表、长按存图分享、计时器后台提醒）与七处边角修复；交互卡（能当场重算的计算器、函数图、小测验与表单）；「卡片边写边出、全屏放大、计时器与清单、HTML 小应用」；对话查看器与分享页一批加固（折叠轮次按需构建、代码围栏与行尾、emoji 预览、命令与标题定位、暂停优先于自动播放、gzip 上限）；伙伴门廊 15 处修复（完整信箱读取、卡片编辑与草稿、接待与访客上限、结契码恢复顺序、跨手机对聊与串门记忆的推理模型与号码脱敏等，#3496 / #3456 / #3526 在内）；鲸屿与海洋脉搏「失败说清哪一步失败」；iOS 复用已挂载开发者镜像；「来过的日子」新增过去一年对话热力图。
+  - 生成物与门禁：l10n（92 个 parts / 10035 键）、`docs/guide`（40 个文件）、`sdk/plugin-kit/skill` 用生成器核对通过（`--check` 均 OK，无内容差异）；`tooling/check_docs_hygiene.py`、`make_replay_viewer.py --check` 通过。
+  - 验证：`node --test runtime/tests/*.test.mjs` 与合并前基线逐项一致（728 pass / 329 fail / 491 skipped / 16 cancelled，失败文件集合零差异）——失败全部为环境性（需预置补丁运行时 `DSH_TEST_PREFIX`、Windows `fsync` EPERM 等），无合并引入回归；Flutter 分析因本机未安装 SDK 未运行，真机未跑。
 
 ### 2026-12-11
 - **合并上游 `v1.8.2`（`2a5a8514c`，自 `v1.7.0` 起 230 个提交 / 2440 个文件变更）并重算运行时补丁链**：
