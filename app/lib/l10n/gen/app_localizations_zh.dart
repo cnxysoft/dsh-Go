@@ -1953,7 +1953,8 @@ class L10nZh extends L10n {
   String get androidShellRootConnect => '申请并连接 Root';
 
   @override
-  String get androidShellRootHint => '需在 Magisk、KernelSU 或 APatch 中允许本应用。如未弹授权框，请到管理器里授权后重试。UID 0 命令必须逐条确认。';
+  String get androidShellRootHint =>
+      '需在 Magisk、KernelSU 或 APatch 中允许本应用。如未弹授权框，请到管理器里授权后重试。UID 0 命令默认逐条确认，可在本页按需切换确认方式。';
 
   @override
   String get androidShellRootRiskTitle => '以 Root 身份直连？';

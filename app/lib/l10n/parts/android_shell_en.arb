@@ -86,7 +86,7 @@
   "androidShellErrorUnknown": "The outcome could not be confirmed. Verify it first; never automatically retry a dispatched command.",
   "androidShellRoot": "Direct Root (su)",
   "androidShellRootConnect": "Authorize and connect Root",
-  "androidShellRootHint": "Magisk, KernelSU or APatch must allow this app. If no prompt appears, grant it in the manager and retry. Each UID 0 command requires its own confirmation.",
+  "androidShellRootHint": "Magisk, KernelSU or APatch must allow this app. If no prompt appears, grant it in the manager and retry. UID 0 commands are confirmed per command by default; you can switch the confirmation mode on this page.",
   "androidShellRootRiskTitle": "Connect directly as Root?",
   "androidShellRootRiskBody": "An approved command runs as Android UID 0. It can read or corrupt private data, change the system, or leave files this app cannot access. Only authorize commands you understand. Ubuntu bash stays unprivileged on Android.",
   "androidShellRootNotConnected": "Connect Root explicitly from this page. The AI cannot start or reconnect it.",

@@ -3725,7 +3725,7 @@ abstract class L10n {
   /// No description provided for @androidShellRootHint.
   ///
   /// In zh, this message translates to:
-  /// **'需在 Magisk、KernelSU 或 APatch 中允许本应用。如未弹授权框，请到管理器里授权后重试。UID 0 命令必须逐条确认。'**
+  /// **'需在 Magisk、KernelSU 或 APatch 中允许本应用。如未弹授权框，请到管理器里授权后重试。UID 0 命令默认逐条确认，可在本页按需切换确认方式。'**
   String get androidShellRootHint;
 
   /// No description provided for @androidShellRootRiskTitle.

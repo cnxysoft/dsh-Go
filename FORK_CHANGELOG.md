@@ -67,6 +67,9 @@
   - 修复合并引入的静态错误：[artifact_files.dart](app/lib/state/artifact_files.dart) 在 `_materializeViaClient` 补齐 `prefetchedStat` 参数并透传，[glass.dart](app/lib/ui/theme/glass.dart) 补 `package:flutter/foundation.dart` 导入。
   - 手机停车守卫退役（行为变更）：Fork 的 `!hasParkedScreen(task)` 守卫在合并中让位给上游 `v1.8.2` 的 per-`taskId` `eligible()`——同会话多个并发 run 各自停车并在续期时恢复；JVM 设备测试 A/B 已确认（把守卫加回会使 `PhoneBackgroundCapacityTest.independentlyOwnedScreensSurviveBothEndOrdersAndRenewWithTheirSession` 失败）。
 - **`9b299a0d6`** — 修复流式 TTS 把数字区间波浪线切开的问题：`companionSpeakable` 在选择流式断句点时跳过两侧均为数字的 `~` / `～`（如 `30～45°` 不再被切成「30～」），并补回归测试。
+- **Android Shell 息屏豁免修复**：开启「息屏 / 锁屏时允许执行」后，同一轮已跑过 GUI 工具的任务被熄屏停止时，Android Shell（含 Root）不再被连坐拒绝——GUI 工具按「被系统中断」提示，Shell 继续执行；用户主动停止仍结束全部工具（`PhoneTaskSessions.kt` / `PhoneTasks.kt`）。
+- **通知所有权标记不可见**：`[DSH]` 可见前缀改为零宽格式字符序列 `U+200B U+2060`，通知标题与按钮不再出现可见标记；标记只用于拒绝点击/滚动本应用通知，从不授予权限（`PhoneNotificationMarker.kt`）。
+- **文档同步**：用户指南补充 Android Shell 执行上限与确认方式可调，并按「息屏 / 锁屏时允许执行」开关区分熄屏时屏幕操作与 Shell 的行为。
 
 ### 2026-12-07
 - **`a98a6f894`** — **消除轨迹/步骤详情切换掉帧与右侧栏收回/离屏开销**：

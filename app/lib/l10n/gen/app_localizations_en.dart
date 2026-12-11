@@ -2051,7 +2051,7 @@ class L10nEn extends L10n {
 
   @override
   String get androidShellRootHint =>
-      'Magisk, KernelSU or APatch must allow this app. If no prompt appears, grant it in the manager and retry. Each UID 0 command requires its own confirmation.';
+      'Magisk, KernelSU or APatch must allow this app. If no prompt appears, grant it in the manager and retry. UID 0 commands are confirmed per command by default; you can switch the confirmation mode on this page.';
 
   @override
   String get androidShellRootRiskTitle => 'Connect directly as Root?';
