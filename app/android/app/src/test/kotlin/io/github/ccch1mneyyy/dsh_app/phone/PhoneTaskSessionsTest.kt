@@ -448,7 +448,7 @@ class PhoneTaskSessionsTest {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             assertNull(task("A").activeWorker) // OPEN resolves its app before selecting a worker.
             sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
-            assertEquals(PhoneTasks.STOPPED_MESSAGE, admit("A", "2").refusal)
+            assertEquals(PhoneTasks.ENV_STOPPED_MESSAGE, admit("A", "2").refusal)
         } finally { release.countDown() }
         assertTrue(running.get(5, TimeUnit.SECONDS).isError)
         lookup = {}
@@ -475,7 +475,7 @@ class PhoneTaskSessionsTest {
             assertSame(worker, task("A").activeWorker)
             sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
             assertTrue(interrupted.await(5, TimeUnit.SECONDS))
-            assertEquals(PhoneTasks.STOPPED_MESSAGE, admit("A", "2").refusal)
+            assertEquals(PhoneTasks.ENV_STOPPED_MESSAGE, admit("A", "2").refusal)
         } finally { release.countDown() }
         assertTrue(running.get(5, TimeUnit.SECONDS).isError)
         lookup = {}

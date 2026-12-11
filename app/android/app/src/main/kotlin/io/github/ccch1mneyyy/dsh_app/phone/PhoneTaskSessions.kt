@@ -102,7 +102,9 @@ class PhoneTaskSessions(
     }
     class Admission internal constructor(internal val task: Task?, internal val epoch: Long, internal val refusal: String? = null,
         internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long,
-        internal val caller: PhoneCaller? = null, internal val parentDeadlineMs: Long? = null) {
+        internal val caller: PhoneCaller? = null, internal val parentDeadlineMs: Long? = null,
+        /** allowWhenLocked shell call admitted into a session a screen-off stop fenced. */
+        internal val allowScreenOffBypass: Boolean = false) {
         internal var takeoverGeneration = task?.takeoverGeneration
         internal val taskStopEpoch = task?.stopEpoch
         internal var takeoverOwner: PhoneTasks.Owner? = null
@@ -291,16 +293,20 @@ class PhoneTaskSessions(
             // B1 attribution alone does not prove the client can deliver an exact run end.
             val caller = attribution?.takeIf { it.runLifecycle == 1 }
             val key = Key(caller?.sessionId, caller?.runId)
+            // The person allowed Android Shell while the screen is off: a screen-off stop fences
+            // GUI tools only, so that call may still run in the stopped session.
+            val screenOffShellBypass = allowScreenOffBypass && caller != null && caller.sessionId in screenStoppedSessions
             if (caller != null) {
                 if (companionDomain?.closed == true || companionDomain == null && caller.sessionId in removedHostSessions)
                     return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
-                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+                if (entries[key]?.stopped == true && !(screenOffShellBypass && canBypassScreenStop(key)))
+                    return Admission(null, epoch, stopRefusal(key), startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 if (caller.sessionId in stoppedSessions &&
                     !recoverAmbientStop(key, ambientReady && readinessEpoch == screenStopEpoch) &&
-                    !(allowScreenOffBypass && canBypassScreenStop(key))
+                    !(screenOffShellBypass && canBypassScreenStop(key))
                 ) {
-                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+                    return Admission(null, epoch, stopRefusal(key), startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 }
                 if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
             }
@@ -323,17 +329,22 @@ class PhoneTaskSessions(
                 }
             }
             task.pending++
-            Admission(task, epoch, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+            Admission(task, epoch, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs,
+                allowScreenOffBypass = screenOffShellBypass)
         }
     }
 
     // Registry lock held. Allows a locked-screen android_shell call in a screen-stopped session
-    // without lifting the session's SCREEN_OFF fence for GUI/system tools.
+    // without lifting the session's SCREEN_OFF fence for GUI/system tools. A task a screen-off
+    // stop already fenced qualifies too: the shell keeps no screen or app lease, and its own
+    // allowWhenLocked toggle decides whether it may run. A person's stop clears
+    // screenStoppedSessions, so it never qualifies.
     private fun canBypassScreenStop(key: Key): Boolean {
         val sessionId = key.sessionId ?: return false
         if (sessionId !in screenStoppedSessions) return false
         val existing = entries[key]
-        if (existing != null) return !existing.stopped && existing.shellOnlyTask && !existing.usedNonShell
+        if (existing != null) return !existing.running && !existing.closing && !existing.cancelling &&
+            (existing.stopped || existing.shellOnlyTask && !existing.usedNonShell)
         val records = (entries.values + retiring).filter { it.sessionId == sessionId }
         return records.none { it.pending > 0 || it.running || it.closing || it.cancelling || it.cleanupFailed ||
             it.journalFailed || !it.resourcesReleased || it.skillScope?.settled == false ||
@@ -441,6 +452,7 @@ class PhoneTaskSessions(
         replay: PhoneSkillReplaySelections.Selection?, selections: PhoneSkillReplaySelections?,
         outcomes: PhoneSkillOutcomes?, exactOpenPackage: Boolean, localPromptMatched: Boolean): ToolOutput {
         val task = admission.task ?: return ToolOutput(checkNotNull(admission.refusal), isError = true)
+        val screenShellBypass = admission.allowScreenOffBypass && name == PhoneToolCatalog.ANDROID_SHELL
         var owner: PhoneTasks.Owner? = null
         var prepared: PhoneCore.PreparedCall? = null
         var running = false
@@ -461,12 +473,12 @@ class PhoneTaskSessions(
                         replay == null &&
                         admission.takeoverOwner == null &&
                         task.core.rejection(name) == null &&
-                        synchronized(lock) { live(admission) && !blocked(task) && !task.closing }
+                        synchronized(lock) { live(admission) && !blocked(task, screenShellBypass) && !task.closing }
                     val resolved = if (canPrompt) {
                         val timeoutMs = minOf(60_000L, remainingMs(admission))
                         if (timeoutMs <= 0) false else {
                             val stillLive = {
-                                synchronized(lock) { live(admission) && !blocked(task) && !task.closing } &&
+                                synchronized(lock) { live(admission) && !blocked(task, screenShellBypass) && !task.closing } &&
                                     remainingMs(admission) > 0
                             }
                             callJournal.pendingBatch()?.let { batch ->
@@ -477,20 +489,20 @@ class PhoneTaskSessions(
                     if (!resolved) {
                         if (remainingMs(admission) <= 0) return deadlineOutput()
                         if (Thread.interrupted()) return stopped()
-                        if (canPrompt && synchronized(lock) { !live(admission) || blocked(task) || task.closing }) return stopped()
+                        if (canPrompt && synchronized(lock) { !live(admission) || blocked(task, screenShellBypass) || task.closing }) return stopped()
                         return ToolOutput(journalRefusal, isError = true)
                     }
                 }
             }
             if (replay == null) task.core.rejection(name)?.let { return it }
             synchronized(lock) {
-                while (task.running && live(admission) && !blocked(task) && !task.closing) {
+                while (task.running && live(admission) && !blocked(task, screenShellBypass) && !task.closing) {
                     val left = remainingMs(admission)
                     if (left <= 0) return deadlineOutput()
                     lock.wait(minOf(left, 1_000))
                 }
                 if (remainingMs(admission) <= 0) return deadlineOutput()
-                if (!live(admission) || blocked(task) || task.closing ||
+                if (!live(admission) || blocked(task, screenShellBypass) || task.closing ||
                     (name != PhoneToolCatalog.ANDROID_SHELL && task.sessionId != null && task.sessionId in stoppedSessions)
                 ) return stopped()
                 task.running = true
@@ -517,7 +529,7 @@ class PhoneTaskSessions(
             owner = if (userOwner != null) {
                 if (!task.tasks.isCurrent(userOwner)) return stopped()
                 userOwner
-            } else when (val b = task.tasks.begin(admission.scopeEpoch)) {
+            } else when (val b = task.tasks.begin(admission.scopeEpoch, allowScreenOffBypass = admission.allowScreenOffBypass)) {
                 is PhoneTasks.Begin.Go -> {
                     trace?.bind(b.owner)
                     if (b.newTask) {
@@ -537,7 +549,7 @@ class PhoneTaskSessions(
                         synchronized(lock) {
                             task.usedNonShell = name != PhoneToolCatalog.ANDROID_SHELL
                             task.shellOnlyTask = name == PhoneToolCatalog.ANDROID_SHELL
-                            if (live(admission) && !blocked(task)) task.tasks.runIfCurrent(b.owner) {
+                            if (live(admission) && !blocked(task, screenShellBypass)) task.tasks.runIfCurrent(b.owner) {
                                 startSkillScope(b.owner, task.sessionId, task.runId)?.let { draftEpoch ->
                                     task.skillScope = SkillScope(b.owner, draftEpoch, admission.epoch)
                                 }
@@ -563,7 +575,7 @@ class PhoneTaskSessions(
                 }
                 val record = synchronized(lock) { task.journalRecord } ?: callJournal.record(owner)
                 synchronized(lock) {
-                    if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
+                    if (!live(admission) || blocked(task, screenShellBypass) || !task.tasks.isCurrent(owner)) return stopped()
                     task.journalRecord = record
                 }
                 val detail = PhoneTaskJournal.Detail(
@@ -578,7 +590,7 @@ class PhoneTaskSessions(
                     callJournal.updateDetail(record, detail)
                 }
                 synchronized(lock) {
-                    if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
+                    if (!live(admission) || blocked(task, screenShellBypass) || !task.tasks.isCurrent(owner)) return stopped()
                 }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
@@ -587,7 +599,7 @@ class PhoneTaskSessions(
                 synchronized(lock) {
                     val expiredAt = admission.expiredAt
                     if ((expiredAt ?: clock()) >= deadlineMs(admission)) return deadlineOutput()
-                    val admitted = expiredAt == null && live(admission) && !blocked(task) && !task.closing
+                    val admitted = expiredAt == null && live(admission) && !blocked(task, screenShellBypass) && !task.closing
                     task.tasks.pauseWaitRefusal(owner, resumed, admitted)?.let {
                         if (it.second == "paused") task.core.log.add(name, null, name, "paused")
                         return refusalOutput(it.first)
@@ -628,7 +640,7 @@ class PhoneTaskSessions(
             if (failure != null) return refusalOutput(failure, admission)
             val selected = synchronized(lock) {
                 if (remainingMs(admission) <= 0) return deadlineOutput(admission)
-                if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
+                if (!live(admission) || blocked(task, screenShellBypass) || !task.tasks.isCurrent(owner)) return stopped(admission)
                 val lane = if (PhoneScreen.BACKGROUND in call.screens) {
                     check(task in backgroundHolders)
                     task.backgroundWorker ?: createBackgroundWorker().also { task.backgroundWorker = it }
@@ -695,7 +707,7 @@ class PhoneTaskSessions(
                         synchronized(lock) {
                             if (completedCall != null && completedCall.borrowedMainForBackgroundOpen &&
                                 (completedCall.backgroundOpenConfirmed || completedCall.planPreflightRejected) &&
-                                live(admission) && !blocked(task) &&
+                                live(admission) && !blocked(task, screenShellBypass) &&
                                 !task.closing && mainHolder === task) {
                                 task.tasks.runIfCurrent(completedCall.owner) { mainHolder = null }
                             }
@@ -733,8 +745,20 @@ class PhoneTaskSessions(
     private fun live(a: Admission) = a.epoch == epoch && a.task?.let { entries[Key(it.sessionId, it.runId)] === it && a.takeoverGeneration == it.takeoverGeneration && a.taskStopEpoch == it.stopEpoch } == true
     private fun sessionStoppedForTask(task: Task): Boolean =
         task.sessionId in stoppedSessions && !(task.shellOnlyTask && !task.usedNonShell && task.sessionId in screenStoppedSessions)
-    private fun blocked(task: Task) = task.sessionClosed || task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || sessionStoppedForTask(task))
+    private fun blocked(task: Task, screenShellBypass: Boolean = false): Boolean {
+        // A screen-off stop fences GUI tools; an admitted allow-when-locked shell call may run on.
+        val screenStopOnly = screenShellBypass && task.sessionId != null && task.sessionId in screenStoppedSessions
+        return task.sessionClosed || task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested ||
+            task.sessionId != null && (!screenStopOnly && (task.stopped || sessionStoppedForTask(task)))
+    }
     private fun stopped(admission: Admission? = null) = refusalOutput(PhoneTasks.STOPPED_MESSAGE + "。", admission)
+
+    // Registry lock held. A stop the system performed reads differently from one the person did.
+    private fun stopRefusal(key: Key): String {
+        val sessionId = key.sessionId
+        return if (sessionId != null && sessionId in screenStoppedSessions) PhoneTasks.ENV_STOPPED_MESSAGE
+        else PhoneTasks.STOPPED_MESSAGE
+    }
 
     private fun appBlockers(task: Task, known: Set<PhoneAppIdentity>, unknown: Boolean): List<Task> =
         appHolders.filter { holder -> holder !== task && (unknown ||
@@ -791,7 +815,7 @@ class PhoneTaskSessions(
         val started = clock()
         val until = started + 30_000
         val task = checkNotNull(a.task)
-        fun current() = live(a) && !blocked(task) && task.tasks.isCurrent(call.owner)
+        fun current() = live(a) && !blocked(task, a.allowScreenOffBypass && call.name == PhoneToolCatalog.ANDROID_SHELL) && task.tasks.isCurrent(call.owner)
         // Registry -> Admission; expiry never acquires registry. Claim and expiry are ordered
         // without holding either monitor across platform work.
         fun acquire(): String? = synchronized(a) {

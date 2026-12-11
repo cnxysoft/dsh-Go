@@ -159,15 +159,27 @@ class PhoneTasks(
     /** Called at the start of every phone tool call. */
     internal fun admissionEpoch(): Long = synchronized(lock) { admissionEpoch }
 
-    fun begin(expectedEpoch: Long? = null): Begin {
+    /**
+     * Starts the lifetime one tool call runs in. [allowScreenOffBypass] is the Android Shell
+     * exemption the person granted (allow while locked): a screen-off stop interrupted GUI work,
+     * not the shell, so an exempt call may run inside its hold. A stop the person asked for still
+     * ends the turn for every tool.
+     */
+    fun begin(expectedEpoch: Long? = null, allowScreenOffBypass: Boolean = false): Begin {
         var started = false
         val result: Begin
         synchronized(lock) {
             if (expectedEpoch != null && expectedEpoch != admissionEpoch) return Begin.Refused(STOPPED_MESSAGE)
             val now = clock()
             if (now < stoppedUntil) {
-                if (stopSource == StopSource.USER) stoppedUntil = now + stopHoldMs
-                return Begin.Refused(if (stopSource == StopSource.USER) STOPPED_MESSAGE else ENV_STOPPED_MESSAGE)
+                if (allowScreenOffBypass && stopSource == StopSource.SCREEN_OFF) {
+                    // Lift the hold for this shell lifetime only; the session's own stopped flag
+                    // (PhoneTaskSessions) keeps the turn's GUI tools refused.
+                    stoppedUntil = 0L
+                } else {
+                    if (stopSource == StopSource.USER) stoppedUntil = now + stopHoldMs
+                    return Begin.Refused(if (stopSource == StopSource.USER) STOPPED_MESSAGE else ENV_STOPPED_MESSAGE)
+                }
             }
             interrupted = false
             // This call is in flight already, so only the pause and the clock count here.

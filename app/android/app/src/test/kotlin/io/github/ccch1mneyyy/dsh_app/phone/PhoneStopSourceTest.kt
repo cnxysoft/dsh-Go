@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneStopSourceTest {
+
+    @Test fun allowWhenLockedShellRunsInAScreenHoldButAUserStopStillRefusesIt() {
+        val screen = PhoneTasks(clock = { 1_000L }, stopHoldMs = 30)
+        screen.begin()
+        screen.publish(screen.stopActiveDeferred("screen off", PhoneTasks.StopSource.SCREEN_OFF))
+        val refused = screen.begin() as PhoneTasks.Begin.Refused
+        assertEquals(PhoneTasks.ENV_STOPPED_MESSAGE, refused.message)
+        assertTrue(screen.begin(allowScreenOffBypass = true) is PhoneTasks.Begin.Go)
+        assertFalse(screen.snapshot().stopped)
+
+        // A stop the person asked for ends every tool, exemption or not.
+        val user = PhoneTasks(clock = { 1_000L }, stopHoldMs = 30)
+        user.begin()
+        user.stop("user stop")
+        val kept = user.begin(allowScreenOffBypass = true) as PhoneTasks.Begin.Refused
+        assertEquals(PhoneTasks.STOPPED_MESSAGE, kept.message)
+        assertTrue(user.snapshot().stopped)
+    }
     @Test fun bothScreenReceiversKeepTheScreenSourceAndOriginalHold() {
         var time = 1_000L
         val tasks = PhoneTasks(clock = { time }, stopHoldMs = 30)

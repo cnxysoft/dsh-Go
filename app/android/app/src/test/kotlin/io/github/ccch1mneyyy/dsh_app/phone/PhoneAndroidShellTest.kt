@@ -505,6 +505,42 @@ class PhoneAndroidShellTest {
         }
     }
 
+    @Test fun allowWhenLockedShellOutlivesAScreenOffStopThatFencedAMixedTurn() {
+        Fixture().use { f ->
+            f.locked = true
+            f.allowWhenLocked = true
+            f.approvalMode = ShellApprovalMode.ALWAYS
+            val ids = AtomicLong()
+            val sessions = PhoneTaskSessions(System::currentTimeMillis, ids::incrementAndGet,
+                { tasks, _ -> PhoneCore(f.env, tasks, f.log, f.core.worker) }, f.tasks, f.core,
+                recoveryReady = { !f.locked })
+            try {
+                val caller = PhoneCaller("session-mixed", "run-1", "call-1", 1)
+                assertFalse(sessions.run(sessions.admit(caller, allowScreenOffBypass = true),
+                    PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
+                // A GUI tool later in the same run makes this session no longer shell-only.
+                val task = sessions.all().single { it.sessionId == "session-mixed" }
+                task.usedNonShell = true
+                task.shellOnlyTask = false
+
+                sessions.stopAll("熄屏", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+                val gui = sessions.admit(PhoneCaller("session-mixed", "run-1", "call-2", 1))
+                assertEquals(PhoneTasks.ENV_STOPPED_MESSAGE, gui.refusal)
+                val shell = sessions.admit(PhoneCaller("session-mixed", "run-1", "call-3", 1),
+                    allowScreenOffBypass = true)
+                assertNull(shell.refusal)
+                assertFalse(sessions.run(shell, PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
+                assertEquals(2, f.dispatches)
+
+                // An explicit user stop clears the screen fence, so the exemption stops applying.
+                sessions.stopAll("用户停止", PhoneTasks.StopSource.USER, keepAndroidShell = true)
+                val afterUser = sessions.admit(PhoneCaller("session-mixed", "run-1", "call-4", 1),
+                    allowScreenOffBypass = true)
+                assertEquals(PhoneTasks.STOPPED_MESSAGE, afterUser.refusal)
+            } finally { sessions.retire() }
+        }
+    }
+
     companion object {
         private fun receipt(): Map<String, Any?> = linkedMapOf(
             "started" to true, "backend" to "shizuku", "uid" to 2000, "exitCode" to 0,
