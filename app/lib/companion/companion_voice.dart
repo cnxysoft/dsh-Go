@@ -614,6 +614,8 @@ final companionSentenceEnd = RegExp(r'[。！？!?…~～]');
 final _speechBreaks = RegExp(r'[。！？!?…~～\n\v\f\u2028\u2029]+');
 final _speechSelectors = RegExp(r'\p{Variation_Selector}', unicode: true);
 final _clausePause = RegExp(r'[,，;；:：、]');
+final _digit = RegExp(r'\d');
+final _tildesOnly = RegExp(r'^[~～]+$');
 
 /// Lossless, bounded text for the phone synthesizer. Keep a written character
 /// in one utterance when it fits, preferring complete sentences.
@@ -665,6 +667,26 @@ int? companionSpokenPrefixEnd(String words, String queued) {
   return words.length - current.stringAfterLength;
 }
 
+/// A tilde joining two numbers ("30～45") is a range the reply is still writing,
+/// not a stop: it must not end the sentence spoken so far.
+bool _joinsNumbers(String text, Match match) {
+  if (!_tildesOnly.hasMatch(match[0]!)) return false;
+  var left = match.start;
+  var right = match.end;
+  while (left > 0 && text[left - 1].trim().isEmpty) left--;
+  while (right < text.length && text[right].trim().isEmpty) right++;
+  return left > 0 && right < text.length && _digit.hasMatch(text[left - 1]) && _digit.hasMatch(text[right]);
+}
+
+/// The last stop in [rest] that can end a sentence while the reply streams in.
+int? _spokenBreakEnd(String rest) {
+  int? end;
+  for (final match in _speechBreaks.allMatches(rest)) {
+    if (!_joinsNumbers(rest, match)) end = match.end;
+  }
+  return end;
+}
+
 /// The sentences ready to be read aloud in [words] after [from]: up to the last
 /// sentence end, or all of it once [final_] (a reply that has finished).
 (String, int) companionSpeakable(String words, int from, {required bool final_}) {
@@ -672,7 +694,7 @@ int? companionSpokenPrefixEnd(String words, String queued) {
   final extended = _extendedStopEnd(words, from);
   final start = extended ?? CharacterRange.at(words, from).stringBeforeLength;
   final rest = words.substring(start);
-  final end = final_ ? rest.length : _speechBreaks.allMatches(rest).lastOrNull?.end;
+  final end = final_ ? rest.length : _spokenBreakEnd(rest);
   if (end == null) return ('', extended == null ? start : from);
   final range = CharacterRange.at(words, start + end);
   if (range.stringBeforeLength == start + end) range.moveBack();

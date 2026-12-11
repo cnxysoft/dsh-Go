@@ -74,6 +74,10 @@ void main() {
     test('does not split tilde ranges between digits while preserving the source offset', () {
       const words = '角度 30～45°就够了~后面';
       expect(companionSpeakable(words, 0, final_: false), ('角度 30～45°就够了~', 13));
+      // A range the reply is still writing is not a sentence end yet.
+      expect(companionSpeakable('角度 30～45°就够了', 0, final_: false), ('', 0));
+      expect(companionSpeakable('好。角度 30～45', 0, final_: false), ('好。', 2));
+      expect(companionSpeakable('角度 30～45°就够了。', 0, final_: false), ('角度 30～45°就够了。', 13));
     });
   });
 
