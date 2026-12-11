@@ -36,6 +36,16 @@ class OwnNotificationBoundsTest {
             true, text, text))
     }
 
+    @Test fun markerStaysZeroWidthYetChromeStillOwnsIt() {
+        val text = PhoneNotificationMarker.label("Allow once")
+        assertTrue(text.endsWith("Allow once"))
+        val prefix = text.dropLast("Allow once".length)
+        assertTrue(prefix.isNotEmpty())
+        assertTrue(prefix.all { Character.getType(it) == Character.FORMAT.toInt() })
+        assertTrue(PhoneNotificationMarker.present(text))
+        assertTrue(PhoneNotificationMarker.onChrome("android:id/title", false, text, null))
+    }
+
     @Test fun nativeOwnershipUsesTheInstalledApplicationIdentity() {
         val side = own + ".test"
         val window = listOf(UiWindow(1, WindowKind.SYSTEM, "com.android.systemui", null, screen,

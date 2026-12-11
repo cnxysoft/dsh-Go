@@ -1,10 +1,12 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
-/** Visible on both the collapsed title and detached actions; never used to grant access. */
+/** Present in the collapsed title and detached actions for accessibility ownership, never visible, never used to grant access. */
 internal object PhoneNotificationMarker {
-    private const val PREFIX = "[DSH]" // l10n:keep accessibility ownership marker
+    // A lone U+200B is also used for blank notification titles, so foreign notifications would
+    // look owned; two adjacent format code points stay zero width and make that a non-issue.
+    private const val PREFIX = "\u200B\u2060" // l10n:keep accessibility ownership marker
 
-    fun label(text: CharSequence): String = "$PREFIX $text"
+    fun label(text: CharSequence): String = "$PREFIX$text"
 
     /** App content and RemoteInput drafts are never attribution evidence. */
     fun onChrome(viewId: String?, editable: Boolean, text: CharSequence?,
