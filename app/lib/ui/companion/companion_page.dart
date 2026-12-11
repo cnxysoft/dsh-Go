@@ -1502,6 +1502,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     if (mounted && _probe == probe) await _adapt();
   }
 
+  void _releaseAdapting() {
+    if (mounted) setState(() => _adapting = false);
+  }
+
   /// Asks her own AI for an adapter, checks it, and she wears it at once.
   /// [note]: what the person said is off, for another go.
   Future<void> _adapt({String? note}) async {
@@ -1509,22 +1513,34 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final probe = _probe;
     if (store == null || probe == null || _adapting) return;
     final l10n = context.l10n;
-    // A Host session's model (third-party providers included) when one is
-    // open, the phone's DeepSeek route otherwise.
+    // Claimed before the first await: resolving the Host route round-trips,
+    // and a second tap would otherwise start a second paid request.
+    setState(() => _adapting = true);
     late final CompanionMemoryTransport route;
     try {
+      // A Host session's model (third-party providers included) when one is
+      // open, the phone's DeepSeek route otherwise.
       route = await ref.read(companionSocialRouteProvider)();
     } on CompanionHostError {
+      _releaseAdapting();
       _say(l10n.companionAdaptNoKey);
+      return;
+    } on DshClosedException {
+      // The route changed under us; the next probe asks again.
+      _releaseAdapting();
+      return;
+    } on Object {
+      _releaseAdapting();
+      _say(l10n.companionAdaptFailed(l10n.companionAdaptNetwork));
       return;
     }
     final phone = route is! CompanionHostMemoryTransport;
     final key = phone ? ref.read(settingsProvider).apiKey.trim() : '';
     if (!route.configured || (phone && key.isEmpty)) {
+      _releaseAdapting();
       _say(l10n.companionAdaptNoKey);
       return;
     }
-    setState(() => _adapting = true);
     _say(l10n.companionAdaptStart);
     _stage.command('mood', {'mood': 'thinking'});
     final client = phone ? ref.read(companionLightClientProvider)() : null;
