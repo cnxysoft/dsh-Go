@@ -116,6 +116,20 @@ class _ApiKeyPageState extends ConsumerState<ApiKeyPage> with FieldPaste<ApiKeyP
     }
   }
 
+  /// Drops the stored-but-unreadable entry so a fresh key can be saved; the
+  /// empty field then reads as a normal first run instead of a lost key.
+  Future<void> _clearLost() async {
+    try {
+      await ref.read(settingsProvider.notifier).setApiKey('');
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.shellSaveTryAgain)));
+      return;
+    }
+    if (!mounted) return;
+    _controller.clear();
+  }
+
   Future<void> _skip() async {
     FocusScope.of(context).unfocus();
     await ref.read(onboardingPrefsProvider.notifier).setKeySkipped(true);
@@ -194,7 +208,8 @@ class _ApiKeyPageState extends ConsumerState<ApiKeyPage> with FieldPaste<ApiKeyP
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
     final key = normalizeApiKey(_controller.text);
-    final warning = apiKeyWarning(key);
+    final lost = ref.watch(settingsProvider.select((s) => s.apiKeyLost));
+    final notice = apiKeyWarning(key) ?? (lost ? l10n.shellApiKeyLost : null);
     return [
       TextField(
         controller: _controller,
@@ -238,26 +253,28 @@ class _ApiKeyPageState extends ConsumerState<ApiKeyPage> with FieldPaste<ApiKeyP
       AnimatedSwitcher(
         duration: AppMotion.of(context, AppMotion.quick),
         child: Row(
-          key: ValueKey(warning),
+          key: ValueKey(notice),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 1),
               child: Icon(
-                warning == null ? AppIcons.lock : AppIcons.info,
+                notice == null ? AppIcons.lock : AppIcons.info,
                 size: 15,
-                color: warning == null ? colors.textTertiary : colors.warning,
+                color: notice == null ? colors.textTertiary : colors.warning,
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                warning ?? l10n.shellApiKeyEncrypted,
+                notice ?? l10n.shellApiKeyEncrypted,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: warning == null ? colors.textTertiary : colors.warning,
+                  color: notice == null ? colors.textTertiary : colors.warning,
                 ),
               ),
             ),
+            if (lost && key.isEmpty)
+              TextButton(onPressed: _clearLost, child: Text(l10n.shellClearField)),
           ],
         ),
       ),

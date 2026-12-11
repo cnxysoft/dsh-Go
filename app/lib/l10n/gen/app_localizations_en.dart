@@ -22795,6 +22795,9 @@ class L10nEn extends L10n {
   String get shellApiKeyEncrypted => 'Encrypted on this phone';
 
   @override
+  String get shellApiKeyLost => 'Your official API key is lost or unreadable. Enter it again.';
+
+  @override
   String get shellGetApiKey => 'Get API key';
 
   @override

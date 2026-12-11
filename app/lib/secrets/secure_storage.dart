@@ -29,7 +29,26 @@ class AppSecureStorage {
   bool get _ohos => _injected == null && (_platform ?? Platform.operatingSystem) == 'ohos';
   FlutterSecureStorage get _fallback =>
       _injected ??
-      const FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device));
+      const FlutterSecureStorage(
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device),
+        // The plaintext below is the user's only copy of the key: a failed
+        // decrypt must surface as a read error, not erase the entry. Entry
+        // migration on algorithm changes stays on (the plugin default).
+        aOptions: AndroidOptions(resetOnError: false),
+      );
+
+  /// Like [read], but reports an undecryptable fallback entry instead of
+  /// throwing. A failed decrypt is now an error (see [_fallback]) and every read
+  /// must stay off the startup path, while Settings still needs to tell "never
+  /// saved" from "saved, unreadable".
+  Future<({String? value, bool unreadable})> readDetailed({required String key}) async {
+    if (_ohos) return (value: await read(key: key), unreadable: false);
+    try {
+      return (value: await _fallback.read(key: key), unreadable: false);
+    } catch (_) {
+      return (value: null, unreadable: true);
+    }
+  }
 
   Future<String?> read({required String key}) async {
     if (!_ohos) return _fallback.read(key: key);
@@ -55,6 +74,15 @@ class AppSecureStorage {
     if (!_ohos) throw UnsupportedError('Credential recovery is only available on OHOS');
     if (!confirmed) throw ArgumentError.value(confirmed, 'confirmed', 'Explicit confirmation required');
     await _channel.invokeMethod<void>('recover', {'confirmed': true});
+  }
+
+  Future<({Map<String, String> value, bool unreadable})> readAllDetailed() async {
+    if (_ohos) return (value: await readAll(), unreadable: false);
+    try {
+      return (value: await _fallback.readAll(), unreadable: false);
+    } catch (_) {
+      return (value: const <String, String>{}, unreadable: true);
+    }
   }
 
   Future<Map<String, String>> readAll() async {

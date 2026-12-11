@@ -6624,6 +6624,7 @@
   "shellClearField": "Clear",
   "shellShow": "Show",
   "shellApiKeyEncrypted": "Encrypted on this phone",
+  "shellApiKeyLost": "Your official API key is lost or unreadable. Enter it again.",
   "shellGetApiKey": "Get API key",
   "shellConnectDeepSeek": "Connect DeepSeek",
   "shellConnectDeepSeekMessage": "Sign in to DeepSeek to start. No API key needed.",

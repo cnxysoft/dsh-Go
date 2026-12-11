@@ -459,6 +459,11 @@ class _SettingsOverviewState extends ConsumerState<SettingsOverview> {
         subtitle = [l10n.commonRemoteHost, link.label].join(' · ');
         warn = link.tone == StatusTone.error || link.tone == StatusTone.warn;
         hostLink = link.label;
+      case _ when settings.apiKeyLost:
+        leading = const OverviewGlyph(AppIcons.apiKey);
+        title = l10n.hubSettingsNoApiKey;
+        subtitle = l10n.shellApiKeyLost;
+        warn = true;
       case _ when settings.hasApiKey:
         leading = const OverviewGlyph(AppIcons.apiKey);
         title = l10n.hubSettingsApiKey;

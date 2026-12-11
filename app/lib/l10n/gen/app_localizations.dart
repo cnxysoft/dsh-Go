@@ -39858,6 +39858,12 @@ abstract class L10n {
   /// **'加密保存在本机'**
   String get shellApiKeyEncrypted;
 
+  /// No description provided for @shellApiKeyLost.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方 API Key 已丢失或无法读取，请重新填写'**
+  String get shellApiKeyLost;
+
   /// No description provided for @shellGetApiKey.
   ///
   /// In zh, this message translates to:

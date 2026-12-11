@@ -21648,6 +21648,9 @@ class L10nZh extends L10n {
   String get shellApiKeyEncrypted => '加密保存在本机';
 
   @override
+  String get shellApiKeyLost => '官方 API Key 已丢失或无法读取，请重新填写';
+
+  @override
   String get shellGetApiKey => '获取 API Key';
 
   @override
