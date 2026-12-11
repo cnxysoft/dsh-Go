@@ -31,7 +31,8 @@ class GuestAgentsModeTest {
             GuestSetup.writeAgentsMd(root, phoneStorage = true, phoneControl = true, directEngine = true, nativeLocale = "en")
             val direct = file.readText()
             assertTrue(direct.contains("the engine starts directly; bash/git/python/apt tools still run through proot"))
-            assertTrue(direct.contains("`${root.canonicalPath}/root/workspace`"))
+            assertTrue(direct.contains("Take the working directory from the system prompt"))
+            assertFalse(direct.contains("`/root/workspace`"))
             assertTrue(direct.contains("`${root.canonicalPath}/root/.dsh/dsh-app/diagnostics.md`"))
 
             GuestSetup.writeAgentsMd(root, phoneStorage = true, phoneControl = true, nativeLocale = "zh-CN")
@@ -292,7 +293,7 @@ class GuestAgentsModeTest {
             Files.createSymbolicLink(file.toPath(), target.toPath())
             GuestSetup.writeAgentsMd(root, phoneStorage = false, directEngine = true)
             assertTrue(Files.isSymbolicLink(file.toPath()))
-            assertTrue(target.readText().contains("`${root.canonicalPath}/root/workspace`"))
+            assertTrue(target.readText().contains("引擎直接启动"))
             assertEquals(target.readText(), file.readText())
         } finally { root.deleteRecursively() }
     }
@@ -303,9 +304,9 @@ class GuestAgentsModeTest {
             val file = File(root, "root/.dsh/AGENTS.md")
             GuestSetup.writeAgentsMd(root, phoneStorage = false)
             val original = file.readBytes()
-            assertTrue(file.readText().contains("`/root/workspace`"))
+            assertTrue(file.readText().contains("工作目录以系统提示里的 working directory 为准"))
             GuestSetup.writeAgentsMd(root, phoneStorage = false, directEngine = true)
-            assertTrue(file.readText().contains("`${root.canonicalPath}/root/workspace`"))
+            assertTrue(file.readText().contains("引擎直接启动"))
             assertFalse(original.contentEquals(file.readBytes()))
             GuestSetup.writeAgentsMd(root, phoneStorage = false, directEngine = false)
             assertArrayEquals(original, file.readBytes())

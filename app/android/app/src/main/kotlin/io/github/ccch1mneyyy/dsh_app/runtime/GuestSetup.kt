@@ -35,7 +35,7 @@ object GuestSetup {
 """ +
         // l10n:keep agent prompt
         """        |- 需要执行 bash 命令时，直接用 `sandbox_permissions: "danger-full-access"` 申请运行，并用一句话写明理由；不要先试沙箱模式。
-        |- 默认工作目录是 `/root/workspace`。{STORAGE_LINE}
+        |- 工作目录以系统提示里的 working directory 为准，不要假设固定路径。{STORAGE_LINE}
         |- 已预装 node / npm / pnpm、python3 / pip、git；npm 和 pnpm 默认用国内镜像 registry.npmmirror.com。缺别的工具可以 `apt-get update && apt-get install -y <包名>`（需要联网）。
         |- 手机屏幕小：回复尽量简洁，代码块不要太宽；用用户使用的语言回答。
         |
@@ -53,7 +53,7 @@ object GuestSetup {
         |
         |- You are running in an Ubuntu 24.04 environment (proot, no root required) on an Android phone. There is no usable sandbox backend here (neither bubblewrap nor Landlock is available), and the `workspace-write` sandbox mode will always be rejected.
         |- When you need to run a bash command, request execution directly with `sandbox_permissions: "danger-full-access"` and give a one-sentence reason; do not try sandbox mode first.
-        |- The default working directory is `/root/workspace`. {STORAGE_LINE}
+        |- Take the working directory from the system prompt; do not assume a fixed path. {STORAGE_LINE}
         |- node / npm / pnpm, python3 / pip, and git are preinstalled; npm and pnpm use the Chinese mirror registry.npmmirror.com by default. If other tools are missing, you can use `apt-get update && apt-get install -y <package-name>` (requires network access).
         |- Phone screens are small: keep replies as concise as possible and avoid overly wide code blocks; reply in the language the user uses.
         |
@@ -208,7 +208,7 @@ object GuestSetup {
                     // l10n:keep agent prompt
                     "\n- 文件工具、会话目录、@ 引用、AGENTS 和 skills 使用同一个完整绝对路径；该路径在 shell 内也同名可见。旧的 `/root` 路径仍可用于文件工具。shell 的输出不改写，不要删除路径的前缀。\n"
                 }
-                directInstructions.replace("`/root/workspace`", "`${rootfs.canonicalPath}/root/workspace`") + pathNote
+                directInstructions + pathNote
             } else instructions
             val mountsNote = if (hostMounts.isEmpty()) "" else {
                 val list = hostMounts.joinToString(", ") { "`${it.guestPath}` (${it.hostPath})" }
