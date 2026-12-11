@@ -11993,7 +11993,7 @@ abstract class L10n {
   /// No description provided for @companionAdaptNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'要用你的模型帮我适配，先在设置里填上 API Key。'**
+  /// **'要用你的模型帮我适配，先在设置里填上 API Key，或打开一个可用的会话。'**
   String get companionAdaptNoKey;
 
   /// No description provided for @companionAdaptFailed.

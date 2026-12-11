@@ -28,6 +28,8 @@ import '../../state/companion_appearance_state.dart';
 import '../../companion/companion_initiative.dart';
 import '../../companion/companion_initiative_owner.dart';
 import '../../companion/companion_memory.dart';
+import '../../companion/companion_memory_worker.dart';
+import '../../companion/companion_host_memory_transport.dart';
 import '../../companion/companion_host_tasks.dart';
 import '../../companion/companion_maps.dart';
 import '../../companion/companion_late_use.dart';
@@ -1507,36 +1509,60 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final probe = _probe;
     if (store == null || probe == null || _adapting) return;
     final l10n = context.l10n;
-    final key = ref.read(settingsProvider).apiKey.trim();
-    if (key.isEmpty) {
+    // A Host session's model (third-party providers included) when one is
+    // open, the phone's DeepSeek route otherwise.
+    late final CompanionMemoryTransport route;
+    try {
+      route = await ref.read(companionSocialRouteProvider)();
+    } on CompanionHostError {
+      _say(l10n.companionAdaptNoKey);
+      return;
+    }
+    final phone = route is! CompanionHostMemoryTransport;
+    final key = phone ? ref.read(settingsProvider).apiKey.trim() : '';
+    if (!route.configured || (phone && key.isEmpty)) {
       _say(l10n.companionAdaptNoKey);
       return;
     }
     setState(() => _adapting = true);
     _say(l10n.companionAdaptStart);
     _stage.command('mood', {'mood': 'thinking'});
-    final client = ref.read(companionLightClientProvider)();
+    final client = phone ? ref.read(companionLightClientProvider)() : null;
+    void usage(CompanionUsage used) {
+      final input = used.reportedInputTokens;
+      if (mounted && (input != null || used.outputTokens != null)) {
+        // Add only reported components; zero here means no telemetry
+        // increment. The usage receipt retains unknown fields as null.
+        ref.read(usageStatsProvider.notifier).tokens(input ?? 0, used.outputTokens ?? 0);
+      }
+    }
+
+    void settled(Map<String, Object?> used, {required bool partial}) {
+      if (mounted) {
+        ref.read(usageStatsProvider.notifier).tokenUsage(UsageTokenSource.companion, used, partial: partial);
+      }
+    }
+
     try {
-      final adapter = await companionAdaptAsk(
-        client: client,
-        apiKey: key,
-        probe: probe,
-        note: note,
-        current: probe.adapted ? await companionAdapterRead(store.pack) : null,
-        onUsage: (usage) {
-          final input = usage.reportedInputTokens;
-          if (mounted && (input != null || usage.outputTokens != null)) {
-            // Add only reported components; zero here means no telemetry
-            // increment. The usage receipt retains unknown fields as null.
-            ref.read(usageStatsProvider.notifier).tokens(input ?? 0, usage.outputTokens ?? 0);
-          }
-        },
-        onUsageSettled: (usage, {required partial}) {
-          if (mounted) {
-            ref.read(usageStatsProvider.notifier).tokenUsage(UsageTokenSource.companion, usage, partial: partial);
-          }
-        },
-      );
+      final current = probe.adapted ? await companionAdapterRead(store.pack) : null;
+      final adapter = phone
+          ? await companionAdaptAsk(
+              client: client!,
+              apiKey: key,
+              probe: probe,
+              note: note,
+              current: current,
+              onUsage: usage,
+              onUsageSettled: settled,
+            )
+          : await companionAdaptAskOn(
+              transport: route,
+              probe: probe,
+              note: note,
+              current: current,
+              onUsage: usage,
+              onUsageSettled: settled,
+            );
       await companionAdapterWrite(store.pack, probe, adapter);
       if (!mounted) return;
       _stage.command('adapter');
@@ -1552,12 +1578,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         CompanionLightError(failure: CompanionLightFailure.noKey) => l10n.companionAdaptNoKey,
         CompanionLightError(failure: CompanionLightFailure.badKey) => l10n.companionLightBadKey,
         CompanionLightError(failure: CompanionLightFailure.busy) => l10n.companionLightBusy,
+        CompanionAuxiliaryError(configuration: true) => l10n.companionAdaptNoKey,
         CompanionAdaptError(reason: 'empty') => l10n.companionAdaptFailed(l10n.companionAdaptEmpty),
         CompanionAdaptError() => l10n.companionAdaptFailed(l10n.companionAdaptUnreadable),
         _ => l10n.companionAdaptFailed(l10n.companionAdaptNetwork),
       });
     } finally {
-      client.close();
+      client?.close();
       if (mounted) setState(() => _adapting = false);
     }
   }

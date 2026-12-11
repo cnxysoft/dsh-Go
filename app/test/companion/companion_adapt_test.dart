@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dsh_app/companion/companion_adapt.dart';
 import 'package:dsh_app/companion/companion_light.dart';
+import 'package:dsh_app/companion/companion_memory_worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -487,4 +488,99 @@ void main() {
     await companionAdaptMarkTried('abc');
     expect(await companionAdaptTried('abc'), isTrue);
   });
+
+  group('through her own route', () {
+    test('a Host route carries the same request, answer and receipts', () async {
+      final transport = _FakeTransport(
+        jsonEncode({
+          'params': {
+            'ParamEyeLOpen': {'id': 'EyeOpenL'},
+          },
+          'notes': '对上了眼睛',
+        }),
+      );
+      final receipts = <CompanionUsage>[];
+      final settled = <Map<String, Object?>>[];
+      var sent = 0;
+      final adapter = await companionAdaptAskOn(
+        transport: transport,
+        probe: probe(),
+        note: '眼睛不眨',
+        onSent: () => sent++,
+        onUsage: receipts.add,
+        onUsageSettled: (usage, {required partial}) => settled.add(usage),
+      );
+      expect(adapter['params'], {
+        'ParamEyeLOpen': {'id': 'EyeOpenL'},
+      });
+      expect(transport.system, companionAdaptSystem);
+      expect((jsonDecode(transport.input!) as Map<String, Object?>)['probe'], isA<Map>());
+      expect(transport.maxTokens, 3000);
+      expect(transport.requestId, startsWith('adapt-'));
+      expect(sent, 1);
+      expect(receipts.single.outputTokens, 25);
+      expect(receipts.single.complete, isTrue);
+      expect(settled, isNotEmpty);
+    });
+
+    test('a Host answer with no adapter is still a checked failure', () async {
+      await expectLater(
+        companionAdaptAskOn(transport: _FakeTransport('我不确定'), probe: probe()),
+        throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'unreadable')),
+      );
+    });
+  });
+}
+
+class _FakeTransport implements CompanionMemoryTransport {
+  _FakeTransport(this.text);
+
+  final String text;
+  String? system;
+  String? input;
+  int? maxTokens;
+  String? requestId;
+
+  @override
+  String get provider => 'third-party';
+
+  @override
+  String get model => 'm';
+
+  @override
+  bool get configured => true;
+
+  @override
+  Future<CompanionAuxiliaryReply> call({
+    required String requestId,
+    String? reservedModel,
+    required String category,
+    required String system,
+    required String input,
+    required int maxTokens,
+    required Future<void> cancelled,
+    required void Function() onDispatchUncertain,
+    required void Function() onSent,
+    required void Function(Map<String, Object?>) onUsage,
+  }) async {
+    this.requestId = requestId;
+    this.system = system;
+    this.input = input;
+    this.maxTokens = maxTokens;
+    onSent();
+    onUsage(const {
+      'provider': 'third-party',
+      'model': 'm',
+      'usage_semantics': 'unknown',
+      'output_tokens': 25,
+      'terminal': 'complete',
+      'complete': true,
+      'runtime_normalized_usage': [
+        {
+          'reported': {'inputTokens': 100, 'outputTokens': 25},
+        },
+      ],
+    });
+    return CompanionAuxiliaryReply(text: text, terminal: 'complete', complete: true);
+  }
 }

@@ -6835,7 +6835,8 @@ class L10nEn extends L10n {
   String get companionAdaptUndone => 'OK, back to how I was.';
 
   @override
-  String get companionAdaptNoKey => 'To fit me with your model, add an API key in Settings first.';
+  String get companionAdaptNoKey =>
+      'To fit me with your model, add an API key in Settings or open a session with a usable model.';
 
   @override
   String companionAdaptFailed(String reason) {

@@ -1983,7 +1983,7 @@
   "companionAdaptDone": "There, I've got the hang of this body.",
   "companionAdaptDoneNote": "There, I've got the hang of this body. {note}",
   "companionAdaptUndone": "OK, back to how I was.",
-  "companionAdaptNoKey": "To fit me with your model, add an API key in Settings first.",
+  "companionAdaptNoKey": "To fit me with your model, add an API key in Settings or open a session with a usable model.",
   "companionAdaptFailed": "That didn't work ({reason}). You can try again from Fit this model in the menu.",
   "companionAdaptUnreadable": "the model's answer made no sense",
   "companionAdaptEmpty": "the model found nothing to match",
