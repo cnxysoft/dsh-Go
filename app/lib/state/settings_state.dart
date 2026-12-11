@@ -183,7 +183,11 @@ class SettingsController extends Notifier<AppSettings> {
   static const _hostMountsKey = 'host_mounts';
   static const _companionLightModelKey = 'companion_light_model';
   static const _secure = AppSecureStorage();
-  late Future<void> _loaded;
+  // Initialized so fakes that override build() still expose a settled future.
+  Future<void> _loaded = Future<void>.value();
+
+  /// Completes once the first read of the saved settings has landed.
+  Future<void> get settled => _loaded;
 
   @override
   AppSettings build() {

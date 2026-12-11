@@ -150,7 +150,10 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     if (!r.mounted) return null;
     // A system key/algorithm change can leave the keystore unable to decrypt the
     // saved key. The local engine still holds its copy in the credentials file,
-    // so take it back and let the settings screens show the key again.
+    // so take it back and let the settings screens show the key again. The loss
+    // flag only settles after the first read, so wait for it.
+    await r.read(settingsProvider.notifier).settled;
+    if (!r.mounted) return null;
     unawaited(
       recoverLostApiKey(
         lost: r.read(settingsProvider).apiKeyLost,
