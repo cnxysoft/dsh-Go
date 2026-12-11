@@ -54,6 +54,11 @@
 - 独立 `.github/workflows/android-fork-apk.yml`：同步构建 runtime 与 arm64 APK，支持可选 Fork 签名密钥与固定 NDK 版本。
 - 改为 `workflow_dispatch` 手动触发（加 `apk-*` tag 回退），避免公开 Fork 频繁自动触发构建被平台限流。
 
+### 8. 凭据丢失可见化与模型路由
+- **API Key 不再静默消失**：关闭 Android 侧 `flutter_secure_storage` 的 `resetOnError` 自动清库，解密失败保留原数据并明确提示「已保存但无法读取」，提供清除重填入口；用持久标记区分「首次未填」与「丢失」；仅当本地引擎凭据文件里仍有有效值时自动回填（引擎 → App 单向，App 从不覆盖引擎）。
+- **「适配这个模型」不再只认官方 Key**：改为与伙伴门廊相同的模型路由——有可用 Host 会话时用其辅助模型通道（任何 adapter 带 `prepareCall` 的第三方 provider 都可用），否则回落到手机直连官方端点。
+- **通知所有权标记**：改用非空白零宽格式字符 `U+2060 U+2063`，不显示、不可被应用文本伪造，仅用于拒绝 AI 操作本应用通知。
+
 ---
 
 ## 变更日志
@@ -65,6 +70,10 @@
   - 主要带入：可视化回复第四批（按需加载技能、五种新图表、长按存图分享、计时器后台提醒）与七处边角修复；交互卡（能当场重算的计算器、函数图、小测验与表单）；「卡片边写边出、全屏放大、计时器与清单、HTML 小应用」；对话查看器与分享页一批加固（折叠轮次按需构建、代码围栏与行尾、emoji 预览、命令与标题定位、暂停优先于自动播放、gzip 上限）；伙伴门廊 15 处修复（完整信箱读取、卡片编辑与草稿、接待与访客上限、结契码恢复顺序、跨手机对聊与串门记忆的推理模型与号码脱敏等，#3496 / #3456 / #3526 在内）；鲸屿与海洋脉搏「失败说清哪一步失败」；iOS 复用已挂载开发者镜像；「来过的日子」新增过去一年对话热力图。
   - 生成物与门禁：l10n（92 个 parts / 10035 键）、`docs/guide`（40 个文件）、`sdk/plugin-kit/skill` 用生成器核对通过（`--check` 均 OK，无内容差异）；`tooling/check_docs_hygiene.py`、`make_replay_viewer.py --check` 通过。
   - 验证：`node --test runtime/tests/*.test.mjs` 与合并前基线逐项一致（728 pass / 329 fail / 491 skipped / 16 cancelled，失败文件集合零差异）——失败全部为环境性（需预置补丁运行时 `DSH_TEST_PREFIX`、Windows `fsync` EPERM 等），无合并引入回归；Flutter 分析因本机未安装 SDK 未运行，真机未跑。
+- **API Key 不再静默消失（凭据丢失可见化）**：`flutter_secure_storage` 在 Android 上默认 `resetOnError: true`，解密失败会**永久删除**已存密钥；现改为保留数据、按「已保存但无法读取」提示（API Key 页 / 账号页 / 设置页），提供清除重填，并用 `deepseek_api_key_saved` 标记区分「首次未填」与「丢失」；本地引擎 `$DSH_HOME/.credentials.yaml` 仍有有效值时在连接后回填 App（只 引擎 → App），主动清库恢复后按首次引导处理。
+- **「适配这个模型」走她自己的模型路由**：原先固定走手机直连官方端点、必须有官方 Key；现与门廊共用路由，Host 会话的 provider 只要 adapter 带 `prepareCall`（含第三方/自定义渠道）即可用辅助调用，否则回落手机直连；失败文案改为「先在设置里填上 API Key，或打开一个可用的会话」。
+- **通知所有权标记改用非空白零宽字符**：前缀由 `U+200B U+2060` 改为 `U+2060 U+2063`（均 `Cf`、零宽、非空白、非 BOM、无组合/断字语义），避免 `U+200B` 被文本栈或空白折叠吞掉后保护失效；`ScreenFormat` 的不可见字符过滤同步，测试断言前缀不含空白类字符。
+- **托管 `AGENTS.md` 措辞与默认工作目录**：说明首行明确只接管 `$DSH_HOME/AGENTS.md`（不碰工作区 `AGENTS.md`）；默认工作目录改为「以系统提示里的 working directory 为准，不要假设固定路径」（中英文同步，移除 `/root/workspace` 硬编码替换）。
 
 ### 2026-12-11
 - **合并上游 `v1.8.2`（`2a5a8514c`，自 `v1.7.0` 起 230 个提交 / 2440 个文件变更）并重算运行时补丁链**：
@@ -76,7 +85,7 @@
   - 手机停车守卫退役（行为变更）：Fork 的 `!hasParkedScreen(task)` 守卫在合并中让位给上游 `v1.8.2` 的 per-`taskId` `eligible()`——同会话多个并发 run 各自停车并在续期时恢复；JVM 设备测试 A/B 已确认（把守卫加回会使 `PhoneBackgroundCapacityTest.independentlyOwnedScreensSurviveBothEndOrdersAndRenewWithTheirSession` 失败）。
 - **`9b299a0d6`** — 修复流式 TTS 把数字区间波浪线切开的问题：`companionSpeakable` 在选择流式断句点时跳过两侧均为数字的 `~` / `～`（如 `30～45°` 不再被切成「30～」），并补回归测试。
 - **Android Shell 息屏豁免修复**：开启「息屏 / 锁屏时允许执行」后，同一轮已跑过 GUI 工具的任务被熄屏停止时，Android Shell（含 Root）不再被连坐拒绝——GUI 工具按「被系统中断」提示，Shell 继续执行；用户主动停止仍结束全部工具（`PhoneTaskSessions.kt` / `PhoneTasks.kt`）。
-- **通知所有权标记不可见**：`[DSH]` 可见前缀改为零宽格式字符序列 `U+200B U+2060`，通知标题与按钮不再出现可见标记；标记只用于拒绝点击/滚动本应用通知，从不授予权限（`PhoneNotificationMarker.kt`）。
+- **通知所有权标记不可见**：`[DSH]` 可见前缀改为零宽格式字符序列（最终采用 `U+2060 U+2063`；`U+200B` 属空白类、可能被文本栈吞掉已弃用），通知标题与按钮不再出现可见标记；标记只用于拒绝点击/滚动本应用通知，从不授予权限（`PhoneNotificationMarker.kt`，`ScreenFormat` 过滤同步）。
 - **文档同步**：用户指南补充 Android Shell 执行上限与确认方式可调，并按「息屏 / 锁屏时允许执行」开关区分熄屏时屏幕操作与 Shell 的行为。
 
 ### 2026-12-07
