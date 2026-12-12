@@ -405,6 +405,10 @@ class _Room {
         await client.close();
       }
     }
+    // The memory provider outlives the page. Unmount its scope while the
+    // test can still pump the receipts that keep SQLite open.
+    await tester.pumpWidget(const SizedBox());
+    await settleRoomIo(tester);
   }
 }
 

@@ -837,6 +837,8 @@ class _Room {
       await client.mux.connection.close();
       await client.close();
     });
+    // A followup can leave a real file write behind the fake-clock cancellation.
+    if (initiative != null) await settleRoomIo(tester);
   }
 }
 

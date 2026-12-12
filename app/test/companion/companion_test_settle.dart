@@ -2,6 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
+/// Lets real file and preference futures finish, then the frames they cause.
+Future<void> settleRoomIo(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+}
+
 /// Waits for [work] that mixes real I/O with futures the page started on the
 /// fake clock (the page may already be running the same memoized migration).
 /// `runAsync` alone would wait forever for the fake-clock half.

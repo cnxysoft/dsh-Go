@@ -1039,6 +1039,17 @@ class _ScreenClockAgent extends CompanionAgent {
 
 enum _PictureUnlock { onRetry, afterReturn, afterClose, afterQueuedClose }
 
+class _VisitStore extends CompanionMemoryStore {
+  _VisitStore(super.database, {required super.nowMilliseconds});
+  final closed = Completer<void>();
+
+  @override
+  void close() {
+    super.close();
+    closed.complete();
+  }
+}
+
 class _Visit {
   _Visit(this.root, this.database, this.memory, this.replies, {_RoomUi? roomUi}) : ui = roomUi ?? _RoomUi();
   final Directory root;
@@ -1080,14 +1091,20 @@ class _Visit {
     int now() => memoryWallMilliseconds?.call() ?? clock?.call().wallMs ?? _now;
     final root = await Directory.systemTemp.createTemp('agent-public-visit-');
     final database = memoryPath == null ? sqlite3.openInMemory() : sqlite3.open(memoryPath);
+    final store = _VisitStore(database, nowMilliseconds: now);
     final memory = CompanionMemoryOwner(
-      CompanionMemoryStore(database, nowMilliseconds: now),
+      store,
       CompanionLocal.at(root, nowMilliseconds: now),
       nowMilliseconds: now,
       embeddings: memoryEmbeddings,
     );
     final visit = _Visit(root, database, memory, replies, roomUi: roomUi);
-    addTearDown(visit.close);
+    addTearDown(() async {
+      await visit.close();
+      // Some tests release the write lock only after visit.close(). Wait for
+      // the owner's last receipt here, before deleting the archive directory.
+      if (memoryPath != null) await store.closed.future;
+    });
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_reminders, (call) async {
       visit.native.add(call);

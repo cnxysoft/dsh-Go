@@ -110,13 +110,7 @@ Widget _app(
   ),
 );
 
-/// Lets real file and preference futures finish, then the frames they cause.
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
-    await tester.pump(const Duration(milliseconds: 120));
-  }
-}
+Future<void> _settle(WidgetTester tester) => settleRoomIo(tester);
 
 /// Real file work (the pack check) takes longer on a busy machine: wait for
 /// the stage itself, not a fixed number of rounds.
@@ -1389,9 +1383,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('睡着了'), findsOneWidget);
 
-      // Leave cleanly: timers cancelled with the page.
-      await tester.pumpWidget(_app(const SizedBox()));
+      // Dispose the memory provider too; its receipts mix real I/O and fake timers.
+      await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));
+      await _settle(tester);
     });
 
     for (final mode in [CompanionMode.full, CompanionMode.light]) {
@@ -1869,6 +1864,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));
+      await _settle(tester);
     });
 
     testWidgets('an open room uses DeepSeek speech after the phone API key is saved', (tester) async {
@@ -2299,6 +2295,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 20));
+      await _settle(tester);
     }
 
     testWidgets(
@@ -3129,6 +3126,7 @@ void main() {
         expect(tester.widget<CompanionLog>(find.byType(CompanionLog)).layout, CompanionLogLayout.full);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 16));
+        await _settle(tester);
       });
 
       testWidgets('a trailing hard line break in a streamed room reply speaks before the next words', (tester) async {
@@ -8853,6 +8851,7 @@ void main() {
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 20));
+        await _settle(tester);
       });
 
       testWidgets('her room opens in the view last chosen: the full log, the half one or her stage', (tester) async {
