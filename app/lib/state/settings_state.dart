@@ -16,6 +16,7 @@ class AppSettings {
   const AppSettings({
     this.apiKey = '',
     this.apiKeyLost = false,
+    this.apiKeyFromEngine = false,
     this.themeMode = ThemeMode.system,
     this.autoStartLocal = true,
     this.autoStartLocalExplicit = true,
@@ -41,6 +42,9 @@ class AppSettings {
   /// A key was saved before, but the keystore no longer returns it (or reading
   /// failed). The key screens say so instead of looking untouched.
   final bool apiKeyLost;
+
+  /// Restoring the phone copy is not a request to update the engine's copy.
+  final bool apiKeyFromEngine;
   final ThemeMode themeMode;
 
   /// Start the local DSH automatically when the app opens.
@@ -111,6 +115,7 @@ class AppSettings {
   AppSettings copyWith({
     String? apiKey,
     bool? apiKeyLost,
+    bool apiKeyFromEngine = false,
     ThemeMode? themeMode,
     bool? autoStartLocal,
     bool? autoStartLocalExplicit,
@@ -132,6 +137,7 @@ class AppSettings {
   }) => AppSettings(
     apiKey: apiKey ?? this.apiKey,
     apiKeyLost: apiKeyLost ?? this.apiKeyLost,
+    apiKeyFromEngine: apiKey == null ? this.apiKeyFromEngine : apiKeyFromEngine,
     themeMode: themeMode ?? this.themeMode,
     autoStartLocal: autoStartLocal ?? this.autoStartLocal,
     autoStartLocalExplicit: autoStartLocalExplicit ?? this.autoStartLocalExplicit,
@@ -185,6 +191,7 @@ class SettingsController extends Notifier<AppSettings> {
   static const _secure = AppSecureStorage();
   // Initialized so fakes that override build() still expose a settled future.
   Future<void> _loaded = Future<void>.value();
+  Future<void> _keyWrites = Future<void>.value();
 
   /// Completes once the first read of the saved settings has landed.
   Future<void> get settled => _loaded;
@@ -194,7 +201,7 @@ class SettingsController extends Notifier<AppSettings> {
     ref.listen(performanceDefaultsProvider.select((p) => p.autoStartLocal), (_, next) {
       if (!state.autoStartLocalExplicit) state = state.copyWith(autoStartLocal: next);
     });
-    _loaded = _load();
+    _keyWrites = _loaded = _load();
     return const AppSettings(autoStartLocalExplicit: false);
   }
 
@@ -298,6 +305,8 @@ class SettingsController extends Notifier<AppSettings> {
       companionLightModel: prefs?.getString(_companionLightModelKey) ?? const AppSettings().companionLightModel,
       loaded: true,
     );
+    // Older installs predate the hint. The first explicit edit waits for this migration.
+    if (state.hasApiKey && !apiKeySaved) await _markApiKeySaved(true);
   }
 
   /// Takes the keys in again once the saved credentials were cleared
@@ -330,24 +339,66 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(customProviderIds: {...state.customProviderIds}..remove(id));
   }
 
-  /// After a vault reset the saved key is gone because the person asked for
-  /// it, not because it was lost: the next empty read is a first run.
-  Future<void> forgetLostApiKey() async {
-    await _markApiKeySaved(false);
-    if (!ref.mounted) return;
-    state = state.copyWith(apiKeyLost: false);
+  // The tail also identifies the last edit *requested*, even while storage is
+  // still busy. Never queue a slow engine read in front of the person's edit.
+  Future<void> _changeKey(Future<void> Function() change) {
+    final write = _keyWrites.then((_) => change());
+    // Return the original failure to the caller without poisoning later edits.
+    _keyWrites = write.catchError((Object _) {});
+    return write;
   }
 
-  Future<void> setApiKey(String key) async {
+  Future<void> resetCredentials(Future<void> Function() clearVault) => _changeKey(() async {
+    await clearVault();
+    await _markApiKeySaved(false);
+    // An explicit reset is not a lost key, even when the next vault read would fail.
+    if (ref.mounted) state = state.copyWith(apiKey: '', apiKeyLost: false, customProviderIds: const {});
+  });
+
+  Future<bool> recoverLostApiKey({required Future<String?> Function() read, required bool Function() current}) async {
+    final owner = ref;
+    final before = _keyWrites;
+    bool wanted() => owner.mounted && current() && identical(before, _keyWrites) && state.apiKeyLost;
+    await before;
+    if (!wanted()) return false;
+    try {
+      final key = await read();
+      if (key == null || !wanted()) return false;
+      var restored = false;
+      await _changeKey(() async {
+        if (!owner.mounted || !current()) return;
+        ref.read(readListCredentialEpochProvider.notifier).advance();
+        await _secure.write(key: _apiKeyKey, value: key);
+        if (!owner.mounted) return;
+        if (!current()) {
+          // The originating engine stopped during the write. Roll back before the next queued edit.
+          await _secure.delete(key: _apiKeyKey);
+          return;
+        }
+        state = state.copyWith(apiKey: key, apiKeyLost: false, apiKeyFromEngine: true);
+        restored = true;
+        await _markApiKeySaved(true);
+      });
+      return restored;
+    } catch (_) {
+      // Recovery is best effort: keep the loss notice if the vault still refuses writes.
+      return false;
+    }
+  }
+
+  Future<void> setApiKey(String value) {
     ref.read(readListCredentialEpochProvider.notifier).advance();
-    final trimmed = key.trim();
-    if (trimmed.isEmpty) {
+    return _changeKey(() => _saveKey(value.trim()));
+  }
+
+  Future<void> _saveKey(String key) async {
+    if (key.isEmpty) {
       await _secure.delete(key: _apiKeyKey);
     } else {
-      await _secure.write(key: _apiKeyKey, value: trimmed);
+      await _secure.write(key: _apiKeyKey, value: key);
     }
-    await _markApiKeySaved(trimmed.isNotEmpty);
-    state = state.copyWith(apiKey: trimmed, apiKeyLost: false);
+    await _markApiKeySaved(key.isNotEmpty);
+    if (ref.mounted) state = state.copyWith(apiKey: key, apiKeyLost: false);
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {

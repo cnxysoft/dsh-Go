@@ -222,6 +222,26 @@ class RuntimeWakePolicyTest {
     }
 
     @Test
+    fun `accelerometer ignores a first frame bump and still detects sustained motion`() {
+        val detector = HandheldMotionDetector(isGyroscope = false)
+        assertFalse(detector.onSample(0f, 0f, 13.81f))
+        assertFalse(detector.onSample(0f, 0f, 9.81f))
+        repeat(5) { assertFalse(detector.onSample(0.01f, 0f, 9.80f)) }
+        assertFalse(detector.onSample(0f, 0.3f, 9.81f))
+        assertTrue(detector.onSample(0f, 0.4f, 9.81f))
+    }
+
+    @Test
+    fun `accelerometer does not accumulate isolated spikes across rest samples`() {
+        val detector = HandheldMotionDetector(isGyroscope = false)
+        repeat(3) {
+            assertFalse(detector.onSample(0f, 0f, 9.81f))
+            assertFalse(detector.onSample(0.3f, 0f, 9.81f))
+            assertFalse(detector.onSample(0f, 0f, 9.81f))
+        }
+    }
+
+    @Test
     fun `dims foreground screen only while keep-screen-on and dim-when-idle are both active and elapsed`() {
         assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(false, true, 60_000L, 45_000L))
         assertFalse(RuntimeWakePolicy.shouldDimForegroundScreen(true, false, 60_000L, 45_000L))

@@ -489,6 +489,7 @@
   "companionAdaptTruncated": "模型想得太久，回答被截断了",
   "companionAdaptBlank": "模型这次没有给出内容",
   "companionAdaptRefused": "模型拒绝了这次请求",
+  "companionAdaptTooLarge": "模型资料太大，超出了当前会话的请求上限",
   "companionAdaptNetwork": "网络不通",
   "companionMemoryMigrationPending": "旧记忆还没搬完，原来的资料已保留。稍后可以再试。",
   "companionMemoryWaiting": "这次还没整理好，原话已保存在手机上。",

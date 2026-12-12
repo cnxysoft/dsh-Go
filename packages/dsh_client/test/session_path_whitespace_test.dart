@@ -4,11 +4,14 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('an absolute trailing space keeps two existing files distinct', () async {
+  test('absolute paths with trailing whitespace keep two existing files distinct', () async {
     final directory = await Directory.systemTemp.createTemp('session-path-whitespace-');
     addTearDown(() => directory.delete(recursive: true));
     final ordinary = File('${directory.path}/report.pdf');
-    final spaced = File('${directory.path}/report.pdf ');
+    // Win32 aliases a trailing ASCII space to the ordinary sibling.
+    final suffix = Platform.isWindows ? '\u00a0' : ' ';
+    final spaced = File('${ordinary.path}$suffix');
+    expect(resolveSessionPath('${ordinary.path} '), '${ordinary.path} ');
     await ordinary.writeAsString('ordinary sibling');
     await spaced.writeAsString('requested trailing-space file');
 

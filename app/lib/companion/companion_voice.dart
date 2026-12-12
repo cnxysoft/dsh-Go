@@ -614,7 +614,7 @@ final companionSentenceEnd = RegExp(r'[。！？!?…~～]');
 final _speechBreaks = RegExp(r'[。！？!?…~～\n\v\f\u2028\u2029]+');
 final _speechSelectors = RegExp(r'\p{Variation_Selector}', unicode: true);
 final _clausePause = RegExp(r'[,，;；:：、]');
-final _digit = RegExp(r'\d');
+final _digit = RegExp(r'[0-9０-９]');
 final _tildesOnly = RegExp(r'^[~～]+$');
 
 /// Lossless, bounded text for the phone synthesizer. Keep a written character
@@ -667,22 +667,34 @@ int? companionSpokenPrefixEnd(String words, String queued) {
   return words.length - current.stringAfterLength;
 }
 
-/// A tilde joining two numbers ("30～45") is a range the reply is still writing,
-/// not a stop: it must not end the sentence spoken so far.
-bool _joinsNumbers(String text, Match match) {
+/// A chunk can end at "30～" or "30% ~ " before the second number arrives.
+/// Wait for the next non-space character; a finished reply flushes either way.
+bool _mayJoinNumbers(String text, Match match) {
   if (!_tildesOnly.hasMatch(match[0]!)) return false;
-  var left = match.start;
+  int skipSpacesBack(int end) {
+    while (end > 0 && text[end - 1].trim().isEmpty) {
+      end--;
+    }
+    return end;
+  }
+
+  var left = skipSpacesBack(match.start);
+  if (left > 0 && (text[left - 1] == '%' || text[left - 1] == '％')) {
+    left = skipSpacesBack(left - 1);
+  }
+  if (left == 0 || !_digit.hasMatch(text[left - 1])) return false;
   var right = match.end;
-  while (left > 0 && text[left - 1].trim().isEmpty) left--;
-  while (right < text.length && text[right].trim().isEmpty) right++;
-  return left > 0 && right < text.length && _digit.hasMatch(text[left - 1]) && _digit.hasMatch(text[right]);
+  while (right < text.length && text[right].trim().isEmpty) {
+    right++;
+  }
+  return right == text.length || _digit.hasMatch(text[right]);
 }
 
 /// The last stop in [rest] that can end a sentence while the reply streams in.
 int? _spokenBreakEnd(String rest) {
   int? end;
   for (final match in _speechBreaks.allMatches(rest)) {
-    if (!_joinsNumbers(rest, match)) end = match.end;
+    if (!_mayJoinNumbers(rest, match)) end = match.end;
   }
   return end;
 }

@@ -352,6 +352,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
     final targetSpot = SpotFocus.maybeOf(context)?.target;
     final task = status.task;
     // A stopped task is inactive. Keep an explicit, session-scoped way to allow future calls.
+    final activeSessions = {for (final item in status.tasks) if (item.active) item.sessionId};
     final stoppedSessions = <Object, PhoneTaskStatus>{};
     int recoveryPriority(PhoneTaskStatus item) => item.cleanupFailed
         ? 3
@@ -360,8 +361,13 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
         : 1;
     for (final item in status.tasks) {
       if (status.parkedCleanupTasks.containsKey(item.id)) continue;
-      if (item.id == null || !(item.stopped || item.finishing || item.draining)) continue;
-      if (item.sessionId == null && !item.finishing && !item.draining && !item.cleanupFailed) continue;
+      if ((item.id ?? 0) <= 0 || item.active && !item.cleanupFailed) continue;
+      // An older native may still report the GUI fence alongside the recovered Shell.
+      // Physical cleanup is independent of whether the session can be resumed.
+      if (!item.cleanupFailed && !item.finishing && !item.draining) {
+        if (!item.stopped || item.sessionId == null || item.endedRunId != null) continue;
+        if (activeSessions.contains(item.sessionId)) continue;
+      }
       final key = item.sessionId ?? #legacyPhoneTask;
       final previous = stoppedSessions[key];
       // A later stopped run must not hide the old resource that still requires cleanup.

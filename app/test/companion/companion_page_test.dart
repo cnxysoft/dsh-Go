@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_app/companion/companion_adapt.dart';
+import 'package:dsh_app/companion/companion_host_memory_transport.dart';
 import 'package:dsh_app/companion/companion_initiative.dart';
 import 'package:dsh_app/companion/companion_initiative_owner.dart';
 import 'package:dsh_app/companion/companion_keeper.dart';
@@ -50,6 +51,7 @@ import 'package:dsh_app/ui/workspace/directory_picker.dart';
 import 'package:dsh_client/dsh_client.dart'
     show
         CompanionAffinityStore,
+        CompanionAuxiliaryApi,
         CompanionMemory,
         CompanionMemoryScopeStore,
         CompanionMemoryStore,
@@ -125,6 +127,49 @@ Future<CompanionStageEvents> _stageUp(WidgetTester tester, CompanionStageEvents?
   final up = events();
   expect(up, isNotNull, reason: 'the stage was never built');
   return up!;
+}
+
+class _FitClient extends MockClient {
+  _FitClient(super.handler);
+
+  int closes = 0;
+
+  @override
+  void close() {
+    closes++;
+    super.close();
+  }
+}
+
+// Cancelling the first request does not free the Host slot synchronously.
+class _HeldFitHost extends CompanionHostMemoryTransport {
+  _HeldFitHost({required super.client, required super.capability, required this.answer});
+
+  final String answer;
+  final aborted = Completer<void>();
+  final release = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<CompanionAuxiliaryReply> call({
+    required String requestId,
+    String? reservedModel,
+    required String category,
+    required String system,
+    required String input,
+    required int maxTokens,
+    required Future<void> cancelled,
+    required void Function() onDispatchUncertain,
+    required void Function() onSent,
+    required void Function(Map<String, Object?>) onUsage,
+  }) async {
+    if (++calls == 1) {
+      await cancelled;
+      aborted.complete();
+      await release.future;
+    }
+    return CompanionAuxiliaryReply(text: answer, terminal: 'end_turn', complete: true);
+  }
 }
 
 class _Settings extends SettingsController {
@@ -2967,6 +3012,7 @@ void main() {
         required String apiKey,
         required http.Client client,
         CompanionKeeper? phone,
+        CompanionPackStore? store,
         CompanionModelInfo? model,
         ValueChanged<CompanionStageEvents>? events,
         List<Override> extra = const [],
@@ -2984,9 +3030,10 @@ void main() {
         await tester.pumpWidget(
           _app(
             CompanionPage(
-              storeOverride: installedStore(),
-              stageBuilder: (controller, events) {
-                stageEvents = events;
+              storeOverride: store ?? installedStore(),
+              stageBuilder: (controller, up) {
+                stageEvents = up;
+                events?.call(up);
                 return const SizedBox.expand();
               },
               stageController: CompanionStageController(sink: (type, args) => commands.add((type, args))),
@@ -3003,7 +3050,6 @@ void main() {
         );
         final up = await _stageUp(tester, () => stageEvents);
         if (model != null) up.onModel?.call(model);
-        events?.call(up);
         up.onReady();
         await _settle(tester);
         await tester.pump(const Duration(seconds: 8)); // The greeting goes.
@@ -9024,6 +9070,252 @@ void main() {
         'notes': notes,
       });
 
+      for (final (status, code) in [
+        (200, 'success'),
+        (429, 'RATE_LIMIT'),
+        (409, 'companion/auxiliary-busy'),
+        (413, 'companion/too-large'),
+      ]) {
+        testWidgets('Host-only adaptation uses the bound session and respects consent ($status)', (tester) async {
+          final peer = (await tester.runAsync(NotesPeer.open))!;
+          final host = CompanionSessionPeer(peer.connection);
+          addTearDown(() async {
+            await tester.runAsync(host.closeAll);
+            await tester.runAsync(peer.close);
+          });
+          final key = await settleMixed(tester, installedStore().characterKey());
+          if (status == 200) {
+            peer.hostModel.model = () => MockClient((_) async => _reply2(words: adapterAnswer('')));
+          }
+          peer.respond = (request, body) async {
+            if (request.uri.path != hostAgentPath) {
+              await NotesPeer.json(request, {}, status: 404);
+              return;
+            }
+            if (request.method == 'GET' && status != 429) {
+              await peer.hostModel.serve(request, body);
+            } else {
+              await NotesPeer.json(request, {
+                'error': {'code': code},
+                'dispatched': false,
+              }, status: status);
+            }
+          };
+          late CompanionStageEvents events;
+          final commands = await openLight(
+            tester,
+            apiKey: '',
+            client: MockClient((_) async => fail('no phone fallback')),
+            connection: HostConnection(client: host, isLocal: true),
+            extra: [companionModeProvider.overrideWith(_MapsFullMode.new)],
+            prefs: {
+              'companion_sessions': jsonEncode({
+                'character:"local:local":${jsonEncode(key)}': const CompanionBinding(_BoundSessions.id).toJson(),
+              }),
+              if (status != 200) 'companion_adapt_consented': true,
+            },
+            events: (up) => events = up,
+          );
+          final l10n = L10n.of(tester.element(find.byType(CompanionPage)));
+          commands.clear();
+          events.onProbe!(bareProbe);
+          if (status == 200) {
+            await _until2(tester, () => find.text(l10n.companionAdaptOfferYes).evaluate().isNotEmpty);
+            expect(peer.hostModel.requests, isEmpty);
+            expect(await companionAdaptConsented(), isFalse);
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(l10n.companionAdaptOfferYes));
+            await _until2(tester, () => commands.any((c) => c.$1 == 'adapter'));
+            expect(peer.hostModel.requests.single['kind'], 'followup');
+            expect(peer.hostModel.requests.single['sessionId'], _BoundSessions.id);
+            expect(await companionAdaptConsented(), isTrue);
+          } else {
+            final message = status == 413
+                ? l10n.companionAdaptFailed(l10n.companionAdaptTooLarge)
+                : l10n.companionLightBusy;
+            await _until2(tester, () => find.text(message).evaluate().isNotEmpty);
+            final posts = peer.calls.where((call) => call.uri.path == hostAgentPath && call.method == 'POST');
+            expect(posts, hasLength(status == 429 ? 0 : 1));
+            expect(await companionAdaptTried(bareProbe.moc), status != 429);
+            expect(commands.where((c) => c.$1 == 'adapter'), isEmpty);
+          }
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 20));
+        });
+      }
+
+      testWidgets('a replacement fit waits for the cancelled Host slot before marking tried', (tester) async {
+        final client = CompanionSessionPeer(hostModelConnection(HostModelRoute()));
+        addTearDown(client.closeAll);
+        final host = _HeldFitHost(
+          client: client,
+          capability: (await client.readCompanionAuxiliaryCapability(_BoundSessions.id))!,
+          answer: adapterAnswer('新角色'),
+        );
+        var discoveries = 0;
+        late CompanionStageEvents events;
+        final commands = await openLight(
+          tester,
+          apiKey: '',
+          client: MockClient((_) async => fail('no phone fallback')),
+          prefs: {'companion_adapt_consented': true},
+          extra: [
+            companionSocialRouteProvider.overrideWithValue(() async {
+              discoveries++;
+              return host;
+            }),
+          ],
+          events: (up) => events = up,
+        );
+        events.onProbe!(bareProbe);
+        await _until2(tester, () => host.calls == 1);
+        final next = CompanionProbe.fromJson({...bareProbeJson, 'moc': 'b.moc3'})!;
+        events.onProbe!(next);
+        await _until2(tester, () => host.aborted.isCompleted && discoveries == 2);
+        expect(host.calls, 1);
+        expect(await companionAdaptTried(next.moc), isFalse);
+        host.release.complete();
+        await _until2(tester, () => commands.any((c) => c.$1 == 'adapter'));
+        expect(host.calls, 2);
+        expect(await companionAdaptTried(next.moc), isTrue);
+        expect(commands.where((c) => c.$1 == 'adapter'), hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
+      testWidgets('automatic adaptation can be turned off before the first probe', (tester) async {
+        tester.view.physicalSize = const Size(1080, 3200);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        await openLight(tester, apiKey: '', client: MockClient((_) async => fail('no fit without a probe')));
+        await tester.tap(find.byIcon(AppIcons.more));
+        await _until2(tester, () => find.byType(CompanionRosterRow).evaluate().isNotEmpty);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('适配这个模型'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '让 AI 适配')).onPressed, isNull);
+        expect(find.text('撤销适配'), findsNothing);
+        await tester.tap(find.byType(Switch).last);
+        await tester.pumpAndSettle();
+        expect(await companionAdaptAuto(), isFalse);
+        expect(await companionAdaptConsented(), isFalse);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
+      testWidgets('a roster switch retires an in-flight fit without blocking the new model', (tester) async {
+        final pack = CompanionPackStore(root, expectedRuntime: workshopRuntimeDigest());
+        for (final (name, moc) in [('角色 B', 5), ('角色 A', 6)]) {
+          final zip = workshopZip(root, {...workshopRuntime(), ...workshopCharacter(name: name, moc: moc)});
+          await settleMixed(tester, pack.install(zip.path));
+        }
+        final replies = <Completer<http.Response>>[];
+        late CompanionStageEvents events;
+        final commands = await openLight(
+          tester,
+          store: pack,
+          apiKey: 'test-room-key',
+          prefs: {'companion_adapt_consented': true},
+          events: (up) => events = up,
+          client: MockClient((request) async {
+            final body = jsonDecode(utf8.decode(request.bodyBytes)) as Map;
+            if (body['system'] != companionAdaptSystem) return _reply2(words: '嗯。');
+            final reply = Completer<http.Response>();
+            replies.add(reply);
+            return reply.future;
+          }),
+        );
+        events.onProbe!(bareProbe);
+        await _until2(tester, () => replies.length == 1);
+        await tester.tap(find.byIcon(AppIcons.more));
+        final next = find.byWidgetPredicate((w) => w is CompanionRosterRow && w.name == '角色 B' && !w.active);
+        await _until2(tester, () => next.evaluate().isNotEmpty);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.ensureVisible(next);
+        await tester.pump();
+        final revision = pack.revision;
+        await tester.tap(next);
+        await _until2(tester, () => pack.revision == revision + 2);
+        // Queue behind the page's identity read, then ready the replacement stage.
+        expect((await settleMixed(tester, pack.character())).name, '角色 B');
+        await tester.pump();
+        events.onReady();
+        events.onProbe!(bareProbe);
+        await _until2(tester, () => replies.length == 2);
+        replies.last.complete(_reply2(words: adapterAnswer('新角色')));
+        await _until2(tester, () => commands.any((c) => c.$1 == 'adapter'));
+        final file = companionAdapterFile(pack.pack);
+        final saved = file.readAsBytesSync();
+        expect((jsonDecode(utf8.decode(saved)) as Map)['notes'], '新角色');
+        commands.clear();
+        replies.first.complete(_reply2(words: adapterAnswer('旧角色')));
+        await _settle(tester);
+        expect(file.readAsBytesSync(), saved);
+        expect(commands.where((c) => c.$1 == 'adapter'), isEmpty);
+        expect(find.textContaining('旧角色'), findsNothing);
+        // The post-switch shelf listing runs outside the pack queue. Wait for its result before deleting the root.
+        await tester.tap(find.byIcon(AppIcons.more));
+        final previous = find.byWidgetPredicate((w) => w is CompanionRosterRow && w.name == '角色 A' && !w.active);
+        await _until2(tester, () => previous.evaluate().isNotEmpty);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
+      testWidgets('in-flight refit disables undo and cannot overwrite a same-key reinstall', (tester) async {
+        tester.view.physicalSize = const Size(1080, 3200);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final pack = CompanionPackStore(root, expectedRuntime: workshopRuntimeDigest());
+        final zip = workshopZip(root, {...workshopRuntime(), ...workshopCharacter()});
+        await settleMixed(tester, pack.installBundled(zip.path));
+        final reply = Completer<http.Response>();
+        var requests = 0;
+        final client = _FitClient((_) {
+          requests++;
+          return reply.future;
+        });
+        late CompanionStageEvents events;
+        final commands = await openLight(
+          tester,
+          store: pack,
+          apiKey: 'test-room-key',
+          client: client,
+          events: (up) => events = up,
+        );
+        events.onProbe!(CompanionProbe.fromJson({...bareProbeJson, 'adapter': true})!);
+        await tester.tap(find.byIcon(AppIcons.more));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('适配这个模型'));
+        await tester.pumpAndSettle();
+        expect(find.text('撤销适配'), findsOneWidget);
+        await tester.tap(find.text('让 AI 适配'));
+        await _until2(tester, () => requests == 1);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.tap(find.byIcon(AppIcons.more));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.tap(find.text('适配这个模型'));
+        await tester.pumpAndSettle();
+        final undo = find.widgetWithText(TextButton, '撤销适配');
+        expect(tester.widget<TextButton>(undo).onPressed, isNull);
+        expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '让 AI 适配')).onPressed, isNull);
+        Navigator.of(tester.element(undo)).pop();
+        await tester.pumpAndSettle();
+        final closes = client.closes;
+        await settleMixed(tester, pack.installBundled(zip.path));
+        expect(client.closes, closes + 1);
+        final file = companionAdapterFile(pack.pack)..writeAsStringSync('{"notes":"重装"}');
+        commands.clear();
+        reply.complete(_reply2(words: adapterAnswer('迟到')));
+        await _settle(tester);
+        expect(client.closes, closes + 1, reason: 'the late completion must not close the retired client again');
+        expect(file.readAsStringSync(), '{"notes":"重装"}');
+        expect(commands.where((c) => c.$1 == 'adapter'), isEmpty);
+        expect(find.textContaining('迟到'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
       testWidgets('a model that needs judgement: her own AI fits it once, and she wears it', (tester) async {
         final adapting = <Map<String, Object?>>[];
         final client = MockClient.streaming((request, body) async {
@@ -9207,6 +9499,7 @@ void main() {
             expect(adapting, isEmpty);
             commands.clear();
             await tester.tap(find.byIcon(AppIcons.more));
+            await _until2(tester, () => find.byType(CompanionRosterRow).evaluate().isNotEmpty);
             await tester.pumpAndSettle();
             await tester.tap(find.text('适配这个模型'));
             await tester.pumpAndSettle();

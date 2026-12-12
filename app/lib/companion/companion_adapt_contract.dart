@@ -474,6 +474,45 @@ String companionAdaptRequest(
   CompanionAdaptEvidence evidence = const CompanionAdaptEvidence(),
 }) => jsonEncode(companionAdaptInput(probe, note: note, current: current, evidence: evidence));
 
+/// The checker sees the original probe. Drop descriptions, never a subset
+/// of its parameter whitelist, rule aliases, current mappings or verified effects.
+String? companionAdaptHostRequest(
+  CompanionProbe probe, {
+  required bool Function(String) fits,
+  String? note,
+  Map<String, Object?>? current,
+  CompanionAdaptEvidence evidence = const CompanionAdaptEvidence(),
+}) {
+  final input = companionAdaptInput(probe, note: note, current: current, evidence: evidence);
+  var text = jsonEncode(input);
+  if (fits(text)) return text;
+
+  final data = input['probe']! as Map<String, Object?>;
+  final truncation = input['truncation']! as Map<String, Object?>;
+  input.remove('currentDropped');
+  data.remove('name');
+  data.remove('mocFile');
+  data['parts'] = const [];
+  data['loadedExpressions'] = const [];
+  data['loadedMotions'] = const [];
+  truncation['partsOmitted'] = probe.parts.length;
+  truncation['expressionsOmitted'] = probe.expressions.length;
+  truncation['motionsOmitted'] = probe.motions.length;
+  text = jsonEncode(input);
+  if (fits(text)) return text;
+
+  final params = data['params']! as List<Map<String, Object?>>;
+  for (final field in ['group', 'name']) {
+    if (!params.any((p) => p.containsKey(field))) continue;
+    for (final param in params) {
+      param.remove(field);
+    }
+    text = jsonEncode(input);
+    if (fits(text)) return text;
+  }
+  return null;
+}
+
 /// Run this in an adaptation session, separate from her conversational backlog.
 /// The host skill must be installed; this helper does not install it remotely.
 String companionAdaptFullRequest(

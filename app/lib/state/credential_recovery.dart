@@ -50,18 +50,16 @@ class CredentialRecovery {
   /// again after. The stores themselves cache nothing, and saved SSH hosts keep
   /// only their configuration here.
   Future<void> recover() async {
-    await SocialIdentity.recoverStorage(
-      _ref.read(socialIdentityStoreProvider),
-      () => _ref.read(credentialStorageProvider).recover(confirmed: true),
-      _release,
+    await _ref.read(settingsProvider.notifier).resetCredentials(
+      () => SocialIdentity.recoverStorage(
+        _ref.read(socialIdentityStoreProvider),
+        () => _ref.read(credentialStorageProvider).recover(confirmed: true),
+        _release,
+      ),
     );
     _ref.invalidate(credentialsUnreadableProvider);
     // As signing out does: a relay host can't be connected to any more.
     await _ref.read(activeHostProvider.notifier).forget((host) => host.kind == HostKind.relay);
-    await _ref.read(settingsProvider.notifier).reloadCredentials();
-    // The vault was cleared on purpose: an empty key here is a first run, and
-    // the old "saved once" hint must not make it read as a loss.
-    await _ref.read(settingsProvider.notifier).forgetLostApiKey();
   }
 
   void _release() {

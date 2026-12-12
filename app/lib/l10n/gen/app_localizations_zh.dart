@@ -6466,6 +6466,9 @@ class L10nZh extends L10n {
   String get companionAdaptRefused => '模型拒绝了这次请求';
 
   @override
+  String get companionAdaptTooLarge => '模型资料太大，超出了当前会话的请求上限';
+
+  @override
   String get companionAdaptNetwork => '网络不通';
 
   @override

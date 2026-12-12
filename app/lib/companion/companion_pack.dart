@@ -214,6 +214,10 @@ class CompanionPackStore {
   int get revision => _state.revision;
   Stream<int> get revisions => _state.changes.stream;
 
+  /// Only changes to the active directory retire its stage and probe. Removing
+  /// a shelved character advances the roster revision without replacing either.
+  int get installationRevision => _state.installationRevision;
+
   /// The owner closes its WebView and then its server here. A failed hook
   /// aborts the change before any live directory moves. Do not await another
   /// operation on this store from a hook: it already holds the store queue.
@@ -236,7 +240,13 @@ class CompanionPackStore {
   /// [stopReaders] is false for changes that leave `pack/` alone.
   Future<T> _change<T>(Future<T> Function() body, {bool stopReaders = true}) async {
     final state = _state;
-    state.changes.add(++state.revision);
+    void advance() {
+      state.revision++;
+      if (stopReaders) state.installationRevision = state.revision;
+      state.changes.add(state.revision);
+    }
+
+    advance();
     try {
       for (final hook in [if (stopReaders) ...state.before]) {
         try {
@@ -247,7 +257,7 @@ class CompanionPackStore {
       }
       return await body();
     } finally {
-      state.changes.add(++state.revision);
+      advance();
     }
   }
 
@@ -306,6 +316,18 @@ class CompanionPackStore {
   /// A source key for the phone database's opaque character ID. Package
   /// metadata and display names cannot supply a local installation identity.
   Future<String?> characterKey() => _exclusive(() => _characterKeyOf(pack));
+
+  /// The active path and even the key can be reused by a reinstall. Keep
+  /// the ownership check and adapter I/O in the same queue slot as each other,
+  /// never the model request. [update] must not re-enter the store.
+  Future<bool> updateAdapter({
+    required int revision,
+    required String characterKey,
+    required Future<bool> Function(Directory pack) update,
+  }) => _exclusive(() async {
+    if (installationRevision != revision || await _characterKeyOf(pack, assign: false) != characterKey) return false;
+    return update(pack);
+  });
 
   /// Name and source belong to the same installed pack, even if another
   /// window installs a different character while the caller is awaiting.
@@ -523,6 +545,7 @@ class CompanionPackStore {
 class _CompanionRootState {
   Future<void> queue = Future.value();
   int revision = 0;
+  int installationRevision = 0;
   final changes = StreamController<int>.broadcast(sync: true);
   final before = <Future<void> Function()>[];
 }

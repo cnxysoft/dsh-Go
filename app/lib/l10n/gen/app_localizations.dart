@@ -12032,6 +12032,12 @@ abstract class L10n {
   /// **'模型拒绝了这次请求'**
   String get companionAdaptRefused;
 
+  /// No description provided for @companionAdaptTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型资料太大，超出了当前会话的请求上限'**
+  String get companionAdaptTooLarge;
+
   /// No description provided for @companionAdaptNetwork.
   ///
   /// In zh, this message translates to:

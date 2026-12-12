@@ -70,7 +70,7 @@ object PhoneAndroidShell {
         if (executor == null) return failure("unsupported")
         val result = executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
             val mode = approvalMode()
-            if (!live()) Decision.STOP
+            val answer = if (!live()) Decision.STOP
             else if (!ShellProtocol.validUid(backend, uid)) Decision.DENY
             else if (mode == ShellApprovalMode.TEMPORARY || mode == ShellApprovalMode.ALWAYS) Decision.ALLOW_ONCE
             else if (uid != 0 && tasks.hasGrant(null, GRANT)) Decision.ALLOW_ONCE
@@ -91,6 +91,10 @@ object PhoneAndroidShell {
                 }
                 if (live()) decision else Decision.STOP
             }
+            if (confirmationError(answer, uid, mode == ShellApprovalMode.TURN) == null && allowWhenLocked()) {
+                owner.shellConfirmed = true
+            }
+            answer
         }
         return if (result["errorCode"] == "confirmationTimeout")
             result + ("message" to "用户未回应确认卡；命令没有执行。") else result // l10n:keep agent tool result

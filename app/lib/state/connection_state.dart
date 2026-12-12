@@ -131,16 +131,17 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     );
 
     // Keep DSH's own credential store in sync with the key saved in the app.
-    r.listen(settingsProvider.select((s) => s.apiKey), (prev, next) {
-      if (next == prev) return;
-      if (next.isNotEmpty) {
-        unawaited(_pushKey(client, next));
-      } else if (prev != null && prev.isNotEmpty) {
+    r.listen(settingsProvider.select((s) => (s.apiKey, s.apiKeyFromEngine)), (prev, next) {
+      final (key, fromEngine) = next;
+      if (fromEngine) return;
+      if (key.isNotEmpty) {
+        unawaited(_pushKey(client, key));
+      } else if (prev != null && prev.$1.isNotEmpty) {
         unawaited(client.clearProviderKey().catchError((_) {}));
       }
     });
-    final apiKey = r.read(settingsProvider).apiKey;
-    if (apiKey.isNotEmpty) await _pushKey(client, apiKey);
+    final settings = r.read(settingsProvider);
+    if (settings.hasApiKey && !settings.apiKeyFromEngine) await _pushKey(client, settings.apiKey);
     if (!r.mounted) return null;
     if (readyFailure case final failure?) Error.throwWithStackTrace(failure.$1, failure.$2);
     final connection = HostConnection(client: client, isLocal: true, chrootEngineActive: chrootEngineActive);
@@ -148,18 +149,8 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     state = AsyncData(connection);
     await ready;
     if (!r.mounted) return null;
-    // A system key/algorithm change can leave the keystore unable to decrypt the
-    // saved key. The local engine still holds its copy in the credentials file,
-    // so take it back and let the settings screens show the key again. The loss
-    // flag only settles after the first read, so wait for it.
-    await r.read(settingsProvider.notifier).settled;
-    if (!r.mounted) return null;
     unawaited(
-      recoverLostApiKey(
-        lost: r.read(settingsProvider).apiKeyLost,
-        read: readEngineApiKey,
-        save: r.read(settingsProvider.notifier).setApiKey,
-      ),
+      r.read(settingsProvider.notifier).recoverLostApiKey(read: readEngineApiKey, current: () => r.mounted),
     );
     // Custom providers' keys kept on the phone go back in where the engine
     // lost them; never awaited (the catalog refreshes when they land).

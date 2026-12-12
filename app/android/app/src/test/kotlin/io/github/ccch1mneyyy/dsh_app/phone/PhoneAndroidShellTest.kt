@@ -531,6 +531,13 @@ class PhoneAndroidShellTest {
                 assertNull(shell.refusal)
                 assertFalse(sessions.run(shell, PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
                 assertEquals(2, f.dispatches)
+                val recovered = sessions.snapshot().single { it["sessionId"] == "session-mixed" }
+                assertEquals(true, recovered["active"])
+                assertEquals(false, recovered["stopped"])
+                assertFalse(sessions.resume(task))
+                assertNull(sessions.admit(caller).task)
+                assertFalse(sessions.run(sessions.admit(caller, allowScreenOffBypass = true),
+                    PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
 
                 // An explicit user stop clears the screen fence, so the exemption stops applying.
                 sessions.stopAll("用户停止", PhoneTasks.StopSource.USER, keepAndroidShell = true)

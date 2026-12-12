@@ -422,6 +422,18 @@ class _Host {
   }
 }
 
+// A pending receipt keeps the SQLite handle alive after owner.dispose().
+class _ClosingStore extends CompanionMemoryStore {
+  _ClosingStore(super.db) : super(nowMilliseconds: () => _time);
+  final closed = Completer<void>();
+
+  @override
+  void close() {
+    super.close();
+    closed.complete();
+  }
+}
+
 class _Probe {
   final events = <String>[];
   final receipts = <Map<String, Object?>>[];
@@ -800,13 +812,16 @@ void main() {
       final path = '${folder.path}/memory.sqlite';
       final cold = Directory('${folder.path}/restart')..createSync();
       final db = sqlite3.open(path), lock = sqlite3.open(path);
-      final store = CompanionMemoryStore(db, nowMilliseconds: () => _time);
+      final store = _ClosingStore(db);
       final owner = CompanionMemoryOwner(store, CompanionLocal.at(folder));
       final agent = CompanionAgent(apiKey: () => '', client: () => throw StateError('unexpected phone request'),
         memoryTransport: () => route, onUsage: (_) {
           if (afterUsage) lock.execute('BEGIN IMMEDIATE');
         });
-      addTearDown(owner.dispose);
+      addTearDown(() async {
+        owner.dispose();
+        await store.closed.future;
+      });
       addTearDown(agent.dispose);
       addTearDown(lock.close);
       db.execute('PRAGMA busy_timeout=0');
@@ -866,6 +881,28 @@ void main() {
     expect(probe.receipts.single['http_status'], isNull);
     expect(probe.receipts.single['complete'], isFalse);
     expect(probe.receipts.single['output_tokens'], isNull);
+  });
+
+  test('a route retired after handoff preserves a confirmed not-sent receipt', () async {
+    final host = await _Host.start();
+    addTearDown(host.close);
+    final probe = _Probe();
+    addTearDown(probe.close);
+    final transport = CompanionHostMemoryTransport(
+      client: host.client,
+      capability: (await host.transport()).capability,
+      isCurrent: () => host.posts.isEmpty,
+    );
+    host.frames = [
+      host.accepted,
+      host.finish(dispatched: false, terminal: 'preflight_error', complete: false, code: 'INVALID_CREDENTIAL'),
+    ];
+    await expectLater(
+      probe.call(transport, category: 'followup'),
+      throwsA(isA<CompanionAuxiliaryError>().having((e) => e.notSent, 'notSent', true)),
+    );
+    expect(probe.events, ['uncertain', 'usage']);
+    expect(transport.current, isFalse);
   });
 
   test('explicit bad credential before dispatch releases with a configuration error', () async {

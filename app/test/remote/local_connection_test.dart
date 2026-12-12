@@ -6,6 +6,7 @@ import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,6 +48,18 @@ class _Client extends DshClient {
   @override
   DshMux get mux => _readyMux;
   bool closed = false;
+  int updates = 0;
+  int clears = 0;
+
+  @override
+  Future<void> setProviderKey(String key, {String ref = 'DEEPSEEK_API_KEY'}) async {
+    updates++;
+  }
+
+  @override
+  Future<void> clearProviderKey({String ref = 'DEEPSEEK_API_KEY'}) async {
+    clears++;
+  }
 
   @override
   Future<void> close() async {
@@ -58,6 +71,39 @@ class _Client extends DshClient {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('restoring the engine copy is not echoed back, user edits are', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final client = _Client();
+    final next = _Client();
+    final c = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(_Settings.new),
+        localRuntimeProvider.overrideWith(_Runtime.new),
+        networkKicksProvider.overrideWithValue(const Stream.empty()),
+        localClientConnectorProvider.overrideWithValue(
+          ({required baseUri, required token}) async => token == 'first' ? client : next,
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    await c.read(localConnectionProvider.future);
+    final settings = c.read(settingsProvider.notifier);
+    await c.pump();
+    SharedPreferences.setMockInitialValues({SettingsController.apiKeySavedKey: true});
+    await settings.reloadCredentials();
+    expect(await settings.recoverLostApiKey(read: () async => 'fixture', current: () => true), isTrue);
+    expect(client.updates, 0);
+    (c.read(localRuntimeProvider.notifier) as _Runtime).replace('second');
+    await c.read(localConnectionProvider.future);
+    expect(next.updates, 0);
+    await settings.setApiKey('fixture');
+    expect(next.updates, 1);
+    await settings.setApiKey('replacement');
+    expect(next.updates, 2);
+    await settings.setApiKey('');
+    expect(next.clears, 1);
+  });
 
   test('a replaced build closes its late client', () async {
     final pending = <Completer<DshClient>>[];

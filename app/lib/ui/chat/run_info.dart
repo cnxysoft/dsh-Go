@@ -245,26 +245,53 @@ Map<String, ToolChatItem> toolsById(List<ChatItem> items) => {
     if (item is ToolChatItem) item.callId: item,
 };
 
-/// Value-equality subset of [ToolChatItem]s for a specific set of [callIds],
+/// Value-equality subset of [ToolChatItem]s for a specific set of calls,
 /// extracted via reverse scan so streaming text deltas and unrelated turns do
 /// not rebuild trajectory/step detail views or allocate full-history maps.
 final class ScopedTools {
   const ScopedTools(this.tools);
 
   static const empty = ScopedTools(<String, ToolChatItem>{});
+  static const _phoneTask = 'mcp__phone__task';
 
   final Map<String, ToolChatItem> tools;
 
-  static ScopedTools extract(List<ChatItem> items, Set<String> callIds) {
-    if (callIds.isEmpty || items.isEmpty) return empty;
-    final found = <String, ToolChatItem>{};
-    for (var i = items.length - 1; i >= 0; i--) {
-      final item = items[i];
-      if (item is ToolChatItem && callIds.contains(item.callId) && !found.containsKey(item.callId)) {
-        found[item.callId] = item;
-        if (found.length == callIds.length) break;
+  static Map<String, ToolChatItem> watch(WidgetRef ref, String sessionId, Iterable<TraceSpan> spans) {
+    final callIds = <String>{};
+    final phoneSeqs = <String, int>{};
+    for (final span in spans) {
+      final id = span.callId;
+      if (id == null) continue;
+      callIds.add(id);
+      // Only phone tasks adopt the tool/call seq. Approval and assistant events have their own seq.
+      if (span.kind == TraceKind.tool && span.toolName == _phoneTask && span.seq >= 0) {
+        phoneSeqs[id] = span.seq;
       }
     }
+    if (callIds.isEmpty) return empty.tools;
+    return ref.watch(chatProvider(sessionId).select((s) => extract(s.items, callIds, phoneSeqs: phoneSeqs))).tools;
+  }
+
+  static ScopedTools extract(List<ChatItem> items, Set<String> callIds, {Map<String, int> phoneSeqs = const {}}) {
+    if (callIds.isEmpty || items.isEmpty) return empty;
+    final found = <String, ToolChatItem>{};
+    Map<String, ToolChatItem>? legacy;
+    for (var i = items.length - 1; i >= 0; i--) {
+      final item = items[i];
+      if (item is! ToolChatItem || !callIds.contains(item.callId) || found.containsKey(item.callId)) continue;
+      final seq = phoneSeqs[item.callId];
+      if (seq != null) {
+        if (item.name != _phoneTask) continue;
+        if (item.seq == null) {
+          (legacy ??= {}).putIfAbsent(item.callId, () => item);
+          continue;
+        }
+        if (item.seq != seq) continue;
+      }
+      found[item.callId] = item;
+      if (found.length == callIds.length) break;
+    }
+    if (legacy != null) return ScopedTools({...legacy, ...found});
     return found.isEmpty ? empty : ScopedTools(found);
   }
 

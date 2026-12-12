@@ -159,10 +159,9 @@ internal object RuntimeWakePolicy {
  */
 internal class HandheldMotionDetector(private val isGyroscope: Boolean) {
     private var hits = 0
-    private var hasBase = false
-    private var baseX = 0f
-    private var baseY = 0f
-    private var baseZ = 0f
+    private var first: Acceleration? = null
+    private var second: Acceleration? = null
+    private var rest: Acceleration? = null
 
     val detected: Boolean get() = hits >= REQUIRED_HITS
 
@@ -172,18 +171,35 @@ internal class HandheldMotionDetector(private val isGyroscope: Boolean) {
         if (isGyroscope) {
             val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble())
             if (mag >= GYRO_RAD_PER_SEC_THRESHOLD) hits++
-        } else if (!hasBase) {
-            // Capture the initial gravity/rest vector for the brief 1.5 s probe window so a
-            // single-sample bump returning to rest is only counted once rather than twice.
-            baseX = x; baseY = y; baseZ = z; hasBase = true
         } else {
-            val dx = x - baseX
-            val dy = y - baseY
-            val dz = z - baseZ
-            val delta = kotlin.math.sqrt((dx * dx + dy * dy + dz * dz).toDouble())
-            if (delta >= ACCEL_DELTA_THRESHOLD) hits++
+            onAcceleration(Acceleration(x, y, z))
         }
         return detected
+    }
+
+    private fun onAcceleration(sample: Acceleration) {
+        val base = rest
+        val a = first
+        val b = second
+        // Either of the first two samples can be a bump. A matching pair establishes
+        // rest; three distinct samples already show two successive movements.
+        when {
+            base != null -> hits = if (sample.movedFrom(base)) hits + 1 else 0
+            a == null -> first = sample
+            !sample.movedFrom(a) -> rest = a
+            b == null -> second = sample
+            !sample.movedFrom(b) -> rest = b
+            else -> hits = REQUIRED_HITS
+        }
+    }
+
+    private class Acceleration(val x: Float, val y: Float, val z: Float) {
+        fun movedFrom(other: Acceleration): Boolean {
+            val dx = x - other.x
+            val dy = y - other.y
+            val dz = z - other.z
+            return dx * dx + dy * dy + dz * dz >= ACCEL_DELTA_THRESHOLD * ACCEL_DELTA_THRESHOLD
+        }
     }
 
     companion object {

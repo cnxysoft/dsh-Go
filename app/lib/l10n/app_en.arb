@@ -1990,6 +1990,7 @@
   "companionAdaptTruncated": "the model thought too long and its answer was cut off",
   "companionAdaptBlank": "the model sent no answer",
   "companionAdaptRefused": "the model declined the request",
+  "companionAdaptTooLarge": "the model data exceeds this session’s request size limit",
   "companionAdaptNetwork": "no connection",
   "companionMemoryMigrationPending": "Some older memories have not moved yet. The originals are still kept. You can try again later.",
   "companionMemoryWaiting": "Memory extraction is waiting. Your original words are saved on this phone.",

@@ -4,6 +4,9 @@
 // Regenerate with
 // `flutter test --update-goldens test/chat/run_info_golden_test.dart`.
 
+import 'dart:collection';
+import 'dart:convert';
+
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/diff_page.dart';
@@ -23,6 +26,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 import 'support/run_info_fixture.dart';
+
+class _History extends UnmodifiableListView<ChatItem> {
+  _History(super.source);
+
+  int reads = 0;
+
+  @override
+  ChatItem operator [](int index) {
+    reads++;
+    return super[index];
+  }
+}
 
 Future<void> _pumpChat(WidgetTester tester, ChatHarness harness, Brightness brightness) async {
   usePhoneView(tester);
@@ -120,12 +135,110 @@ void main() {
       await tester.tap(find.text('等待确认'));
       await pumpFrames(tester, 8);
       expect(find.byType(StepDetailPage), findsOneWidget);
-      expect(find.text('flutter test test/auth'), findsWidgets);
+      expect(find.text('运行登录相关测试'), findsOneWidget);
+      final arguments = tester.widget<CodeSection>(find.byType(CodeSection).first);
+      expect(jsonDecode(arguments.copyText!)['command'], 'flutter test test/auth');
       expect(find.text('48 秒 · 允许了'), findsOneWidget);
       expect(find.text('12 秒'), findsOneWidget);
       await tester.tap(find.byTooltip('返回'));
       await pumpFrames(tester, 8);
       expect(find.byType(TrajectorySheet), findsOneWidget);
+    });
+
+    testWidgets('a model without text or reasoning skips history; reasoning alone is still shown', (tester) async {
+      final items = _History([const AssistantChatItem(id: 'a2', seq: 2, text: '', reasoning: 'thinking only')]);
+      ChatState state(bool reasoning) => ChatState(
+        items: items,
+        turns: [
+          TurnTrace(
+            turn: 1,
+            startSeq: 1,
+            start: runInfoT0,
+            end: runInfoT0,
+            spans: [
+              TraceSpan(
+                kind: TraceKind.model,
+                step: 1,
+                seq: reasoning ? 2 : 3,
+                start: runInfoT0,
+                end: runInfoT0,
+                hasReasoning: reasoning,
+              ),
+            ],
+          ),
+        ],
+      );
+      final harness = ChatHarness(states: {'s1': state(false)});
+      await tester.pumpWidget(
+        testApp(
+          const StepDetailPage(sessionId: 's1', turn: 1, kind: TraceKind.model, step: 1),
+          overrides: harness.overrides,
+        ),
+      );
+      expect(find.byType(FactsCard), findsOneWidget);
+      expect(items.reads, 0);
+      harness.controllers['s1']!.emit(state(true));
+      await tester.pump();
+      expect(find.text('thinking only'), findsOneWidget);
+    });
+
+    testWidgets('trajectory, model calls and tool result stay with the earlier phone dispatch', (tester) async {
+      usePhoneView(tester);
+      const name = 'mcp__phone__task';
+      ToolChatItem phone(int seq, String task) => ToolChatItem(
+        callId: 'reused',
+        name: name,
+        arguments: '{"description":"$task"}',
+        status: ToolStatus.succeeded,
+        seq: seq,
+        resultParts: [TextPart('result $task')],
+      );
+      final earlier = phone(3, 'first task');
+      final later = phone(13, 'second task');
+      TurnTrace turn(int number, ToolChatItem item) {
+        final start = runInfoT0.add(Duration(minutes: number));
+        final end = start.add(const Duration(seconds: 1));
+        return TurnTrace(
+          turn: number,
+          startSeq: item.seq! - 2,
+          start: start,
+          end: end,
+          endSeq: item.seq! + 3,
+          spans: [
+            TraceSpan(kind: TraceKind.model, step: 1, seq: item.seq! - 1, start: start, end: start, toolCalls: 1),
+            for (final kind in [TraceKind.approval, TraceKind.tool])
+              TraceSpan(
+                kind: kind,
+                step: 1,
+                seq: kind == TraceKind.tool ? item.seq! : item.seq! + 1,
+                start: start,
+                end: end,
+                callId: item.callId,
+                toolName: name,
+                arguments: item.arguments,
+              ),
+          ],
+        );
+      }
+
+      final state = ChatState(items: [earlier, later], turns: [turn(1, earlier), turn(2, later)]);
+      final harness = ChatHarness(states: {'s1': state});
+      await tester.pumpWidget(
+        testApp(
+          const Scaffold(body: TrajectorySheet(sessionId: 's1', turn: 1)),
+          overrides: harness.overrides,
+        ),
+      );
+      await tester.pump();
+      final tiles = tester.widgetList<SpanTile>(find.byType(SpanTile)).toList();
+      expect(tiles.map((tile) => tile.tool), [null, earlier, earlier]);
+      tiles.first.onTap!();
+      await pumpFrames(tester, 8);
+      expect(find.text('first task'), findsOneWidget);
+      await tester.tap(find.text('first task'));
+      await pumpFrames(tester, 8);
+      final sections = tester.widgetList<CodeSection>(find.byType(CodeSection));
+      expect(sections.map((s) => s.copyText), contains('result first task'));
     });
 
     testWidgets('tool details rebuild for the last matching call, not for unrelated drafts', (tester) async {

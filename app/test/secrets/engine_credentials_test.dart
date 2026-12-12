@@ -5,10 +5,7 @@ import 'package:dsh_app/secrets/engine_credentials.dart';
 void main() {
   group('engineApiKeyFromYaml', () {
     test('reads the version-1 refs block the current engine writes', () {
-      expect(
-        engineApiKeyFromYaml('version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-abc123\nrecords: {}\n'),
-        'sk-abc123',
-      );
+      expect(engineApiKeyFromYaml('version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-abc123\nrecords: {}\n'), 'sk-abc123');
     });
 
     test('reads the pre-release flat layout', () {
@@ -35,51 +32,19 @@ void main() {
     test('drops a trailing comment', () {
       expect(engineApiKeyFromYaml('refs:\n  DEEPSEEK_API_KEY: sk-tail # old\n'), 'sk-tail');
     });
-  });
 
-  group('recoverLostApiKey', () {
-    test('does nothing when the key is not lost', () async {
-      final saved = <String>[];
-      final recovered = await recoverLostApiKey(
-        lost: false,
-        read: () async => 'sk-engine',
-        save: (key) async => saved.add(key),
-      );
-      expect(recovered, isFalse);
-      expect(saved, isEmpty);
+    test('versioned documents never recover an ignored field', () {
+      expect(engineApiKeyFromYaml('version: 1\nDEEPSEEK_API_KEY: obsolete\nrefs: {}'), isNull);
+      expect(engineApiKeyFromYaml('version: 1\nrecords:\n  example:\n    DEEPSEEK_API_KEY: obsolete'), isNull);
+      expect(engineApiKeyFromYaml('version: 2\nrefs:\n  DEEPSEEK_API_KEY: unsupported'), isNull);
+      expect(engineApiKeyFromYaml('version: 1\nextra:\n  DEEPSEEK_API_KEY: old\nrefs: {DEEPSEEK_API_KEY: new}'), 'new');
     });
 
-    test('saves the engine copy when the phone copy is lost', () async {
-      final saved = <String>[];
-      final recovered = await recoverLostApiKey(
-        lost: true,
-        read: () async => 'sk-engine',
-        save: (key) async => saved.add(key),
-      );
-      expect(recovered, isTrue);
-      expect(saved, ['sk-engine']);
-    });
-
-    test('leaves the lost state alone when the engine has no copy', () async {
-      final saved = <String>[];
-      final recovered = await recoverLostApiKey(
-        lost: true,
-        read: () async => null,
-        save: (key) async => saved.add(key),
-      );
-      expect(recovered, isFalse);
-      expect(saved, isEmpty);
-    });
-
-    test('never throws when reading or saving fails', () async {
-      expect(
-        await recoverLostApiKey(lost: true, read: () async => throw const FormatException('bad'), save: (_) async {}),
-        isFalse,
-      );
-      expect(
-        await recoverLostApiKey(lost: true, read: () async => 'sk-engine', save: (_) async => throw StateError('keystore')),
-        isFalse,
-      );
+    test('only plain or quoted string scalars are usable', () {
+      for (final value in ['null', 'false', '123', '"  "', '>-\n    text']) {
+        expect(engineApiKeyFromYaml('version: 1\nrefs:\n  DEEPSEEK_API_KEY: $value'), isNull);
+      }
+      expect(engineApiKeyFromYaml("version: 1\nrefs:\n  DEEPSEEK_API_KEY: 'one''two'"), "one'two");
     });
   });
 }

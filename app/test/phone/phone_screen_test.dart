@@ -562,6 +562,36 @@ void main() {
     expect(find.byKey(const ValueKey('phone-resume-12')), findsOneWidget);
   });
 
+  testWidgets('recovered Shell hides stale resume actions without hiding physical cleanup or stop', (tester) async {
+    final h = await pumpPhone(
+      tester,
+      const PhoneControlScreen(),
+      native: FakePhoneNative(
+        status: {
+          ...phoneStatus(a11y: true),
+          'taskProtocol': 1,
+          'selectedTaskId': 12,
+          'tasks': [
+            {'id': 11, 'sessionId': 'A', 'runId': 'old', 'stopped': true},
+            {'id': 12, 'sessionId': 'A', 'runId': 'shell', 'active': true, 'stopped': true},
+            {'id': 0, 'sessionId': 'B', 'stopped': true},
+            {'id': 13, 'sessionId': 'C', 'stopped': true, 'endedRunId': 'ended'},
+            {'id': 14, 'sessionId': 'D', 'active': true},
+            {'id': 15, 'sessionId': 'D', 'cleanupFailed': true, 'finishing': true},
+          ],
+        },
+      ),
+    );
+    for (final id in [0, 11, 12, 13]) {
+      expect(find.byKey(ValueKey('phone-resume-$id')), findsNothing);
+    }
+    expect(find.byKey(const ValueKey('phone-resume-15')), findsOneWidget);
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    expect(h.native!.callsOf('stopTask').single.arguments, {'taskId': 12});
+    expect(h.native!.callsOf('resumeTask'), isEmpty);
+  });
+
   testWidgets('retiring or draining tasks cannot be resumed before physical cleanup', (tester) async {
     final h = await pumpPhone(
       tester,

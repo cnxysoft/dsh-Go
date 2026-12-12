@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -200,6 +201,26 @@ class CompanionPage extends ConsumerStatefulWidget {
   ConsumerState<CompanionPage> createState() => _CompanionPageState();
 }
 
+// A stage can be replaced with the same key and moc path. A late completion
+// must not release the next probe's busy state or answer its offer.
+class _AdaptTarget {
+  _AdaptTarget(this.store, this.key, this.probe) : revision = store.installationRevision;
+
+  final CompanionPackStore store;
+  final String key;
+  final CompanionProbe probe;
+  final int revision;
+  Completer<void>? cancelled;
+  http.Client? phoneClient;
+  bool busy = false;
+  String? offer;
+
+  void closePhoneClient() {
+    phoneClient?.close();
+    phoneClient = null;
+  }
+}
+
 class _CompanionPageState extends ConsumerState<CompanionPage>
     implements CompanionInitiativeRoom, CompanionAgentRoomUi, CompanionFallbackUi {
   void _update(VoidCallback change) => setState(change);
@@ -346,21 +367,18 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// What this model brings of its own (companion_moves.dart), once it has loaded.
   CompanionMoves _moves = const CompanionMoves();
 
-  /// What the model is (companion_adapt.dart), from the stage.
-  CompanionProbe? _probe;
-
-  /// Her own AI is fitting the model to her.
-  bool _adapting = false;
+  // The bridge has one auxiliary slot per Host. Its abort is asynchronous,
+  // even when the room that owned the previous request has been disposed.
+  static final _hostFits = <String, Completer<void>>{};
+  _AdaptTarget? _adaptTarget;
+  void Function()? _unhookAdapt;
+  bool get _adapting => _adaptTarget?.busy ?? false;
 
   /// Whose moves these are: their names and choices are kept per character.
   /// Whose moves the saved labels and AI switches are: this very model (its
   /// moc3), so another model that happens to share a name never inherits them.
   String _movesKey = 'default';
   int _movesEpoch = 0;
-
-  /// A fitting offered for this model, waiting for the person's yes (the first
-  /// time anything would be sent on its own).
-  CompanionProbe? _adaptOffer;
 
   // Her other work: conversations on the hosts that finish, fail or wait on
   // the person while they're here. The pill is the way there; what she says
@@ -668,6 +686,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     if (!mounted || !_attachment.isAttached) return;
     setState(() {
       _store = store;
+      _unhookAdapt = store.beforeChanges(() async => _retireAdapt());
       _setCharacter(identity.character, identity.key);
       _bundledHere = bundled;
       _phase = installed ? _Phase.stage : _Phase.setup;
@@ -692,10 +711,12 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   @override
   void dispose() {
+    _unhookAdapt?.call();
     _rooms.remove(this);
     _mapHandoff.close();
     // Leaving her: no invitation follows, and nothing comes back to this page.
     _leaving = true;
+    _retireAdapt();
     _agent.removeListener(_onAgentChanged);
     _attachment.detach();
     _lifecycle.dispose();
@@ -705,7 +726,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     unawaited(_agentEvents?.cancel());
     _lateUseTimer?.cancel();
     unawaited(_taskSignals?.cancel());
-    _rosterLoads.dispose();
+    _panelUpdates.dispose();
     unawaited(_muxGenerations?.cancel());
     unawaited(_muxStates?.cancel());
     _signals.leave();
@@ -1447,158 +1468,209 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     null => l10n.companionGreetFirstNameless,
   };
 
+  void _retireAdapt() {
+    final target = _adaptTarget;
+    if (target == null) return;
+    _adaptTarget = null;
+    target.cancelled?.complete();
+    target.closePhoneClient();
+    if (!_leaving) _panelUpdates.value++;
+  }
+
   /// A model that still needs judgement gets fitted once, on its own, with
   /// the person's model; after that only when they ask (menu).
   void _onProbe(CompanionProbe probe) {
-    // An offer for the model she had before goes with it.
-    if (_adaptOffer != null && _adaptOffer!.moc != probe.moc) setState(() => _adaptOffer = null);
-    _probe = probe;
-    if (probe.adapted) unawaited(_checkAdapter(probe));
-    if (_adapting || companionAdaptWanted(probe).isEmpty) return;
-    unawaited(_autoAdapt(probe));
-  }
-
-  Future<void> _autoAdapt(CompanionProbe probe) async {
     final store = _store;
-    if (store == null || !await companionAdaptAuto()) return;
-    // Nothing to ask with: the menu says how to get it.
-    if (ref.read(settingsProvider).apiKey.trim().isEmpty) return;
-    final fingerprint = await companionMocFingerprint(store.pack, probe) ?? probe.moc;
-    if (await companionAdaptTried(fingerprint)) return;
-    // Nothing goes out on its own until the person has said yes once.
-    if (!await companionAdaptConsented()) {
-      if (mounted && _probe == probe) setState(() => _adaptOffer = probe);
-      return;
+    final key = _characterSourceKey;
+    if (store == null || key == null) return;
+    final old = _adaptTarget;
+    if (old != null && old.busy && old.probe.moc == probe.moc && _ownsAdapt(old)) return;
+    final target = _AdaptTarget(store, key, probe);
+    setState(() {
+      _retireAdapt();
+      _adaptTarget = target;
+    });
+    if (probe.adapted) {
+      unawaited(_checkAdapter(target));
+    } else if (companionAdaptWanted(probe).isNotEmpty) {
+      unawaited(_adapt(target, automatic: true));
     }
-    await companionAdaptMarkTried(fingerprint);
-    if (!mounted || _probe != probe) return;
-    await _adapt();
   }
 
-  /// The adapter she wears says which model it was written for (its moc3
-  /// fingerprint): one written for another model is taken off, and this one
-  /// is looked at afresh.
-  Future<void> _checkAdapter(CompanionProbe probe) async {
-    final store = _store;
-    if (store == null) return;
-    final adapter = await companionAdapterRead(store.pack);
-    final meant = adapter?['moc'];
-    if (meant is! String || meant.isEmpty) return;
-    final actual = await companionMocFingerprint(store.pack, probe);
-    if (actual == null || actual == meant || !mounted || _probe != probe) return;
-    await companionAdapterRemove(store.pack);
-    if (mounted) _stage.command('adapter');
-  }
+  bool _ownsAdapt(_AdaptTarget target) =>
+      mounted &&
+      _attachment.isAttached &&
+      _adaptTarget == target &&
+      target.store.installationRevision == target.revision;
 
-  Future<void> _answerAdaptOffer({required bool yes}) async {
-    final probe = _adaptOffer;
-    final store = _store;
-    if (probe == null || store == null) return;
-    _acted();
-    setState(() => _adaptOffer = null);
-    await companionAdaptMarkTried(await companionMocFingerprint(store.pack, probe) ?? probe.moc);
-    if (!yes) return;
-    await companionAdaptSetConsented(true);
-    if (mounted && _probe == probe) await _adapt();
-  }
-
-  void _releaseAdapting() {
-    if (mounted) setState(() => _adapting = false);
-  }
-
-  /// Asks her own AI for an adapter, checks it, and she wears it at once.
-  /// [note]: what the person said is off, for another go.
-  Future<void> _adapt({String? note}) async {
-    final store = _store;
-    final probe = _probe;
-    if (store == null || probe == null || _adapting) return;
+  Future<bool> _updateAdapter(_AdaptTarget target, Future<bool> Function(Directory) update) async {
     final l10n = context.l10n;
-    // Claimed before the first await: resolving the Host route round-trips,
-    // and a second tap would otherwise start a second paid request.
-    setState(() => _adapting = true);
-    late final CompanionMemoryTransport route;
     try {
-      // A Host session's model (third-party providers included) when one is
-      // open, the phone's DeepSeek route otherwise.
-      route = await ref.read(companionSocialRouteProvider)();
-    } on CompanionHostError {
-      _releaseAdapting();
-      _say(l10n.companionAdaptNoKey);
-      return;
-    } on DshClosedException {
-      // The route changed under us; the next probe asks again.
-      _releaseAdapting();
-      return;
-    } on Object {
-      _releaseAdapting();
-      _say(l10n.companionAdaptFailed(l10n.companionAdaptNetwork));
-      return;
-    }
-    if (!mounted) {
-      _releaseAdapting();
-      return;
-    }
-    final phone = route is! CompanionHostMemoryTransport;
-    final key = phone ? ref.read(settingsProvider).apiKey.trim() : '';
-    if (!route.configured || (phone && key.isEmpty)) {
-      _releaseAdapting();
-      _say(l10n.companionAdaptNoKey);
-      return;
-    }
-    _say(l10n.companionAdaptStart);
-    _stage.command('mood', {'mood': 'thinking'});
-    final client = phone ? ref.read(companionLightClientProvider)() : null;
-    void usage(CompanionUsage used) {
-      final input = used.reportedInputTokens;
-      if (mounted && (input != null || used.outputTokens != null)) {
-        // Add only reported components; zero here means no telemetry
-        // increment. The usage receipt retains unknown fields as null.
-        ref.read(usageStatsProvider.notifier).tokens(input ?? 0, used.outputTokens ?? 0);
-      }
-    }
-
-    void settled(Map<String, Object?> used, {required bool partial}) {
-      if (mounted) {
-        ref.read(usageStatsProvider.notifier).tokenUsage(UsageTokenSource.companion, used, partial: partial);
-      }
-    }
-
-    try {
-      final current = probe.adapted ? await companionAdapterRead(store.pack) : null;
-      final adapter = phone
-          ? await companionAdaptAsk(
-              client: client!,
-              apiKey: key,
-              probe: probe,
-              note: note,
-              current: current,
-              onUsage: usage,
-              onUsageSettled: settled,
-            )
-          : await companionAdaptAskOn(
-              transport: route,
-              probe: probe,
-              note: note,
-              current: current,
-              onUsage: usage,
-              onUsageSettled: settled,
-            );
-      await companionAdapterWrite(store.pack, probe, adapter);
-      if (!mounted) return;
+      final changed = await target.store.updateAdapter(
+        revision: target.revision,
+        characterKey: target.key,
+        update: (pack) async => _ownsAdapt(target) && await update(pack),
+      );
+      if (!changed || !_ownsAdapt(target)) return false;
       _stage.command('adapter');
+      return true;
+    } on Object {
+      if (_ownsAdapt(target)) _say(l10n.companionPackStorage);
+      return false;
+    }
+  }
+
+  /// Check and remove together, so a late mismatch cannot delete a newer fit.
+  Future<void> _checkAdapter(_AdaptTarget target) async {
+    await _updateAdapter(target, (pack) async {
+      final meant = (await companionAdapterRead(pack))?['moc'];
+      if (meant is! String || meant.isEmpty) return false;
+      final actual = await companionMocFingerprint(pack, target.probe);
+      if (actual == null || actual == meant || !_ownsAdapt(target)) return false;
+      await companionAdapterRemove(pack);
+      return true;
+    });
+  }
+
+  void _answerAdaptOffer(_AdaptTarget target, {required bool yes}) {
+    final fingerprint = target.offer;
+    if (fingerprint == null || !_ownsAdapt(target) || target.busy) return;
+    _acted();
+    setState(() => target.offer = null);
+    if (yes) {
+      unawaited(_adapt(target, accepted: fingerprint));
+    } else {
+      unawaited(companionAdaptMarkTried(fingerprint));
+    }
+  }
+
+  /// [note]: what the person said is off, for another go.
+  Future<void> _adapt(_AdaptTarget target, {String? note, bool automatic = false, String? accepted}) async {
+    if (!_ownsAdapt(target) || target.busy) return;
+    final l10n = context.l10n;
+    final probe = target.probe;
+    final pack = target.store.pack;
+    // Claim before discovery: a second tap must not start another paid round.
+    setState(() {
+      target.busy = true;
+      target.offer = null;
+    });
+    try {
+      String? fingerprint;
+      if (automatic) {
+        if (!await companionAdaptAuto()) return;
+        fingerprint = await companionMocFingerprint(pack, probe) ?? probe.moc;
+        if (await companionAdaptTried(fingerprint)) return;
+      } else {
+        if (accepted != null) await companionAdaptMarkTried(accepted);
+        await companionAdaptSetConsented(true);
+      }
+      if (!_ownsAdapt(target)) return;
+      // Discovery sends no model data. A Host session needs no phone key.
+      final route = await ref.read(companionSocialRouteProvider)();
+      if (!_ownsAdapt(target)) return;
+      final host = route is CompanionHostMemoryTransport ? route : null;
+      final key = host == null ? ref.read(settingsProvider).apiKey.trim() : '';
+      if (!route.configured || (host == null && key.isEmpty)) {
+        if (!automatic) _say(l10n.companionAdaptNoKey);
+        return;
+      }
+      if (fingerprint != null) {
+        final consented = await companionAdaptConsented();
+        if (!_ownsAdapt(target)) return;
+        if (!consented) {
+          setState(() => target.offer = fingerprint);
+          return;
+        }
+      }
+      void usage(CompanionUsage used) {
+        final input = used.reportedInputTokens;
+        if (mounted && (input != null || used.outputTokens != null)) {
+          // Add only reported components; zero here means no telemetry
+          // increment. The usage receipt retains unknown fields as null.
+          ref.read(usageStatsProvider.notifier).tokens(input ?? 0, used.outputTokens ?? 0);
+        }
+      }
+
+      void settled(Map<String, Object?> used, {required bool partial}) {
+        if (mounted) {
+          ref.read(usageStatsProvider.notifier).tokenUsage(UsageTokenSource.companion, used, partial: partial);
+        }
+      }
+
+      final current = probe.adapted ? await companionAdapterRead(pack) : null;
+      if (!_ownsAdapt(target)) return;
+      if (host != null) {
+        final id = host.capability.instanceId;
+        while (_hostFits.containsKey(id)) {
+          await _hostFits[id]!.future;
+          if (!_ownsAdapt(target) || !host.current) return;
+        }
+        _hostFits[id] = Completer<void>();
+      }
+      late final Map<String, Object?> adapter;
+      try {
+        if (fingerprint != null) await companionAdaptMarkTried(fingerprint);
+        if (!_ownsAdapt(target)) return;
+        _say(l10n.companionAdaptStart);
+        _stage.command('mood', {'mood': 'thinking'});
+        if (host == null) {
+          final client = target.phoneClient = ref.read(companionLightClientProvider)();
+          adapter = await companionAdaptAsk(
+            client: client,
+            apiKey: key,
+            probe: probe,
+            note: note,
+            current: current,
+            onUsage: usage,
+            onUsageSettled: settled,
+          );
+        } else {
+          final cancelled = target.cancelled = Completer<void>();
+          adapter = await companionAdaptAskOn(
+            cancelled: cancelled.future,
+            transport: host,
+            probe: probe,
+            note: note,
+            current: current,
+            onUsage: usage,
+            onUsageSettled: settled,
+          );
+        }
+      } finally {
+        target.closePhoneClient();
+        target.cancelled = null;
+        if (host != null) _hostFits.remove(host.capability.instanceId)!.complete();
+      }
+      if (!_ownsAdapt(target)) return;
+      final written = await _updateAdapter(target, (pack) async {
+        await companionAdapterWrite(pack, probe, adapter);
+        return true;
+      });
+      if (!_ownsAdapt(target)) return;
       _stage.command('mood', {'mood': 'idle'});
+      if (!written) return;
       _stage.command('emotion', {'name': 'happy', 'hold': 3200});
       _stage.command('action', {'name': 'hop'});
       final notes = adapter['notes'];
       _say(notes is String && notes.isNotEmpty ? l10n.companionAdaptDoneNote(notes) : l10n.companionAdaptDone);
+    } on DshClosedException {
+      // The selected Host changed; its answer no longer belongs here.
+      if (_ownsAdapt(target)) _stage.command('mood', {'mood': 'idle'});
     } on Object catch (error) {
-      if (!mounted) return;
+      if (!_ownsAdapt(target)) return;
+      if (automatic && error is CompanionHostError && error.hostFailure == CompanionHostFailure.disconnected) return;
       _stage.command('mood', {'mood': 'idle'});
       _say(switch (error) {
         CompanionLightError(failure: CompanionLightFailure.noKey) => l10n.companionAdaptNoKey,
         CompanionLightError(failure: CompanionLightFailure.badKey) => l10n.companionLightBadKey,
         CompanionLightError(failure: CompanionLightFailure.busy) => l10n.companionLightBusy,
+        CompanionHostError() => _failureText(error),
+        CompanionAuxiliaryError(:final code, :final httpStatus)
+            when companionHostFailure(code, httpStatus: httpStatus) == CompanionHostFailure.busy =>
+          l10n.companionLightBusy,
         CompanionAuxiliaryError(configuration: true) => l10n.companionAdaptNoKey,
+        CompanionAdaptError(reason: 'too-large') => l10n.companionAdaptFailed(l10n.companionAdaptTooLarge),
         CompanionAdaptError(reason: 'empty') => l10n.companionAdaptFailed(l10n.companionAdaptEmpty),
         CompanionAdaptError(reason: 'truncated') => l10n.companionAdaptFailed(l10n.companionAdaptTruncated),
         CompanionAdaptError(reason: 'blank') => l10n.companionAdaptFailed(l10n.companionAdaptBlank),
@@ -1607,39 +1679,59 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         _ => l10n.companionAdaptFailed(l10n.companionAdaptNetwork),
       });
     } finally {
-      client?.close();
-      if (mounted) setState(() => _adapting = false);
+      _releaseAdapt(target);
     }
   }
 
-  Future<void> _undoAdapt() async {
-    final store = _store;
-    if (store == null) return;
-    if (_probe case final probe?) {
-      await companionAdaptMarkTried(await companionMocFingerprint(store.pack, probe) ?? probe.moc);
+  void _releaseAdapt(_AdaptTarget target) {
+    if (!mounted || _adaptTarget != target) return;
+    setState(() => target.busy = false);
+    _panelUpdates.value++;
+  }
+
+  Future<void> _undoAdapt(_AdaptTarget target) async {
+    if (!_ownsAdapt(target) || target.busy) return;
+    final l10n = context.l10n;
+    setState(() => target.busy = true);
+    try {
+      final removed = await _updateAdapter(target, (pack) async {
+        final fingerprint = await companionMocFingerprint(pack, target.probe) ?? target.probe.moc;
+        if (!_ownsAdapt(target)) return false;
+        await companionAdaptMarkTried(fingerprint);
+        await companionAdapterRemove(pack);
+        return true;
+      });
+      if (removed && _ownsAdapt(target)) _say(l10n.companionAdaptUndone);
+    } finally {
+      _releaseAdapt(target);
     }
-    await companionAdapterRemove(store.pack);
-    if (!mounted) return;
-    _stage.command('adapter');
-    _say(context.l10n.companionAdaptUndone);
   }
 
   void _openAdapt() {
+    final target = _adaptTarget;
     unawaited(
       showAppSheet<void>(
         context,
         isScrollControlled: true,
-        builder: (sheet) => _AdaptSheet(
-          adapted: _probe?.adapted ?? false,
-          onRun: (note) {
-            Navigator.of(sheet).pop();
-            setState(() => _adaptOffer = null);
-            unawaited(companionAdaptSetConsented(true));
-            unawaited(_adapt(note: note));
-          },
-          onUndo: () {
-            Navigator.of(sheet).pop();
-            unawaited(_undoAdapt());
+        builder: (sheet) => ValueListenableBuilder<int>(
+          valueListenable: _panelUpdates,
+          builder: (_, _, _) {
+            final enabled = target != null && _ownsAdapt(target) && !target.busy;
+            return _AdaptSheet(
+              adapted: target?.probe.adapted ?? false,
+              onRun: enabled
+                  ? (note) {
+                      Navigator.of(sheet).pop();
+                      unawaited(_adapt(target, note: note));
+                    }
+                  : null,
+              onUndo: enabled
+                  ? () {
+                      Navigator.of(sheet).pop();
+                      unawaited(_undoAdapt(target));
+                    }
+                  : null,
+            );
           },
         ),
       ),
@@ -1649,7 +1741,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   Future<void> _onModel(CompanionModelInfo info) async {
     final epoch = ++_movesEpoch;
     final store = _store;
-    final probe = _probe;
+    final probe = _adaptTarget?.probe;
     final fingerprint = store == null || probe == null ? null : await companionMocFingerprint(store.pack, probe);
     final key = fingerprint == null ? (_character.name ?? 'default') : 'moc:$fingerprint';
     final saved = await companionMovesSaved(key);
@@ -2004,7 +2096,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     // The "take a look" pill is not here: it comes with the very signal she may
     // mention, and would drop it. It still keeps invitations away (canPresent).
     externalPromptBusy:
-        (_bubble != null && _memoryFollowupTicket == null) || _myLine != null || _logOpen || _adaptOffer != null,
+        (_bubble != null && _memoryFollowupTicket == null) || _myLine != null || _logOpen || _adaptTarget?.offer != null,
     quietHoursBlocked: false,
     enabled: ref.read(companionInitiativeEnabledProvider) ?? false,
     accessible: _accessible,
@@ -2210,6 +2302,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   }
 
   void _setCharacter(CompanionCharacter character, String? sourceKey) {
+    _retireAdapt();
     // Another character moved in: her name and persona come with her, the
     // last one's are kept for when she's back.
     if (sourceKey != null && sourceKey != _characterSourceKey) {
@@ -2240,8 +2333,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// once her page or panel is open, not before: reading holds the pack store.
   List<CompanionRosterEntry> _roster = const [];
   bool _rosterWanted = false;
-  // An open menu sheet is its own route: it rebuilds when the roster arrives.
-  final _rosterLoads = ValueNotifier<int>(0);
+  // The menu is its own route: refresh it on roster loads and when a fitting ends.
+  final _panelUpdates = ValueNotifier<int>(0);
 
   Future<void> _loadRoster() async {
     final store = _store;
@@ -2256,7 +2349,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       if (mounted) {
         setState(() {
           _roster = roster;
-          _rosterLoads.value++;
+          _panelUpdates.value++;
         });
       }
     } on Object {
@@ -3936,7 +4029,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         builder: (sheet) => SafeArea(
           top: false,
           child: ValueListenableBuilder<int>(
-            valueListenable: _rosterLoads,
+            valueListenable: _panelUpdates,
             builder: (_, _, _) => SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -4082,7 +4175,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         children: [
           for (final entry in _roster)
             CompanionRosterRow(
-              key: ValueKey('roster-${entry.key}-${_rosterLoads.value}'),
+              key: ValueKey('roster-${entry.key}-${_panelUpdates.value}'),
               name: entry.active ? _name(l10n) : entry.character.name ?? l10n.companionDefaultName,
               active: entry.active,
               cover: entry.cover,
@@ -4439,8 +4532,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     setState(() {
       _phase = _Phase.setup;
       _stageReady = false;
-      _adaptOffer = null;
-      _probe = null;
+      _retireAdapt();
     });
     _syncSignals();
     try {
@@ -4578,12 +4670,15 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       final ends? => Duration(milliseconds: max(0, ends - DateTime.now().millisecondsSinceEpoch)),
       _ => null,
     };
+    final stageRun = _stageRun;
+    final adapt = _adaptTarget;
     final events = CompanionStageEvents(
       onReady: _onReady,
       onFailed: (why) {
         // A stage already on its way out (her pack being removed) has no say.
         if (!mounted || _phase != _Phase.stage) return;
         setState(() {
+          _retireAdapt();
           _phase = _Phase.failed;
           _failure = why;
           _failedWithPack = false;
@@ -4597,7 +4692,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       onObject: _onObject,
       onActivity: _onActivity,
       onModel: (info) => unawaited(_onModel(info)),
-      onProbe: _onProbe,
+      onProbe: (probe) {
+        if (mounted && _phase == _Phase.stage && stageRun == _stageRun) _onProbe(probe);
+      },
     );
     _themedContext = context;
     // The section's bar, over every page but a keyboard or her log.
@@ -4880,15 +4977,15 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                         if (!_logOpen) ...links,
                         rawEraseCard(shown: !_logOpen),
                         CompanionInvite(
-                          ticket: _adaptOffer == null || inviting || rawErase != null
+                          ticket: adapt?.offer == null || inviting || rawErase != null
                               ? null
-                              : 'adapt-${_adaptOffer!.moc}',
+                              : 'adapt-${adapt!.probe.moc}',
                           mark: const Icon(AppIcons.configure, size: 20, color: Color(0xFFFFD27A)),
                           text: l10n.companionAdaptOffer,
                           accept: l10n.companionAdaptOfferYes,
                           decline: l10n.companionAdaptOfferNo,
-                          onAccept: () => unawaited(_answerAdaptOffer(yes: true)),
-                          onDecline: () => unawaited(_answerAdaptOffer(yes: false)),
+                          onAccept: () => _answerAdaptOffer(adapt!, yes: true),
+                          onDecline: () => _answerAdaptOffer(adapt!, yes: false),
                         ),
                         CompanionInvite(
                           ticket: inviting && rawErase == null ? invite.ticket.id : null,
@@ -5560,8 +5657,8 @@ class _AdaptSheet extends StatefulWidget {
   const _AdaptSheet({required this.adapted, required this.onRun, required this.onUndo});
 
   final bool adapted;
-  final ValueChanged<String> onRun;
-  final VoidCallback onUndo;
+  final ValueChanged<String>? onRun;
+  final VoidCallback? onUndo;
 
   @override
   State<_AdaptSheet> createState() => _AdaptSheetState();
@@ -5642,7 +5739,10 @@ class _AdaptSheetState extends State<_AdaptSheet> {
                   children: [
                     if (widget.adapted) TextButton(onPressed: widget.onUndo, child: Text(l10n.companionAdaptUndo)),
                     const Spacer(),
-                    FilledButton(onPressed: () => widget.onRun(_note.text), child: Text(l10n.companionAdaptRun)),
+                    FilledButton(
+                      onPressed: widget.onRun == null ? null : () => widget.onRun!(_note.text),
+                      child: Text(l10n.companionAdaptRun),
+                    ),
                   ],
                 ),
               ),

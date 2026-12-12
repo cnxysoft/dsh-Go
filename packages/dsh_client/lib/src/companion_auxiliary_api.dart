@@ -16,7 +16,7 @@ import 'session_api.dart';
 const _path = '/dsh-go/v1/companion/auxiliary';
 const _maxInputBytes = 65536;
 
-/// Maximum UTF-8 bytes of the complete encoded Agent request body.
+/// Maximum UTF-8 bytes of an encoded Agent or text-only auxiliary request.
 const companionAgentRequestMaxBytes = _maxInputBytes;
 const _maxLineBytes = 192 * 1024;
 const _maxStreamBytes = 8 * 1024 * 1024;
@@ -118,6 +118,29 @@ class CompanionAuxiliaryCapability {
   /// Older Hosts retain their text-only capability and default to false.
   final bool agentSupported;
 }
+
+/// Size checks must include the envelope and the escaping of JSON inside [input].
+Uint8List encodeCompanionAuxiliaryRequest(
+  CompanionAuxiliaryCapability host, {
+  required String requestId,
+  required String kind,
+  required String system,
+  required String input,
+  required int maxTokens,
+}) => utf8.encode(
+  jsonEncode({
+    'v': 1,
+    'instanceId': host.instanceId,
+    'requestId': requestId,
+    'sessionId': host.sessionId,
+    'provider': host.provider,
+    'model': host.model,
+    'kind': kind,
+    'system': system,
+    'input': input,
+    'maxTokens': maxTokens,
+  }),
+);
 
 /// One explicitly selected image route. It belongs to this client and bridge,
 /// not a Session or the companion's ordinary chat model.
@@ -434,21 +457,16 @@ extension CompanionAuxiliaryApi on DshClient {
         idleTimeout <= Duration.zero) {
       throw const CompanionAuxiliaryFailure(code: 'invalid-request', terminal: 'preflight_error', notSent: true);
     }
-    final body = <String, Object?>{
-      'v': 1,
-      'instanceId': host.instanceId,
-      'requestId': requestId,
-      'sessionId': host.sessionId,
-      'provider': host.provider,
-      'model': host.model,
-      'kind': kind,
-      'system': system,
-      'input': input,
-      'maxTokens': maxTokens,
-    };
     return _postAuxiliary(
       transport,
-      body: utf8.encode(jsonEncode(body)),
+      body: encodeCompanionAuxiliaryRequest(
+        host,
+        requestId: requestId,
+        kind: kind,
+        system: system,
+        input: input,
+        maxTokens: maxTokens,
+      ),
       instanceId: host.instanceId,
       provider: host.provider,
       model: host.model,

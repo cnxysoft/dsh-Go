@@ -259,6 +259,18 @@ void main() {
       expect(findTurnTrace([_modelTrace(turn: 1)], 99), isNull);
     });
 
+    test('a phone dispatch prefers its exact seq, never a conflicting one, with legacy callId fallback', () {
+      const name = 'mcp__phone__task';
+      const current = ToolChatItem(callId: 'id', name: name, arguments: '{}', status: ToolStatus.succeeded, seq: 9);
+      final legacy = tool('id', name, {});
+      ToolChatItem? match(int seq, List<ChatItem> items) =>
+          ScopedTools.extract(items, const {'id'}, phoneSeqs: {'id': seq}).tools['id'];
+      expect(match(9, [current, legacy]), same(current));
+      expect(match(3, [current]), isNull);
+      expect(match(3, [legacy]), same(legacy));
+      expect(ScopedTools.extract([legacy, current], const {'id'}).tools['id'], same(current));
+    });
+
     testWidgets('showAppSheet disables BackdropFilter while a secondary page pushes and pops over it', (tester) async {
       await tester.pumpWidget(
         goldenApp(

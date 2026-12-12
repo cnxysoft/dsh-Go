@@ -53,7 +53,10 @@ class PhoneTaskSessionsTest {
     @Volatile private var locked = false
     @Volatile private var beforeRecoveryRead: () -> Unit = {}
     private var handoff: (String) -> HandoffResult = { HandoffResult.STOP }
+    private var shell: PhoneShellExecutor? = null
     private val env = object : PhoneEnv {
+        override fun androidShell() = shell
+        override fun androidShellAllowWhenLocked() = shell != null
         override fun enabled() = enabled
         override fun recordPlanRun(owner: PhoneTasks.Owner, plan: PhonePlan, result: PhonePlanResult,
                                    traceStart: Int?, traceEnd: Int?) { recordedPlans += result }
@@ -361,6 +364,136 @@ class PhoneTaskSessionsTest {
         end("A") // A late old host end cannot finish or stop the successor.
         assertTrue(fresh.tasks.snapshot().active)
         assertFalse(invoke("A", "2").isError)
+    }
+
+    private fun admitShell(run: String = "1") = sessions.admit(PhoneCaller("A", run, "shell", 1), allowScreenOffBypass = true)
+
+    private fun duringShell(confirmed: Boolean = true, action: () -> Unit): ToolOutput {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        fun waitForScreenOff() {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        confirm = {
+            if (!confirmed) waitForScreenOff()
+            Decision.ALLOW_ONCE
+        }
+        shell = PhoneShellExecutor { _, _, _, wanted, approve ->
+            val allowed = approve("shizuku", 2000) == Decision.ALLOW_ONCE
+            if (confirmed && allowed) waitForScreenOff()
+            if (allowed && wanted()) mapOf("started" to true, "exitCode" to 0) else PhoneAndroidShell.failure("cancelled")
+        }
+        val running = pool.submit<ToolOutput> {
+            sessions.run(admitShell(), PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id"))
+        }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            action()
+        } finally { release.countDown() }
+        return running.get(5, TimeUnit.SECONDS)
+    }
+
+    @Test fun confirmedMixedShellSurvivesBothScreenReceiversButNoGuiOwnerOrAdmissionSurvives() {
+        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError)
+        val record = task("A")
+        val gui = checkNotNull(record.tasks.activeOwner())
+        record.tasks.approve("example.app"); record.tasks.waive()
+        val result = duringShell {
+            val queued = admit("A")
+            locked = true
+            repeat(2) { sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true) }
+            assertFalse(record.tasks.isCurrent(gui))
+            assertFalse(record.tasks.systemDispatch(gui).commitStart())
+            assertFalse(record.tasks.isApproved("example.app")); assertFalse(record.tasks.isWaived)
+            assertFalse(record.resourcesReleased)
+            assertNull(admit("A").task); assertNull(admitShell().task)
+            assertTrue(sessions.run(queued, PhoneToolCatalog.SCREEN, emptyMap()).isError)
+            val wire = sessions.snapshot().single { it["sessionId"] == "A" }
+            assertEquals(true, wire["active"]); assertEquals(false, wire["stopped"])
+        }
+        assertFalse(result.text, result.isError)
+        assertTrue(record.resourcesReleased)
+        assertEquals(PhoneTasks.StopSource.SCREEN_OFF, record.tasks.snapshot().stopSource)
+        assertNull(admit("A").task)
+    }
+
+    @Test fun explicitStopStillCancelsTheExactRetainedShellAndRevokesRecovery() {
+        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError)
+        val record = task("A")
+        val result = duringShell {
+            locked = true
+            sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+            assertTrue(sessions.stop(record, checkNotNull(record.tasks.activeOwner()), "user"))
+        }
+        assertTrue(result.isError)
+        assertEquals(PhoneTasks.StopSource.USER, record.tasks.snapshot().stopSource)
+        assertNull(admitShell().task)
+        locked = false
+        assertNull(admit("A", "new").task)
+    }
+
+    @Test fun screenOffDoesNotExtendAMixedShellStillWaitingForApproval() {
+        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError)
+        val result = duringShell(confirmed = false) {
+            locked = true
+            sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+            assertTrue(task("A").tasks.isStopped())
+        }
+        assertTrue(result.isError)
+    }
+
+    @Test fun screenOffStillStopsMixedShellWithBackgroundLease() {
+        assertFalse(sessions.run(admit("A"), PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+        val result = duringShell {
+            locked = true
+            sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+            assertTrue(task("A").tasks.isStopped())
+        }
+        assertTrue(result.isError)
+        assertEquals(0, sessions.backgroundHeldSlots())
+    }
+
+    @Test fun repeatedScreenOffAfterHoldExpiryCarriesOnlyTheStoppedRunsShellEligibility() {
+        assertFalse(invoke("A").isError)
+        val record = task("A")
+        val cold = admit("A", "cold")
+        locked = true
+        fun screenOff() = sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+        screenOff()
+        assertTrue(sessions.run(cold, PhoneToolCatalog.APPS, emptyMap()).isError)
+        time.addAndGet(record.tasks.stopHoldMs + 1)
+        repeat(2) { screenOff() }
+        assertFalse(record.tasks.snapshot().stopped) // No renewed hold.
+        assertNull(admitShell("cold").task)
+        assertNull(admit("A").task)
+        val allowed = admitShell()
+        assertSame(record, allowed.task)
+        assertTrue(sessions.stop(record, "user"))
+        time.addAndGet(record.tasks.stopHoldMs + 1)
+        screenOff()
+        assertNull(admitShell().task)
+        assertTrue(sessions.run(allowed, PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
+    }
+
+    @Test fun laterScreenOffCannotDonateShellOrResumeEligibilityToSupersededRuns() {
+        assertFalse(invoke("A").isError)
+        val cold = admit("A", "cold")
+        sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
+        assertTrue(sessions.run(cold, PhoneToolCatalog.APPS, emptyMap()).isError)
+        assertFalse(invoke("A", "new").isError)
+        assertTrue(sessions.snapshot().none { it["stopped"] == true })
+        locked = true
+        sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+        time.addAndGet(task("A", "new").tasks.stopHoldMs + 1)
+        sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF, keepAndroidShell = true)
+        for (run in listOf("1", "cold")) {
+            assertNull(admitShell(run).task)
+            assertFalse(sessions.resume(task("A", run)))
+        }
+        assertEquals("new", sessions.snapshot().single { it["stopped"] == true }["runId"])
+        assertTrue(sessions.resume(task("A", "new")))
+        assertNull(admitShell().task)
+        assertNull(admit("A", "cold").task)
     }
 
     @Test fun screenRecoveryRequiresActualEnabledUnlockedAndAnUnseenNonEndedRun() {
@@ -1759,6 +1892,21 @@ class PhoneTaskSessionsTest {
         assertEquals(0L, actions.get())
         assertFalse(task("A").tasks.isWaived); assertFalse(task("B").tasks.isWaived)
         assertTrue(task("B").tasks.isActive)
+    }
+
+    @Test fun fullRunBudgetRejectsTheSuccessorWithoutConsumingTheOldStopOrResume() {
+        val bounded = PhoneTaskSessions(time::get, ids::incrementAndGet,
+            { state, _ -> PhoneCore(env, state, ActionLog(), worker) }, legacy, legacyCore,
+            maxRuns = 1, recoveryReady = { true })
+        fun input(run: String) = PhoneCaller("A", run, "call", runLifecycle = 1)
+        val first = bounded.admit(input("old"))
+        val record = checkNotNull(first.task)
+        assertFalse(bounded.run(first, PhoneToolCatalog.APPS, emptyMap()).isError)
+        bounded.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
+        assertEquals(PhoneTaskSessions.CAPACITY_MESSAGE, bounded.admit(input("new")).refusal)
+        assertEquals(PhoneTasks.ENV_STOPPED_MESSAGE, bounded.admit(input("old")).refusal)
+        assertTrue(bounded.resume(record))
+        assertFalse(bounded.run(bounded.admit(input("old")), PhoneToolCatalog.APPS, emptyMap()).isError)
     }
 
     @Test fun unionBudgetRejectsNewRecordsWithoutEvictingEndedFencesOrBlockingExistingEnds() {

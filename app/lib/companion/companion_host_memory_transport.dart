@@ -94,8 +94,9 @@ class CompanionHostMemoryTransport implements CompanionAgentModelTransport {
         onSent: onSent,
         onUsage: onUsage,
       );
-      if (!current) throw const DshClosedException('Companion Host route changed');
-      if (!result.complete) {
+      // A definitive preflight rejection still releases the usage reservation after a route change.
+      if (result.dispatched != false && !current) throw const DshClosedException('Companion Host route changed');
+      if (!result.complete || result.dispatched == false) {
         throw CompanionAuxiliaryError(
           configuration: _configuration(result.errorCode, result.httpStatus),
           notSent: result.dispatched == false,

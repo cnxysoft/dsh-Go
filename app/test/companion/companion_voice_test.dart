@@ -71,6 +71,23 @@ void main() {
       expect(companionSpeakable('好。', 10, final_: false), ('', 2));
     });
 
+    test('a streamed range waits at the tilde and is spoken once with its sentence', () {
+      for (final start in ['30～', '30 ~ ', '30%～', '30％ ~ ', '３０ % ～ ']) {
+        final lines = CompanionPhoneLines();
+        final prefix = '好。建议$start';
+        expect(lines.read(prefix, steps: 0, running: true).say, '好。');
+        expect(lines.read('${prefix}45%', steps: 0, running: true).say, '');
+        expect(lines.read('${prefix}45%。', steps: 0, running: true).say, '建议${start}45%。');
+        expect(lines.read('${prefix}45%。', steps: 0, running: false).say, '');
+      }
+    });
+
+    test('a numeric tail tilde becomes a stop before prose or on completion', () {
+      expect(companionSpeakable('还剩30%～等等', 0, final_: false), ('还剩30%～', 6));
+      expect(companionSpeakable('还剩30%～', 0, final_: true), ('还剩30%～', 6));
+      expect(companionSpeakable('好～', 0, final_: false), ('好～', 2));
+    });
+
     test('does not split tilde ranges between digits while preserving the source offset', () {
       const words = '角度 30～45°就够了~后面';
       expect(companionSpeakable(words, 0, final_: false), ('角度 30～45°就够了~', 13));

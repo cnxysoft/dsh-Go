@@ -6859,6 +6859,9 @@ class L10nEn extends L10n {
   String get companionAdaptRefused => 'the model declined the request';
 
   @override
+  String get companionAdaptTooLarge => 'the model data exceeds this session’s request size limit';
+
+  @override
   String get companionAdaptNetwork => 'no connection';
 
   @override

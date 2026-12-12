@@ -15,10 +15,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:dsh_client/dsh_client.dart' show companionAgentRequestMaxBytes, encodeCompanionAuxiliaryRequest;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'companion_adapt_contract.dart';
+import 'companion_host_memory_transport.dart';
 import 'companion_light.dart';
 import 'companion_memory_worker.dart';
 
@@ -27,6 +29,7 @@ export 'companion_adapt_contract.dart';
 class CompanionAdaptError implements Exception {
   const CompanionAdaptError(this.reason);
 
+  /// `too-large`: the request exceeds the Host limit;
   /// `unreadable`: the answer had no adapter in it; `empty`: nothing usable;
   /// `truncated`/`blank`/`refused`: the Host reported why an answer could not
   /// be read, so the page can say which happened instead of guessing.
@@ -88,6 +91,7 @@ Map<String, Object?> companionAdaptFromText(
 Future<Map<String, Object?>> companionAdaptAskOn({
   required CompanionMemoryTransport transport,
   required CompanionProbe probe,
+  Future<void>? cancelled,
   String? note,
   Map<String, Object?>? current,
   CompanionAdaptEvidence evidence = const CompanionAdaptEvidence(),
@@ -97,24 +101,39 @@ Future<Map<String, Object?>> companionAdaptAskOn({
 }) async {
   final random = Random.secure();
   final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-  final cancelled = Completer<void>();
+  final requestId = 'adapt-$id';
+  const category = 'followup';
+  const maxTokens = 3000;
+  bool fits(String input) {
+    if (transport is! CompanionHostMemoryTransport) return true;
+    final body = encodeCompanionAuxiliaryRequest(
+      transport.capability,
+      requestId: requestId,
+      kind: category,
+      system: companionAdaptSystem,
+      input: input,
+      maxTokens: maxTokens,
+    );
+    return body.length <= companionAgentRequestMaxBytes;
+  }
+
+  final input = companionAdaptHostRequest(probe, fits: fits, note: note, current: current, evidence: evidence);
+  if (input == null) throw const CompanionAdaptError('too-large');
+  final done = Completer<void>();
+  Map<String, Object?>? pendingUsage;
   try {
     final reply = await transport.call(
-      requestId: 'adapt-$id',
+      requestId: requestId,
       reservedModel: companionLightModel,
-      category: 'followup',
+      category: category,
       system: companionAdaptSystem,
-      input: companionAdaptRequest(probe, note: note, current: current, evidence: evidence),
-      maxTokens: 3000,
-      cancelled: cancelled.future,
+      input: input,
+      maxTokens: maxTokens,
+      cancelled: cancelled == null ? done.future : Future.any([done.future, cancelled]),
       onDispatchUncertain: () {},
       onSent: () => onSent?.call(),
-      onUsage: (raw) {
-        final receipt = CompanionUsage.fromReceipt(raw);
-        onUsage?.call(receipt);
-        final telemetry = CompanionUsage.normalizedTelemetry(raw);
-        if (telemetry != null) onUsageSettled?.call(telemetry, partial: !receipt.complete);
-      },
+      // The Host can deliver a receipt before its error proves no dispatch.
+      onUsage: (raw) => pendingUsage = raw,
     );
     // A cut-off answer may still look like a complete JSON object after the
     // parser slices from the first brace to the last, so refuse the finish the
@@ -124,10 +143,20 @@ Future<Map<String, Object?>> companionAdaptAskOn({
     if (reply.terminal == 'refusal') throw const CompanionAdaptError('refused');
     if (reply.text.trim().isEmpty) throw const CompanionAdaptError('blank');
     return companionAdaptFromText(reply.text, probe: probe, evidence: evidence);
+  } on CompanionAuxiliaryError catch (error) {
+    if (error.notSent) pendingUsage = null;
+    if (error.code == 'request-limit' || error.httpStatus == 413) throw const CompanionAdaptError('too-large');
+    rethrow;
   } finally {
     // The phone route closes its HTTP client when this resolves; the Host
     // route treats it as a late abort, which is harmless after an answer.
-    if (!cancelled.isCompleted) cancelled.complete();
+    done.complete();
+    final raw = pendingUsage;
+    if (raw != null) {
+      final receipt = CompanionUsage.fromReceipt(raw);
+      onUsage?.call(receipt);
+      onUsageSettled?.call(CompanionUsage.normalizedTelemetry(raw) ?? receipt.telemetry, partial: !receipt.complete);
+    }
   }
 }
 

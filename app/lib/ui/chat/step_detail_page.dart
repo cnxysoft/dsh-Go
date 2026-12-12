@@ -33,7 +33,7 @@ import '../common/brief_notice.dart';
 /// 显示的输出上限;复制拿到的永远是全文。
 const _maxShownChars = 60000;
 
-/// 一步的全貌。模型请求按步号找,工具调用(和它的审批)按 callId 找。
+/// 一步的全貌。模型请求按步号找,工具调用和审批在本轮内按 callId 配对。
 class StepDetailPage extends ConsumerWidget {
   const StepDetailPage({
     super.key,
@@ -76,7 +76,7 @@ class StepDetailPage extends ConsumerWidget {
         return AppPage(title: l10n.activityStepTitle, slivers: const [_Missing()]);
       }
       final seq = span.seq;
-      final reply = seq < 0
+      final reply = seq < 0 || (!span.hasText && !span.hasReasoning)
           ? null
           : ref.watch(
               chatProvider(sessionId).select((s) {
@@ -87,20 +87,15 @@ class StepDetailPage extends ConsumerWidget {
                 return null;
               }),
             );
-      final callIds = <String>{
-        for (final s in trace.spans)
-          if (s.step == span.step && s.kind != TraceKind.model && s.kind != TraceKind.approval && s.callId != null)
-            s.callId!,
-      };
-      final tools = callIds.isEmpty
-          ? const <String, ToolChatItem>{}
-          : ref.watch(chatProvider(sessionId).select((s) => ScopedTools.extract(s.items, callIds))).tools;
+      final calls = trace.spans.where(
+        (s) => s.step == span.step && s.kind != TraceKind.model && s.kind != TraceKind.approval,
+      );
       return _ModelStep(
         sessionId: sessionId,
         trace: trace,
         span: span,
         reply: reply,
-        tools: tools,
+        tools: ScopedTools.watch(ref, sessionId, calls),
         skew: skew,
         preferIntent: preferIntent,
       );
@@ -112,15 +107,7 @@ class StepDetailPage extends ConsumerWidget {
     if (anchor == null) {
       return AppPage(title: l10n.activityStepTitle, slivers: const [_Missing()]);
     }
-    final item = ref.watch(
-      chatProvider(sessionId).select((s) {
-        for (var i = s.items.length - 1; i >= 0; i--) {
-          final entry = s.items[i];
-          if (entry is ToolChatItem && entry.callId == callId) return entry;
-        }
-        return null;
-      }),
-    );
+    final item = ScopedTools.watch(ref, sessionId, [anchor])[callId];
     return _ToolStep(
       trace: trace,
       work: work,

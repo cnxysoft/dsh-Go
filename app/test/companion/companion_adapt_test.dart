@@ -3,8 +3,11 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dsh_app/companion/companion_adapt.dart';
+import 'package:dsh_app/companion/companion_host_memory_transport.dart';
 import 'package:dsh_app/companion/companion_light.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
+import 'package:dsh_client/dsh_client.dart'
+    show CompanionAuxiliaryCapability, companionAgentRequestMaxBytes, encodeCompanionAuxiliaryRequest;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -490,6 +493,9 @@ void main() {
   });
 
   group('through her own route', () {
+    const answer = '{"params":{"ParamEyeLOpen":{"id":"EyeOpenL"}}}';
+    final tooLarge = throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'too-large'));
+
     test('a Host route carries the same request, answer and receipts', () async {
       final transport = _FakeTransport(
         jsonEncode({
@@ -514,13 +520,111 @@ void main() {
         'ParamEyeLOpen': {'id': 'EyeOpenL'},
       });
       expect(transport.system, companionAdaptSystem);
-      expect((jsonDecode(transport.input!) as Map<String, Object?>)['probe'], isA<Map>());
+      expect(transport.input, companionAdaptRequest(probe(), note: '眼睛不眨'));
       expect(transport.maxTokens, 3000);
       expect(transport.requestId, startsWith('adapt-'));
       expect(sent, 1);
       expect(receipts.single.outputTokens, 25);
       expect(receipts.single.complete, isTrue);
-      expect(settled, isNotEmpty);
+      expect(settled.single, {'inputTokens': 100, 'outputTokens': 25});
+    });
+
+    test('raw Host start and final usage settle once without normalized events', () async {
+      final settled = <Map<String, Object?>>[];
+      await companionAdaptAskOn(
+        transport: _FakeTransport(answer, normalized: false),
+        probe: probe(),
+        onUsageSettled: (usage, {required partial}) {
+          expect(partial, isFalse);
+          settled.add(usage);
+        },
+      );
+      expect(settled.single, {'inputTokens': 42, 'cacheReadTokens': 5, 'outputTokens': 25});
+    });
+
+    test('a receipt before a proven non-dispatch counts in neither usage callback', () async {
+      const failure = CompanionAuxiliaryError(
+        configuration: true,
+        notSent: true,
+        terminal: 'preflight_error',
+        code: 'request-limit',
+      );
+      final transport = _FakeTransport('', failure: failure);
+      await expectLater(
+        companionAdaptAskOn(
+          transport: transport,
+          probe: probe(),
+          onUsage: (_) => fail('not sent'),
+          onUsageSettled: (_, {required partial}) => fail('not sent'),
+        ),
+        tooLarge,
+      );
+      expect(transport.calls, 1);
+    });
+
+    test('HTTP 413 alone does not discard a partial receipt or trigger another call', () async {
+      const failure = CompanionAuxiliaryError(
+        configuration: true,
+        notSent: false,
+        terminal: 'http_error',
+        httpStatus: 413,
+      );
+      final transport = _FakeTransport('', normalized: false, failure: failure);
+      final settled = <bool>[];
+      await expectLater(
+        companionAdaptAskOn(
+          transport: transport,
+          probe: probe(),
+          onUsageSettled: (usage, {required partial}) => settled.add(partial),
+        ),
+        tooLarge,
+      );
+      expect(settled, [true]);
+      expect(transport.calls, 1);
+    });
+
+    test('a large Host probe sheds descriptions, not mapping evidence or late IDs', () async {
+      final source = probeJson(tail: ['TailSwing']);
+      final p = probe({
+        ...source,
+        'parameterCount': 606,
+        'params': [
+          for (var i = 0; i < 600; i++)
+            {'id': 'P$i', 'name': '参数名称' * 10, 'group': '组' * 50, 'min': -1, 'max': 2, 'def': 0.5},
+          ...source['params']! as List,
+        ],
+      });
+      const evidence = CompanionAdaptEvidence(expressions: {'开心': '笑脸'});
+      final current = jsonDecode(answer) as Map<String, Object?>;
+      final transport = _FakeTransport(answer);
+      await companionAdaptAskOn(transport: transport, probe: p, current: current, evidence: evidence, note: '眼睛不眨');
+      expect(transport.calls, 1);
+      final input = jsonDecode(transport.input!) as Map;
+      final data = input['probe'] as Map;
+      final params = data['params'] as List;
+      expect(params, hasLength(605));
+      expect(params.first, {'id': 'P0', 'min': -1, 'max': 2, 'def': 0.5});
+      expect(params.last['id'], 'ParamMouthForm');
+      expect(data['ruleAliases'], source['ruleAliases']);
+      expect(data['tail'], ['TailSwing']);
+      expect(input['current'], {'adapter': 1, ...current});
+      expect(input['verifiedEffects']['expressions'], evidence.expressions);
+      expect(input['userFeedback'], '眼睛不眨');
+      expect(input['truncation']['partsOmitted'], 1);
+      expect(input['truncation']['expressionsOmitted'], 3);
+      expect(input['truncation']['motionsOmitted'], 2);
+    });
+
+    test('a probe that only exceeds the limit in the outer JSON fails before dispatch', () async {
+      final suffix = '眼' * 10 + '\\' * 32;
+      final p = CompanionProbe(
+        parameterCount: 350,
+        params: [for (var i = 0; i < 350; i++) CompanionProbeParam(id: '$i$suffix', min: 0, max: 1, def: 0)],
+      );
+      expect(utf8.encode(companionAdaptRequest(p)).length, lessThan(companionAgentRequestMaxBytes));
+      final transport = _FakeTransport(answer);
+      await expectLater(companionAdaptAskOn(transport: transport, probe: p), tooLarge);
+      expect(transport.calls, 0);
     });
 
     test('a Host answer with no adapter is still a checked failure', () async {
@@ -530,14 +634,16 @@ void main() {
       );
     });
 
-    test('a cut-off Host answer is refused before its braces can parse', () async {
-      await expectLater(
-        companionAdaptAskOn(
-          transport: _FakeTransport('{"params": {"ParamEyeLOpen": {"id": "EyeOpenL"}', terminal: 'max_tokens'),
-          probe: probe(),
-        ),
-        throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'truncated')),
-      );
+    test('a Host token cutoff takes precedence even over complete, usable JSON', () async {
+      for (final text in [answer, answer.substring(0, answer.length - 2)]) {
+        await expectLater(
+          companionAdaptAskOn(
+            transport: _FakeTransport(text, terminal: 'max_tokens'),
+            probe: probe(),
+          ),
+          throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'truncated')),
+        );
+      }
     });
 
     test('an empty Host answer says so', () async {
@@ -549,15 +655,35 @@ void main() {
 
     test('a refusal is reported as one', () async {
       await expectLater(
-        companionAdaptAskOn(transport: _FakeTransport('我不想做这个', terminal: 'refusal'), probe: probe()),
+        companionAdaptAskOn(
+          transport: _FakeTransport('我不想做这个', terminal: 'refusal'),
+          probe: probe(),
+        ),
         throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'refused')),
       );
     });
   });
 }
 
-class _FakeTransport implements CompanionMemoryTransport {
-  _FakeTransport(this.text, {this.terminal = 'complete'});
+class _Capability extends Fake implements CompanionAuxiliaryCapability {
+  @override
+  String get instanceId => 'host';
+  @override
+  String get sessionId => 'session';
+  @override
+  String get provider => 'third-party';
+  @override
+  String get model => 'm';
+}
+
+class _FakeTransport extends Fake implements CompanionHostMemoryTransport {
+  _FakeTransport(this.text, {this.terminal = 'complete', this.normalized = true, this.failure});
+
+  @override
+  final capability = _Capability();
+  final bool normalized;
+  final CompanionAuxiliaryError? failure;
+  int calls = 0;
 
   final String text;
   final String terminal;
@@ -567,10 +693,10 @@ class _FakeTransport implements CompanionMemoryTransport {
   String? requestId;
 
   @override
-  String get provider => 'third-party';
+  String get provider => capability.provider;
 
   @override
-  String get model => 'm';
+  String get model => capability.model;
 
   @override
   bool get configured => true;
@@ -588,24 +714,38 @@ class _FakeTransport implements CompanionMemoryTransport {
     required void Function() onSent,
     required void Function(Map<String, Object?>) onUsage,
   }) async {
+    calls++;
     this.requestId = requestId;
     this.system = system;
     this.input = input;
     this.maxTokens = maxTokens;
-    onSent();
-    onUsage(const {
-      'provider': 'third-party',
-      'model': 'm',
-      'usage_semantics': 'unknown',
+    final body = encodeCompanionAuxiliaryRequest(
+      capability,
+      requestId: requestId,
+      kind: category,
+      system: system,
+      input: input,
+      maxTokens: maxTokens,
+    );
+    expect(body.length, lessThanOrEqualTo(companionAgentRequestMaxBytes));
+    if (failure == null) onSent();
+    onUsage({
+      'provider': provider,
+      'model': model,
+      'usage_semantics': 'cumulative',
+      'start_usage': {'input_tokens': 40, 'cache_read_input_tokens': 5},
+      'final_usage': {'input_tokens': 42, 'output_tokens': 25},
       'output_tokens': 25,
-      'terminal': 'complete',
-      'complete': true,
-      'runtime_normalized_usage': [
-        {
-          'reported': {'inputTokens': 100, 'outputTokens': 25},
-        },
-      ],
+      'terminal': failure?.terminal ?? terminal,
+      'complete': failure == null,
+      if (normalized)
+        'runtime_normalized_usage': [
+          {
+            'reported': {'inputTokens': 100, 'outputTokens': 25},
+          },
+        ],
     });
+    if (failure != null) throw failure!;
     return CompanionAuxiliaryReply(text: text, terminal: terminal, complete: true);
   }
 }

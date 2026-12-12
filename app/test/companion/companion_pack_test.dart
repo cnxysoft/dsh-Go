@@ -58,6 +58,34 @@ void main() {
     }
   });
 
+  test('adapter commit checks the installation inside the shared pack queue', () async {
+    final path = zip({..._runtime(), ..._character()});
+    await store.installBundled(path);
+    final other = CompanionPackStore(root, expectedRuntime: store.expectedRuntime);
+    final revision = store.installationRevision;
+    final file = File('${store.pack.path}/character/adapter.json');
+    Future<bool> commit(int revision, String key) => other.updateAdapter(
+      revision: revision,
+      characterKey: key,
+      update: (pack) async {
+        await File('${pack.path}/character/adapter.json').writeAsString('{}');
+        return true;
+      },
+    );
+
+    // Both callers still see the old revision when the commit is queued.
+    final replacing = store.installBundled(path);
+    final stale = commit(revision, companionBundledCharacterKey);
+    await replacing;
+    expect(await stale, isFalse);
+    final installed = store.installationRevision;
+    expect(await commit(installed, 'another-character'), isFalse);
+    expect(file.existsSync(), isFalse);
+    await store.removeShelved('another-character');
+    expect(await commit(installed, companionBundledCharacterKey), isTrue);
+    expect(file.readAsStringSync(), '{}');
+  });
+
   test('installs a full pack and reads its character', () async {
     expect(await store.installed(), isFalse);
     await store.install(zip({..._runtime(), ..._character()}));

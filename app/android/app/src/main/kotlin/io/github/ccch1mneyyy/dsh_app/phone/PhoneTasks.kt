@@ -127,6 +127,7 @@ class PhoneTasks(
     private var taskId = 0L
     private var lifecycle = 0L
     private var admissionEpoch = 0L
+    private var retainedShell: Owner? = null
     private var active = false
     private var lastCallAt = 0L
     private var stoppedUntil = 0L
@@ -169,7 +170,8 @@ class PhoneTasks(
         var started = false
         val result: Begin
         synchronized(lock) {
-            if (expectedEpoch != null && expectedEpoch != admissionEpoch) return Begin.Refused(STOPPED_MESSAGE)
+            if (retainedShell != null || expectedEpoch != null && expectedEpoch != admissionEpoch)
+                return Begin.Refused(STOPPED_MESSAGE)
             val now = clock()
             if (now < stoppedUntil) {
                 if (allowScreenOffBypass && stopSource == StopSource.SCREEN_OFF) {
@@ -333,7 +335,19 @@ class PhoneTasks(
     }
 
     /** Opaque ownership: even stop → clearStop with the same id retires earlier questions. */
-    class Owner internal constructor(val taskId: Long, internal val lifecycle: Long, internal val active: Boolean)
+    class Owner internal constructor(val taskId: Long, internal val lifecycle: Long, internal val active: Boolean) {
+        @Volatile internal var shellConfirmed = false
+    }
+
+    // Each begin issues a distinct Owner even when GUI and Shell share a task lifetime.
+    // Only the confirmed call (and its stop controls) survives until its result returns.
+    internal fun retainShell(owner: Owner): Boolean = synchronized(lock) {
+        if (!owner.shellConfirmed || paused || !currentLocked(owner)) return false
+        retainedShell = owner
+        admissionEpoch++
+        revokeGrantsLocked()
+        true
+    }
 
     /** Close queued admissions before deciding whether this session has an owner to stop. */
     internal fun closeAdmissions(): Owner? = synchronized(lock) {
@@ -344,7 +358,7 @@ class PhoneTasks(
     fun activeOwner(expectedTaskId: Long? = null): Owner? = synchronized(lock) {
         if (!active || idleLocked(clock()) || clock() < stoppedUntil ||
             (expectedTaskId != null && expectedTaskId != taskId)) return null
-        Owner(taskId, lifecycle, true)
+        retainedShell ?: Owner(taskId, lifecycle, true)
     }
 
     /** Engine approval can precede the first native phone call; never adopt an active task. */
@@ -423,7 +437,8 @@ class PhoneTasks(
     fun systemDispatch(owner: Owner, allowed: () -> Boolean = { true }): SystemDispatch = SystemDispatch(owner, allowed)
 
     private fun currentLocked(owner: Owner): Boolean =
-        owner.taskId == taskId && owner.lifecycle == lifecycle && owner.active == active &&
+        (retainedShell == null || retainedShell === owner) &&
+            owner.taskId == taskId && owner.lifecycle == lifecycle && owner.active == active &&
             clock() >= stoppedUntil && (!active || !idleLocked(clock()))
 
     /** Engine/plugin shutdown also invalidates a prompt that predates any native task. */
@@ -682,15 +697,20 @@ class PhoneTasks(
     private fun endLocked() {
         lifecycle++
         active = false
-        approved.clear()
-        grants.clear()
+        retainedShell = null
+        revokeGrantsLocked()
         uncertainOperatorWrites.clear()
-        visualScopes.clear(); visualGrants.clear(); visualLifecycle = lifecycle
-        waived = false
         notified.clear()
         interjections.clear()
         app = null
         paused = false
+    }
+
+    private fun revokeGrantsLocked() {
+        approved.clear()
+        grants.clear()
+        visualScopes.clear(); visualGrants.clear(); visualLifecycle = lifecycle
+        waived = false
     }
 
     private fun fire(s: Snapshot = snapshot()) {

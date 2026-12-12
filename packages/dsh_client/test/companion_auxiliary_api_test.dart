@@ -791,6 +791,17 @@ void main() {
     expect(result.dispatched, isNull, reason: 'generic adapter dispatch is still unobserved');
     expect(probe.events, ['uncertain', 'usage']);
     expect(probe.usage.single, {..._usage(host.capability, generic: true), 'host_dispatch_at_ms': null});
+    expect(
+      encodeCompanionAuxiliaryRequest(
+        cap,
+        requestId: _request,
+        kind: 'followup',
+        system: companionMemoryFollowupPrompt,
+        input: input,
+        maxTokens: 1400,
+      ),
+      utf8.encode(jsonEncode(host.bodies.last)),
+    );
     expect(host.bodies.last!['kind'], 'followup');
     expect(host.bodies.last!['provider'], cap.provider);
     expect(host.bodies.last!['model'], cap.model);

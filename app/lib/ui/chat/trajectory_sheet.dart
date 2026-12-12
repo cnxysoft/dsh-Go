@@ -66,13 +66,7 @@ class TrajectorySheet extends ConsumerWidget {
         ),
       );
     }
-    final callIds = <String>{
-      for (final span in trace.spans)
-        if (span.callId != null) span.callId!,
-    };
-    final tools = callIds.isEmpty
-        ? const <String, ToolChatItem>{}
-        : ref.watch(chatProvider(sessionId).select((s) => ScopedTools.extract(s.items, callIds))).tools;
+    final tools = ScopedTools.watch(ref, sessionId, trace.spans);
 
     // Half height at first; drag the list up for the rest of a long turn.
     // Short turns open at their own height and stop there.
