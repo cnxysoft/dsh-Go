@@ -12014,6 +12014,24 @@ abstract class L10n {
   /// **'模型没找到能用的对应'**
   String get companionAdaptEmpty;
 
+  /// No description provided for @companionAdaptTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型想得太久，回答被截断了'**
+  String get companionAdaptTruncated;
+
+  /// No description provided for @companionAdaptBlank.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型这次没有给出内容'**
+  String get companionAdaptBlank;
+
+  /// No description provided for @companionAdaptRefused.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型拒绝了这次请求'**
+  String get companionAdaptRefused;
+
   /// No description provided for @companionAdaptNetwork.
   ///
   /// In zh, this message translates to:

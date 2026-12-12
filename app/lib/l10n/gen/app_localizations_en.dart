@@ -6850,6 +6850,15 @@ class L10nEn extends L10n {
   String get companionAdaptEmpty => 'the model found nothing to match';
 
   @override
+  String get companionAdaptTruncated => 'the model thought too long and its answer was cut off';
+
+  @override
+  String get companionAdaptBlank => 'the model sent no answer';
+
+  @override
+  String get companionAdaptRefused => 'the model declined the request';
+
+  @override
   String get companionAdaptNetwork => 'no connection';
 
   @override

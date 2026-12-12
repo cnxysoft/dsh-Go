@@ -529,13 +529,38 @@ void main() {
         throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'unreadable')),
       );
     });
+
+    test('a cut-off Host answer is refused before its braces can parse', () async {
+      await expectLater(
+        companionAdaptAskOn(
+          transport: _FakeTransport('{"params": {"ParamEyeLOpen": {"id": "EyeOpenL"}', terminal: 'max_tokens'),
+          probe: probe(),
+        ),
+        throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'truncated')),
+      );
+    });
+
+    test('an empty Host answer says so', () async {
+      await expectLater(
+        companionAdaptAskOn(transport: _FakeTransport('  \n '), probe: probe()),
+        throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'blank')),
+      );
+    });
+
+    test('a refusal is reported as one', () async {
+      await expectLater(
+        companionAdaptAskOn(transport: _FakeTransport('我不想做这个', terminal: 'refusal'), probe: probe()),
+        throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'refused')),
+      );
+    });
   });
 }
 
 class _FakeTransport implements CompanionMemoryTransport {
-  _FakeTransport(this.text);
+  _FakeTransport(this.text, {this.terminal = 'complete'});
 
   final String text;
+  final String terminal;
   String? system;
   String? input;
   int? maxTokens;
@@ -581,6 +606,6 @@ class _FakeTransport implements CompanionMemoryTransport {
         },
       ],
     });
-    return CompanionAuxiliaryReply(text: text, terminal: 'complete', complete: true);
+    return CompanionAuxiliaryReply(text: text, terminal: terminal, complete: true);
   }
 }

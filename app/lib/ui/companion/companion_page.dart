@@ -1600,6 +1600,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         CompanionLightError(failure: CompanionLightFailure.busy) => l10n.companionLightBusy,
         CompanionAuxiliaryError(configuration: true) => l10n.companionAdaptNoKey,
         CompanionAdaptError(reason: 'empty') => l10n.companionAdaptFailed(l10n.companionAdaptEmpty),
+        CompanionAdaptError(reason: 'truncated') => l10n.companionAdaptFailed(l10n.companionAdaptTruncated),
+        CompanionAdaptError(reason: 'blank') => l10n.companionAdaptFailed(l10n.companionAdaptBlank),
+        CompanionAdaptError(reason: 'refused') => l10n.companionAdaptFailed(l10n.companionAdaptRefused),
         CompanionAdaptError() => l10n.companionAdaptFailed(l10n.companionAdaptUnreadable),
         _ => l10n.companionAdaptFailed(l10n.companionAdaptNetwork),
       });

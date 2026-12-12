@@ -27,7 +27,9 @@ export 'companion_adapt_contract.dart';
 class CompanionAdaptError implements Exception {
   const CompanionAdaptError(this.reason);
 
-  /// `unreadable`: the answer had no adapter in it; `empty`: nothing usable.
+  /// `unreadable`: the answer had no adapter in it; `empty`: nothing usable;
+  /// `truncated`/`blank`/`refused`: the Host reported why an answer could not
+  /// be read, so the page can say which happened instead of guessing.
   final String reason;
 
   @override
@@ -114,6 +116,13 @@ Future<Map<String, Object?>> companionAdaptAskOn({
         if (telemetry != null) onUsageSettled?.call(telemetry, partial: !receipt.complete);
       },
     );
+    // A cut-off answer may still look like a complete JSON object after the
+    // parser slices from the first brace to the last, so refuse the finish the
+    // Host reports before reading it. A refusal or an empty answer carries no
+    // adapter either; naming each lets the page say which happened.
+    if (reply.terminal == 'max_tokens') throw const CompanionAdaptError('truncated');
+    if (reply.terminal == 'refusal') throw const CompanionAdaptError('refused');
+    if (reply.text.trim().isEmpty) throw const CompanionAdaptError('blank');
     return companionAdaptFromText(reply.text, probe: probe, evidence: evidence);
   } finally {
     // The phone route closes its HTTP client when this resolves; the Host

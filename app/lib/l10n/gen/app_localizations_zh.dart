@@ -6457,6 +6457,15 @@ class L10nZh extends L10n {
   String get companionAdaptEmpty => '模型没找到能用的对应';
 
   @override
+  String get companionAdaptTruncated => '模型想得太久，回答被截断了';
+
+  @override
+  String get companionAdaptBlank => '模型这次没有给出内容';
+
+  @override
+  String get companionAdaptRefused => '模型拒绝了这次请求';
+
+  @override
   String get companionAdaptNetwork => '网络不通';
 
   @override
