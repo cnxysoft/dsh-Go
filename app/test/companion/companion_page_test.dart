@@ -9176,7 +9176,10 @@ void main() {
 
       for (final (status, code) in [
         (200, 'success'),
+        (400, 'INVALID_REQUEST'),
         (401, 'INVALID_CREDENTIAL'),
+        (403, 'AUTH'),
+        (422, 'private-diagnostic'),
         (429, 'RATE_LIMIT'),
         (409, 'companion/auxiliary-busy'),
         (413, 'companion/too-large'),
@@ -9197,8 +9200,30 @@ void main() {
               await NotesPeer.json(request, {}, status: 404);
               return;
             }
-            if (request.method == 'GET' && status == 401) {
-              await NotesPeer.json(request, {...peer.hostModel.capability, 'provider': 'custom', 'model': 'fixture'});
+            if (const {400, 401, 403, 422}.contains(status)) {
+              const route = {'provider': 'OpenCode', 'model': 'fixture'};
+              if (request.method == 'GET') {
+                await NotesPeer.json(request, {
+                  ...peer.hostModel.capability,
+                  ...route,
+                  'capability': {
+                    'physicalDispatch': 'unknown', 'rawUsage': 'unavailable', 'maxPhysicalRequests': null, 'noTools': true,
+                  },
+                });
+                return;
+              }
+              // Provider failures arrive inside an HTTP 200 stream, not as a bridge rejection.
+              final receipt = {...route, 'terminal': 'provider_error', 'complete': false};
+              final response = request.response..headers.contentType = ContentType.parse('application/x-ndjson');
+              response.writeln(jsonEncode({
+                ...route, 'type': 'accepted', 'requestId': body!['requestId'], 'instanceId': HostModelRoute.instanceId,
+              }));
+              response.writeln(jsonEncode({
+                ...receipt, 'type': 'finish', 'requestId': body['requestId'], 'httpStatus': status,
+                'dispatched': null, 'dispatchAtMs': null, 'error': {'code': code},
+                'usage': {...receipt, 'http_status': status},
+              }));
+              await response.close();
             } else if (request.method == 'GET' && status != 429) {
               await peer.hostModel.serve(request, body);
             } else {
@@ -9238,14 +9263,22 @@ void main() {
             expect(await companionAdaptConsented(), isTrue);
           } else {
             final message = switch (status) {
-              401 => l10n.companionAdaptModelRejected,
+              400 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.companionAdaptRequestRejected} (HTTP 400)'),
+              401 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.chatErrApiKey} (HTTP 401)'),
+              403 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.chatErrForbidden} (HTTP 403)'),
+              422 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.companionAdaptUnavailable} (HTTP 422)'),
               413 => l10n.companionAdaptFailed(l10n.companionAdaptTooLarge),
               _ => l10n.companionLightBusy,
             };
             await _until2(tester, () => find.text(message).evaluate().isNotEmpty);
             final posts = peer.calls.where((call) => call.uri.path == hostAgentPath && call.method == 'POST');
             expect(posts, hasLength(status == 429 ? 0 : 1));
-            if (status == 401) expect(posts.single.body!['provider'], 'custom');
+            if (const {400, 401, 403, 422}.contains(status)) {
+              expect(posts.single.body!['provider'], 'OpenCode');
+              expect(posts.single.body!['model'], 'fixture');
+              expect(posts.single.body!['kind'], 'followup');
+              expect(find.textContaining('private-diagnostic'), findsNothing);
+            }
             expect(await companionAdaptTried(bareProbe.moc), status != 429);
             expect(commands.where((c) => c.$1 == 'adapter'), isEmpty);
           }

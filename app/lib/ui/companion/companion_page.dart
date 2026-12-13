@@ -99,6 +99,7 @@ import '../theme/surfaces.dart';
 import '../shell/page_frame.dart';
 import '../workshop/workshop_screen.dart';
 import '../workspace/directory_picker.dart';
+import 'companion_adapt_failure.dart';
 import 'companion_appearance_sheet.dart';
 import 'companion_ask.dart';
 import 'companion_backdrop.dart';
@@ -1590,6 +1591,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       target.busy = true;
       target.offer = null;
     });
+    CompanionHostMemoryTransport? host;
     try {
       String? fingerprint;
       if (automatic) {
@@ -1600,10 +1602,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       if (!_ownsAdapt(target)) return;
       final route = await _fitRoute(target, automatic: automatic);
       if (!_ownsAdapt(target) || route == null) return;
-      final host = route is CompanionHostMemoryTransport ? route : null;
+      host = route is CompanionHostMemoryTransport ? route : null;
       final key = host == null ? ref.read(settingsProvider).apiKey.trim() : '';
       if (!route.configured || (host == null && key.isEmpty)) {
-        if (!automatic) _say(_light ? l10n.companionAdaptNoKey : l10n.companionAdaptModelRejected);
+        if (!automatic) _say(_light ? l10n.companionAdaptNoKey : l10n.companionAdaptRouteMissing);
         return;
       }
       if (!automatic) {
@@ -1697,15 +1699,16 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       if (!_ownsAdapt(target)) return;
       if (automatic && error is CompanionHostError && error.hostFailure == CompanionHostFailure.disconnected) return;
       _stage.command('mood', {'mood': 'idle'});
+      if (error is CompanionAuxiliaryError && host != null) {
+        // Keep the selected provider and model off speech services and the home widget.
+        _say(companionAdaptFailure(l10n, host, error), aloud: false, widgetLine: false);
+        return;
+      }
       _say(switch (error) {
         CompanionLightError(failure: CompanionLightFailure.noKey) => l10n.companionAdaptNoKey,
         CompanionLightError(failure: CompanionLightFailure.badKey) => l10n.companionLightBadKey,
         CompanionLightError(failure: CompanionLightFailure.busy) => l10n.companionLightBusy,
         CompanionHostError() => _failureText(error),
-        CompanionAuxiliaryError(:final code, :final httpStatus)
-            when companionHostFailure(code, httpStatus: httpStatus) == CompanionHostFailure.busy =>
-          l10n.companionLightBusy,
-        CompanionAuxiliaryError(configuration: true) => l10n.companionAdaptModelRejected,
         CompanionAdaptError(reason: 'too-large') => l10n.companionAdaptFailed(l10n.companionAdaptTooLarge),
         CompanionAdaptError(reason: 'empty') => l10n.companionAdaptFailed(l10n.companionAdaptEmpty),
         CompanionAdaptError(reason: 'truncated') => l10n.companionAdaptFailed(l10n.companionAdaptTruncated),
