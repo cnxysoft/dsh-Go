@@ -7274,7 +7274,18 @@ class L10nEn extends L10n {
 
   @override
   String get companionAdaptNoKey =>
-      'To fit me with your model, add an API key in Settings or open a session with a usable model.';
+      'Light mode needs a DeepSeek API key. To use a third-party model, connect the engine, switch to Full mode, and try again.';
+
+  @override
+  String get companionAdaptNewRoom =>
+      'This character has no room session yet. Create one and fit using the engine’s default model? Third-party models are supported. The selected provider may charge for this call.';
+
+  @override
+  String get companionAdaptCreate => 'Create and fit';
+
+  @override
+  String get companionAdaptModelRejected =>
+      'The room model could not complete this fitting. Check her model and its provider settings.';
 
   @override
   String companionAdaptFailed(String reason) {

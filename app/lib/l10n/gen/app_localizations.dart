@@ -12767,8 +12767,26 @@ abstract class L10n {
   /// No description provided for @companionAdaptNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'要用你的模型帮我适配，先在设置里填上 API Key，或打开一个可用的会话。'**
+  /// **'轻量模式需要 DeepSeek API Key。要用第三方模型，请连接引擎，在「对话方式」里切到「完整」后再适配。'**
   String get companionAdaptNoKey;
+
+  /// No description provided for @companionAdaptNewRoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个角色还没有小屋会话。要新建会话，用引擎的默认模型适配吗？支持第三方模型，费用由所选服务商收取。'**
+  String get companionAdaptNewRoom;
+
+  /// No description provided for @companionAdaptCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建并适配'**
+  String get companionAdaptCreate;
+
+  /// No description provided for @companionAdaptModelRejected.
+  ///
+  /// In zh, this message translates to:
+  /// **'小屋会话的模型无法完成这次适配。请检查「她的模型」和对应服务商的配置。'**
+  String get companionAdaptModelRejected;
 
   /// No description provided for @companionAdaptFailed.
   ///

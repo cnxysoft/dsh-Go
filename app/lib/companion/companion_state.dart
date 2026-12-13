@@ -282,6 +282,16 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
         memoryHistoryAfterSeq: memoryHistoryAfterSeq);
   }
 
+  /// Opening the first room for a fitting must never replace a conversation
+  /// that was bound while the confirmation or session queue was pending.
+  Future<CompanionBinding> createForFitting(
+    String sourceKey, {
+    required String memoryArchiveId,
+    required int memoryControlRevision,
+    required int memoryHistoryAfterSeq,
+  }) => _ensure(sourceKey, memoryArchiveId, memoryControlRevision,
+      onlyIfUnbound: true, memoryHistoryAfterSeq: memoryHistoryAfterSeq);
+
   /// Start a clean full-mode conversation for this host and character now.
   /// The queued operation archives the binding it actually replaces. Existing
   /// messages remain in the host archive and the new binding uses the current
@@ -426,6 +436,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     String? memoryArchiveId,
     int? memoryControlRevision, {
     bool startNew = false,
+    bool onlyIfUnbound = false,
     String? replaceSessionId,
     String? requireSessionId,
     int? memoryHistoryAfterSeq,
@@ -456,6 +467,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       await previous;
       checkCurrent();
       final existing = state[key];
+      if (onlyIfUnbound && existing != null) throw const DshClosedException('Companion session changed');
       final screenAfterSeq = phoneScreenAfterSeq ??
           (existing?.memoryArchiveId == memoryArchiveId ? existing?.phoneScreenAfterSeq ?? 0 : 0);
       final earlier = earlierPhoneScreenIds ??

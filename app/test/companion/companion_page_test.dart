@@ -9079,8 +9079,104 @@ void main() {
         'notes': notes,
       });
 
+      testWidgets('light fitting without a key points to Full mode without opening a room', (tester) async {
+        tester.view.physicalSize = const Size(1080, 3200);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final host = CompanionSessionPeer(hostModelConnection(HostModelRoute()));
+        addTearDown(host.closeAll);
+        late CompanionStageEvents events;
+        await openLight(
+          tester,
+          apiKey: '',
+          client: MockClient((_) async => fail('no phone request')),
+          connection: HostConnection(client: host, isLocal: true),
+          extra: [companionModeProvider.overrideWith(() => _ChosenMode(CompanionMode.light))],
+          events: (up) => events = up,
+        );
+        final l10n = L10n.of(tester.element(find.byType(CompanionPage)));
+        events.onProbe!(bareProbe);
+        await _settle(tester);
+        await tester.tap(find.byIcon(AppIcons.more));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.companionMenuAdapt));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.companionAdaptRun));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.companionAdaptNoKey), findsOneWidget);
+        expect(find.text(l10n.companionAdaptCreate), findsNothing);
+        expect(await companionAdaptConsented(), isFalse);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
+      testWidgets('manual fitting opens a first full room only after confirmation, without a phone key', (tester) async {
+        tester.view.physicalSize = const Size(1080, 3200);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final peer = (await tester.runAsync(NotesPeer.open))!;
+        final host = CompanionSessionPeer(peer.connection);
+        addTearDown(() async {
+          await tester.runAsync(host.closeAll);
+          await tester.runAsync(peer.close);
+        });
+        peer.hostModel.model = () => MockClient((_) async => _reply2(words: adapterAnswer('')));
+        peer.respond = (request, body) async {
+          final value = switch (request.uri.path) {
+            '/api/agentPresets/list' => {'presets': [{'id': companionPresetId}]},
+            '/api/agentPresets/select' => companionPresetId,
+            _ => null,
+          };
+          if (value == null) {
+            await NotesPeer.json(request, {'error': {'code': 'gateway/not-found'}}, status: 404);
+          } else {
+            await NotesPeer.json(request, {
+              'type': 'server-response', 'rpcId': body!['rpcId'], 'result': {'ok': true, 'value': value},
+            });
+          }
+        };
+        late CompanionStageEvents events;
+        final commands = await openLight(
+          tester,
+          apiKey: '',
+          client: MockClient((_) async => fail('no phone fallback')),
+          connection: HostConnection(client: host, isLocal: true),
+          extra: [companionModeProvider.overrideWith(_MapsFullMode.new), sessionsProvider.overrideWith(_RestartLogSessions.new)],
+          events: (up) => events = up,
+        );
+        final context = tester.element(find.byType(CompanionPage));
+        final l10n = L10n.of(context);
+        final allocation = ProviderScope.containerOf(context).read(sessionsProvider.notifier) as _RestartLogSessions;
+        commands.clear();
+        events.onProbe!(bareProbe);
+        await _settle(tester);
+        expect(allocation.created, 0);
+        expect(find.text(l10n.companionAdaptCreate), findsNothing);
+        for (final accept in [false, true]) {
+          await tester.tap(find.byIcon(AppIcons.more));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.companionMenuAdapt));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.companionAdaptRun));
+          await tester.pumpAndSettle();
+          expect(find.text(l10n.companionAdaptNewRoom), findsOneWidget);
+          expect(peer.hostModel.requests, isEmpty);
+          expect(allocation.created, 0);
+          await tester.tap(find.text(accept ? l10n.companionAdaptCreate : l10n.commonCancel));
+          await tester.pumpAndSettle();
+          if (!accept) expect(await companionAdaptConsented(), isFalse);
+        }
+        await _until2(tester, () => commands.any((c) => c.$1 == 'adapter'));
+        expect(allocation.created, 1);
+        expect(peer.hostModel.requests.single['sessionId'], 'screen-room-1');
+        expect(host.prompts, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
       for (final (status, code) in [
         (200, 'success'),
+        (401, 'INVALID_CREDENTIAL'),
         (429, 'RATE_LIMIT'),
         (409, 'companion/auxiliary-busy'),
         (413, 'companion/too-large'),
@@ -9101,7 +9197,9 @@ void main() {
               await NotesPeer.json(request, {}, status: 404);
               return;
             }
-            if (request.method == 'GET' && status != 429) {
+            if (request.method == 'GET' && status == 401) {
+              await NotesPeer.json(request, {...peer.hostModel.capability, 'provider': 'custom', 'model': 'fixture'});
+            } else if (request.method == 'GET' && status != 429) {
               await peer.hostModel.serve(request, body);
             } else {
               await NotesPeer.json(request, {
@@ -9139,12 +9237,15 @@ void main() {
             expect(peer.hostModel.requests.single['sessionId'], _BoundSessions.id);
             expect(await companionAdaptConsented(), isTrue);
           } else {
-            final message = status == 413
-                ? l10n.companionAdaptFailed(l10n.companionAdaptTooLarge)
-                : l10n.companionLightBusy;
+            final message = switch (status) {
+              401 => l10n.companionAdaptModelRejected,
+              413 => l10n.companionAdaptFailed(l10n.companionAdaptTooLarge),
+              _ => l10n.companionLightBusy,
+            };
             await _until2(tester, () => find.text(message).evaluate().isNotEmpty);
             final posts = peer.calls.where((call) => call.uri.path == hostAgentPath && call.method == 'POST');
             expect(posts, hasLength(status == 429 ? 0 : 1));
+            if (status == 401) expect(posts.single.body!['provider'], 'custom');
             expect(await companionAdaptTried(bareProbe.moc), status != 429);
             expect(commands.where((c) => c.$1 == 'adapter'), isEmpty);
           }

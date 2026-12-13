@@ -6870,7 +6870,16 @@ class L10nZh extends L10n {
   String get companionAdaptUndone => '好，换回原来的样子了。';
 
   @override
-  String get companionAdaptNoKey => '要用你的模型帮我适配，先在设置里填上 API Key，或打开一个可用的会话。';
+  String get companionAdaptNoKey => '轻量模式需要 DeepSeek API Key。要用第三方模型，请连接引擎，在「对话方式」里切到「完整」后再适配。';
+
+  @override
+  String get companionAdaptNewRoom => '这个角色还没有小屋会话。要新建会话，用引擎的默认模型适配吗？支持第三方模型，费用由所选服务商收取。';
+
+  @override
+  String get companionAdaptCreate => '新建并适配';
+
+  @override
+  String get companionAdaptModelRejected => '小屋会话的模型无法完成这次适配。请检查「她的模型」和对应服务商的配置。';
 
   @override
   String companionAdaptFailed(String reason) {

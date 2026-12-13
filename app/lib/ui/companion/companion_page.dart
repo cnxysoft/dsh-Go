@@ -1545,6 +1545,40 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     }
   }
 
+  Future<CompanionMemoryTransport?> _fitRoute(_AdaptTarget target, {required bool automatic}) async {
+    final l10n = context.l10n;
+    final resolve = ref.read(companionSocialRouteProvider);
+    final route = await resolve();
+    if (!_ownsAdapt(target) || automatic || route.configured || _light || _sessionId != null) return route;
+
+    // Only an explicit choice may open a room. Discovery, imports and porch visits stay read-only.
+    final room = _currentRoom();
+    final scope = ref.read(modelSelectionScopeProvider);
+    bool current() => _ownsAdapt(target) && room() && !_light && identical(scope, ref.read(modelSelectionScopeProvider));
+    final create = await _confirm(
+      l10n.companionMenuAdapt,
+      l10n.companionAdaptNewRoom,
+      confirm: l10n.companionAdaptCreate,
+    );
+    if (!create || !current()) return null;
+    final memory = await _attachment.openMemory();
+    if (!current()) return null;
+    final archive = memory.store.archive;
+    final binding = await ref.read(companionSessionsProvider.notifier).createForFitting(
+      target.key,
+      memoryArchiveId: memory.store.archiveId,
+      memoryControlRevision: archive['control_revision']! as int,
+      memoryHistoryAfterSeq: archive['history_after_seq']! as int,
+    );
+    if (!current()) return null;
+    final selected = await resolve();
+    if (!current()) return null;
+    if (selected is! CompanionHostMemoryTransport || selected.capability.sessionId != binding.sessionId) {
+      throw const CompanionHostError(CompanionHostFailure.unavailable);
+    }
+    return selected;
+  }
+
   /// [note]: what the person said is off, for another go.
   Future<void> _adapt(_AdaptTarget target, {String? note, bool automatic = false, String? accepted}) async {
     if (!_ownsAdapt(target) || target.busy) return;
@@ -1562,19 +1596,20 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         if (!await companionAdaptAuto()) return;
         fingerprint = await companionMocFingerprint(pack, probe) ?? probe.moc;
         if (await companionAdaptTried(fingerprint)) return;
-      } else {
-        if (accepted != null) await companionAdaptMarkTried(accepted);
-        await companionAdaptSetConsented(true);
       }
       if (!_ownsAdapt(target)) return;
-      // Discovery sends no model data. A Host session needs no phone key.
-      final route = await ref.read(companionSocialRouteProvider)();
-      if (!_ownsAdapt(target)) return;
+      final route = await _fitRoute(target, automatic: automatic);
+      if (!_ownsAdapt(target) || route == null) return;
       final host = route is CompanionHostMemoryTransport ? route : null;
       final key = host == null ? ref.read(settingsProvider).apiKey.trim() : '';
       if (!route.configured || (host == null && key.isEmpty)) {
-        if (!automatic) _say(l10n.companionAdaptNoKey);
+        if (!automatic) _say(_light ? l10n.companionAdaptNoKey : l10n.companionAdaptModelRejected);
         return;
+      }
+      if (!automatic) {
+        if (accepted != null) await companionAdaptMarkTried(accepted);
+        await companionAdaptSetConsented(true);
+        if (!_ownsAdapt(target)) return;
       }
       if (fingerprint != null) {
         final consented = await companionAdaptConsented();
@@ -1670,7 +1705,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         CompanionAuxiliaryError(:final code, :final httpStatus)
             when companionHostFailure(code, httpStatus: httpStatus) == CompanionHostFailure.busy =>
           l10n.companionLightBusy,
-        CompanionAuxiliaryError(configuration: true) => l10n.companionAdaptNoKey,
+        CompanionAuxiliaryError(configuration: true) => l10n.companionAdaptModelRejected,
         CompanionAdaptError(reason: 'too-large') => l10n.companionAdaptFailed(l10n.companionAdaptTooLarge),
         CompanionAdaptError(reason: 'empty') => l10n.companionAdaptFailed(l10n.companionAdaptEmpty),
         CompanionAdaptError(reason: 'truncated') => l10n.companionAdaptFailed(l10n.companionAdaptTruncated),
