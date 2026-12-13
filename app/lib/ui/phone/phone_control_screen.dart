@@ -409,12 +409,21 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
           ),
         if (status.taskInterruption.visible) ...[
           const SizedBox(height: 12),
-          PhoneTaskInterruptionCard(
-            interruption: status.taskInterruption,
-            ready: ready,
-            busy: _interruptionBusy,
-            onAction: () => _taskInterruptionAction(status.taskInterruption.batchToken),
-          ),
+          // An earlier process's records are only a hint; storage states still refuse calls.
+          if (status.taskInterruption.state == 'ready')
+            _InterruptionNote(
+              status.taskInterruption,
+              onAcknowledge: !ready || _interruptionBusy
+                  ? null
+                  : () => _taskInterruptionAction(status.taskInterruption.batchToken),
+            )
+          else
+            PhoneTaskInterruptionCard(
+              interruption: status.taskInterruption,
+              ready: ready,
+              busy: _interruptionBusy,
+              onAction: () => _taskInterruptionAction(status.taskInterruption.batchToken),
+            ),
         ],
         if (task.active) ...[
           const SizedBox(height: 12),
@@ -1021,6 +1030,48 @@ class _BlockerNote extends ConsumerWidget {
         text: l10n.phoneControlRemoteHint(hostName ?? l10n.commonRemoteHost),
       ),
     };
+  }
+}
+
+/// The last task an earlier App process could not finish: when, which tool and what it was
+/// doing, so the person can check that app before clearing the record.
+class _InterruptionNote extends ConsumerWidget {
+  const _InterruptionNote(this.interruption, {required this.onAcknowledge});
+
+  final PhoneTaskInterruption interruption;
+  final VoidCallback? onAcknowledge;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final local = MaterialLocalizations.of(context);
+    final at = interruption.lastAt;
+    final summary = [
+      if (at != null) '${local.formatShortMonthDay(at)} ${local.formatTimeOfDay(TimeOfDay.fromDateTime(at))}',
+      if (interruption.lastTool.isEmpty) l10n.phoneInterruptionUnknownAction else interruption.lastTool,
+      if (interruption.lastDetail.isNotEmpty) interruption.lastDetail,
+    ].join(' · ');
+    final details = interruption.details.take(3);
+    final chinese = l10n.localeName.startsWith('zh');
+    return PhoneNote(
+      key: const ValueKey('phone-task-interruption'),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      icon: AppIcons.paused,
+      title: l10n.phoneInterruptionNoticeTitle,
+      text: [
+        if (at != null || details.isEmpty) summary,
+        l10n.phoneInterruptionHint(interruption.count),
+        if (details.isNotEmpty) ...[
+          l10n.phoneInterruptionDetailsHeading,
+          for (final item in details) '• ${formatInterruptionDetail(ref, item, chinese: chinese)}',
+        ],
+      ].join('\n'),
+      action: FixButton(
+        key: const ValueKey('phone-task-interruption-action'),
+        label: l10n.phoneInterruptionAcknowledge,
+        onPressed: onAcknowledge,
+      ),
+    );
   }
 }
 

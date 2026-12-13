@@ -199,6 +199,55 @@ void main() {
     });
   }
 
+  test('mail retry time accepts zero while signed requests keep using the wall clock', () async {
+    var retryNow = 0;
+    var wall = DateTime.utc(2026, 12, 11, 12);
+    final times = <int>[];
+    final api = SocialClient(
+      origin: origin,
+      now: () => wall,
+      retryNowMilliseconds: () => retryNow,
+      httpClient: MockClient((request) async {
+        if (request.method == 'POST') {
+          return http.Response('{"error":"rate_limited"}', 429, headers: {'retry-after': '60'});
+        }
+        times.add(int.parse(request.headers['X-Fish-Time']!));
+        return http.Response('{"frames":[]}', 200);
+      }),
+    );
+    await expectLater(api.postMail(self.fishId, Uint8List(1)), throwsA(isA<SocialClientException>()));
+    expect(api.mailCoolingDown, isTrue);
+    wall = wall.add(const Duration(days: 1));
+    await api.fetchMail(self);
+    expect(times, [wall.millisecondsSinceEpoch]);
+    retryNow = 59999;
+    expect(api.mailCoolingDown, isTrue);
+    retryNow = 60000;
+    expect(api.mailCoolingDown, isFalse);
+  });
+
+  test('a failed mail retry clock releases a pause and preserves the HTTP error', () async {
+    var retryNow = 0;
+    final api = SocialClient(
+      origin: origin,
+      retryNowMilliseconds: () => retryNow,
+      httpClient: MockClient(
+        (_) async => http.Response('{"error":"rate_limited"}', 429, headers: {'retry-after': '60'}),
+      ),
+    );
+    final rejected = throwsA(
+      isA<SocialClientException>()
+          .having((error) => error.code, 'code', 'rate_limited')
+          .having((error) => error.failure, 'failure', SocialFailure.rateLimited),
+    );
+    await expectLater(api.postMail(self.fishId, Uint8List(1)), rejected);
+    expect(api.mailCoolingDown, isTrue);
+    retryNow = -1;
+    expect(api.mailCoolingDown, isFalse);
+    await expectLater(api.postMail(self.fishId, Uint8List(1)), rejected);
+    expect(api.mailCoolingDown, isFalse);
+  });
+
   test('only the sending quota holds back later letters, not one full mailbox', () async {
     for (final (code, cooling) in [('mailbox_full', false), ('rate_limited', true)]) {
       final api = client((_) async => http.Response(jsonEncode({'error': code}), 429, headers: {'retry-after': '300'}));

@@ -543,7 +543,8 @@ class PhoneTaskInterruptionDetail {
 
   static PhoneTaskInterruptionDetail? parse(Object? raw) {
     if (raw is! Map) return null;
-    final startedAt = raw['startedAt'] is int && (raw['startedAt'] as int) > 0 ? raw['startedAt'] as int : null;
+    final stamp = raw['startedAt'];
+    final startedAt = stamp is int && stamp > 0 && stamp <= 8640000000000000 ? stamp : null;
     final tool = raw['tool'] is String && (raw['tool'] as String).trim().isNotEmpty ? raw['tool'] as String : null;
     final summary = raw['summary'] is String && (raw['summary'] as String).trim().isNotEmpty
         ? raw['summary'] as String
@@ -558,6 +559,7 @@ class PhoneTaskInterruptionDetail {
 
 /// Snapshot of the native phone-control module (`status` / status events).
 /// Logical interruption only; never an active task or a physical cleanup receipt.
+/// Records of an earlier App process are a hint and never refuse phone calls.
 class PhoneTaskInterruption {
   const PhoneTaskInterruption({
     this.state = 'ready',
@@ -565,12 +567,20 @@ class PhoneTaskInterruption {
     this.batchToken,
     this.error,
     this.details = const [],
+    this.lastTool = '',
+    this.lastDetail = '',
+    this.lastAt,
   });
   final String state;
   final int count;
   final String? batchToken;
   final String? error;
   final List<PhoneTaskInterruptionDetail> details;
+
+  /// The newest interrupted task's last action. Records written by 1.9.0 carry only [lastAt].
+  final String lastTool;
+  final String lastDetail;
+  final DateTime? lastAt;
   bool get visible => state != 'ready' || count > 0;
   bool get canAcknowledge => batchToken != null && (state == 'corrupt' || state == 'ready' && count > 0);
 
@@ -597,15 +607,25 @@ class PhoneTaskInterruption {
       return invalid;
     }
     final rawDetails = raw['details'];
-    final details = rawDetails is List
+    final details = state == 'ready' && count > 0 && rawDetails is List
         ? rawDetails.map(PhoneTaskInterruptionDetail.parse).whereType<PhoneTaskInterruptionDetail>().toList(growable: false)
         : const <PhoneTaskInterruptionDetail>[];
+    final last = switch (raw['last']) {
+      {'tool': final String tool, 'detail': final String detail, 'at': final int at}
+          // DateTime throws past ±8.64e15 ms; a bad stamp drops only the summary.
+          when state == 'ready' && count > 0 && at > 0 && at <= 8640000000000000 =>
+        (tool, detail, DateTime.fromMillisecondsSinceEpoch(at)),
+      _ => null,
+    };
     return PhoneTaskInterruption(
       state: state,
       count: count,
       batchToken: token as String?,
       error: error as String?,
       details: details,
+      lastTool: last?.$1 ?? '',
+      lastDetail: last?.$2 ?? '',
+      lastAt: last?.$3,
     );
   }
 }

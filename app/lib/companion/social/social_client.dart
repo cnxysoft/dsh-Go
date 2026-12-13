@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../whale_island/whale_island_client.dart';
+import '../companion_elapsed_clock.dart';
 import 'social_card_codec.dart';
 import 'social_identity.dart';
 import 'social_mail.dart';
@@ -28,18 +29,30 @@ class SocialClient {
     required this.httpClient,
     this.codec = const SocialCardCodec(),
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+    int Function()? retryNowMilliseconds,
+  }) : _now = now ?? DateTime.now,
+       _retryNowMilliseconds = retryNowMilliseconds ?? _defaultRetryClock(now ?? DateTime.now);
 
   final Uri origin;
   final http.Client httpClient;
   final SocialCardCodec codec;
   final DateTime Function() _now;
+  final int Function() _retryNowMilliseconds;
   int? _lastSignatureTime;
-  DateTime? _mailRetryAt;
+  int? _mailRetryAtMs;
 
   bool get mailCoolingDown {
-    final until = _mailRetryAt;
-    return until != null && _now().isBefore(until);
+    final until = _mailRetryAtMs;
+    if (until == null) return false;
+    final now = _retryNowMilliseconds();
+    return now != -1 && now < until;
+  }
+
+  static int Function() _defaultRetryClock(DateTime Function() now) {
+    // Android BOOTTIME includes deep sleep and ignores wall-clock corrections.
+    // Other platforms retain the existing wall-clock behavior.
+    if (Platform.isAndroid) return CompanionElapsedClock().readMilliseconds;
+    return () => now().millisecondsSinceEpoch;
   }
 
   static String _fishPath(String fishId) {
@@ -155,9 +168,12 @@ class SocialClient {
   void _rememberMailRetryAfter(http.Response response) {
     final seconds = int.tryParse(response.headers['retry-after'] ?? '', radix: 10);
     if (seconds == null || seconds <= 0) return;
-    // The relay never asks for more than an hour.
-    final until = _now().add(Duration(seconds: seconds > 3600 ? 3600 : seconds));
-    if (_mailRetryAt == null || until.isAfter(_mailRetryAt!)) _mailRetryAt = until;
+    final now = _retryNowMilliseconds();
+    // An unavailable native clock ignores the hint, not the HTTP failure.
+    if (now == -1) return;
+    // Cap each relay hint at one hour.
+    final until = now + Duration(seconds: seconds > 3600 ? 3600 : seconds).inMilliseconds;
+    if (_mailRetryAtMs == null || until > _mailRetryAtMs!) _mailRetryAtMs = until;
   }
 
   Future<http.Response> _request(

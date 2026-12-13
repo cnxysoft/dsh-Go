@@ -162,6 +162,7 @@ test('dsh-llm-pi-ai toPiAssistant caches frozen valid messages and never caches 
           provider: 'openai',
           model: 'gpt-5.4',
           stopReason: 'toolUse',
+          prefixDigest: 'synthetic-prefix',
         }),
         blocks: Object.freeze([
           Object.freeze({ type: 'text', textSignature: '{"v":1,"id":"msg_1"}' }),
@@ -172,7 +173,9 @@ test('dsh-llm-pi-ai toPiAssistant caches frozen valid messages and never caches 
   });
 
   const a1 = toPiAssistant(frozenMsg);
-  const a2 = toPiAssistant(frozenMsg);
+  const digests = new WeakMap();
+  const a2 = toPiAssistant(frozenMsg, undefined, digests);
+  assert.equal(digests.get(a2), 'synthetic-prefix');
   assert.equal(a1, a2);
   assert.equal(Object.isFrozen(a1), true);
   assert.equal(Object.isFrozen(a1.content), true);

@@ -1,0 +1,65 @@
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -943,6 +943,7 @@
+ 		}
+ 		phase.turn = turn;
+ 		let turnEnds = null;
++		let phonePromptId; // Correlation only, never proof of local origin.
+ 		let target = "next-turn";
+ 		try {
+ 			while (true) {
+@@ -975 +976,5 @@ var ReactLoopAgent = class {
+-					const stepEnd = await this.step(decision);
++					if (decision.messages.length) {
++						const source = step === 1 && decision.messages.length === 1 ? decision.messages[0].source : undefined;
++						phonePromptId = source?.kind === "user" && typeof source.rpcId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(source.rpcId) && source.rpcId.length === 36 ? source.rpcId : undefined;
++					}
++					const stepEnd = await this.step(decision, phonePromptId);
+@@ -1038,7 +1043,7 @@
+ 		phase.step = 0;
+ 		return true;
+ 	}
+-	async step(decision) {
++	async step(decision, phonePromptId) {
+ 		/* v8 ignore next -- private callers establish the running phase before executing a step */
+ 		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": step outside running phase`);
+ 		const { turn, step, abort: { signal } } = this.phase;
+@@ -1167,6 +1172,7 @@
+ 						calls: toolCalls,
+ 						signal,
+ 						agent: this,
++						...(phonePromptId === undefined ? {} : { phonePromptId }),
+ 						log: {
+ 							turn,
+ 							step
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
+@@ -929,6 +929,6 @@ async function executeToolBatch(input, pipeline) {
+ 				});
+ 			});
+ 		}
+-		phoneCaller = Object.freeze({ sessionId: agent.session.id, runId: `${epoch}:${input.log.turn}` });
++		phoneCaller = Object.freeze({ sessionId: agent.session.id, runId: `${epoch}:${input.log.turn}`, ...(input.phonePromptId === undefined ? {} : { promptRequestId: input.phonePromptId }) });
+ 	}
+ 	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/registry.d.ts
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/registry.d.ts
+@@ -48,6 +48,8 @@
+ }
+ /** Raw model calls, with optional Agent ownership and model-step logging. */
+ export interface ToolBatchInput {
++    /** Host correlation only; not a permission or a client identity. */
++    readonly phonePromptId?: string;
+     readonly calls: readonly ToolCallBlock[];
+     readonly signal: AbortSignal;
+     /**
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
+@@ -246,6 +246,7 @@
+     readonly phoneCaller?: Readonly<{
+         sessionId: string;
+         runId: string;
++        promptRequestId?: string;
+         /** Durable tool/call sequence of a direct phone task; absent for nested calls. */
+         dispatchSeq?: number;
+     }>;

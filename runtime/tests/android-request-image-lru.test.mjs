@@ -50,6 +50,7 @@ test('LocalAttachmentStore requestVersion caches verified images with LRU evicti
     object: () => ({}),
     string: () => ({}),
     number: () => ({
+      min: () => ({ max: () => ({ default: () => ({}) }) }),
       step: () => ({
         min: () => ({
           default: () => ({}),
@@ -87,7 +88,7 @@ test('LocalAttachmentStore requestVersion caches verified images with LRU evicti
     (...parts) => parts.join('/'),
     () => '/tmp/cache',
     err => (err instanceof Error ? err : new Error(String(err))),
-    (ref, target) => `sha256:${ref.attachmentId}:${target.width}x${target.height}:${target.maxBytes}`,
+    (ref, target) => `sha256:${ref.attachmentId}:${target.width}x${target.height}:${target.maxImageBytes}:${target.imageTargetBytes}`,
     async (_cacheRoot, stored, target) => {
       readRequestCalls++;
       if (failNextRequest) {
@@ -95,7 +96,7 @@ test('LocalAttachmentStore requestVersion caches verified images with LRU evicti
         throw new Error('transient decode failure');
       }
       return {
-        variantId: `sha256:${stored.ref.attachmentId}:${target.width}x${target.height}:${target.maxBytes}`,
+        variantId: `sha256:${stored.ref.attachmentId}:${target.width}x${target.height}:${target.maxImageBytes}:${target.imageTargetBytes}`,
         attachment: stored.ref,
         data: stored.data,
         mediaType: 'image/jpeg',
@@ -127,7 +128,7 @@ test('LocalAttachmentStore requestVersion caches verified images with LRU evicti
   );
 
   const store = new LocalAttachmentStore({}, { dshHome: '/tmp/dsh-home' });
-  const target = { width: 1600, height: 900, maxBytes: 1024 * 1024 };
+  const target = { width: 1600, height: 900, maxImageBytes: 1024 * 1024, imageTargetBytes: 1024 * 1024 };
   const ref1 = Object.freeze({
     attachmentId: 'sha256:' + 'a'.repeat(64),
     mediaType: 'image/png',

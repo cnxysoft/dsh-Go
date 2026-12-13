@@ -1,0 +1,56 @@
+# DeepCode P1 request previews on Android. The transform version is part of the persisted variant key.
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -776,5 +776,5 @@
+ /** Deterministic cached image versions for model requests. */
+ /** Transform version included in every cache and upload-index identity. */
+-const REQUEST_IMAGE_TRANSFORM_VERSION = "request-image-v7";
++const REQUEST_IMAGE_TRANSFORM_VERSION = "request-image-android-p2";
+ function digest(value) {
+ 	return createHash("sha256").update(value).digest("hex");
+@@ -837,10 +837,4 @@
+ }
+ async function createRequestImage(attachment, target, hasAlpha, policy, signal) {
+-	if (target.width >= attachment.ref.width && target.height >= attachment.ref.height && attachment.data.byteLength <= target.imageTargetBytes) return {
+-		data: attachment.data,
+-		mediaType: attachment.ref.mediaType,
+-		width: attachment.ref.width,
+-		height: attachment.ref.height
+-	};
+ 	const source = attachment.ref;
+ 	let dimensions = longEdgeDimensions(source.width, source.height, source.width >= source.height ? target.width : target.height);
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -224,5 +224,5 @@
+ * to every request image so the image count never changes a projection.
+ */
+-const REQUEST_IMAGE_MAX_DIMENSION = 4096;
++const REQUEST_IMAGE_MAX_DIMENSION = 1600;
+ /**
+ * Resolve the encoded-byte target one DeepSeek model route applies to every request image.
+@@ -247,7 +247,7 @@
+ 	const projected = budget === void 0 ? deepSeekRequestImageDimensions(source.width, source.height) : requestImageDimensions(source.width, source.height, budget);
+ 	return {
+-		...Math.max(projected.width, projected.height) > 4096 ? longEdgeDimensions(source.width, source.height, REQUEST_IMAGE_MAX_DIMENSION) : projected,
+-		maxImageBytes: MAX_IMAGE_BYTES,
+-		imageTargetBytes: resolveRequestImageTargetBytes(model)
++		...Math.max(projected.width, projected.height) > REQUEST_IMAGE_MAX_DIMENSION ? longEdgeDimensions(source.width, source.height, REQUEST_IMAGE_MAX_DIMENSION) : projected,
++		maxImageBytes: Math.min(MAX_IMAGE_BYTES, 1024 * 1024),
++		imageTargetBytes: Math.min(resolveRequestImageTargetBytes(model), 1024 * 1024)
+ 	};
+ }
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1444,8 +1444,9 @@
+ */
+ function requestImageTarget(ref, budget) {
++	const maxImageBytes = Math.min(budget.maxImageBytes, 1024 * 1024);
+ 	return {
+-		...requestImageDimensions(ref.width, ref.height, budget.maxPixels, budget.maxWidth, budget.maxHeight),
+-		maxImageBytes: budget.maxImageBytes,
+-		imageTargetBytes: budget.maxImageBytes
++		...requestImageDimensions(ref.width, ref.height, budget.maxPixels, Math.min(budget.maxWidth ?? 1600, 1600), Math.min(budget.maxHeight ?? 1600, 1600)),
++		maxImageBytes,
++		imageTargetBytes: maxImageBytes
+ 	};
+ }

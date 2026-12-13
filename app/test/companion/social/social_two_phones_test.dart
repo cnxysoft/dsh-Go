@@ -812,6 +812,7 @@ class _Phone {
             httpClient: httpClient,
             codec: codec,
             now: () => worker.now,
+            retryNowMilliseconds: () => worker.elapsed.inMilliseconds,
           );
         }),
         socialNowProvider.overrideWithValue(() => currentTime?.call() ?? worker.now),
@@ -2532,6 +2533,46 @@ void main() {
     expect(hostMemory.captures, 0);
     expect(guest.state.postcards, hasLength(1));
   });
+
+  for (final forward in [false, true]) {
+    test('mail backoff follows elapsed time when the wall clock jumps ${forward ? 'forward' : 'backward'}', () async {
+      await pair();
+      final hostId = host.id;
+      final store = await phoneStore(guest);
+      var posts = 0;
+      worker.beforeRequest = (request) async {
+        if (request.method == 'POST' && request.url.path == '/api/fish/v1/$hostId/mail') posts++;
+      };
+      addTearDown(() => worker.beforeRequest = null);
+      worker.rejectedMailStatus[hostId] = 429;
+      worker.mailRetryAfter[hostId] = '60';
+      const greeting = '校好时间以后，茶还留在窗边。';
+      await guest.actions.publishCard(guest.state.card!.copyWith(greetingLine: greeting));
+      expect(posts, 1);
+      final pendingId = store.pendingMail().single.id;
+      worker.rejectedMailStatus.remove(hostId);
+
+      // Correct the calendar without advancing the already existing elapsed clock.
+      worker.now = forward
+          ? worker.now.add(const Duration(days: 1))
+          : worker.now.subtract(const Duration(days: 1));
+      await guest.actions.sync();
+      expect(posts, 1, reason: 'A wall-clock jump must not end the sending pause.');
+      expect(store.pendingMail().map((mail) => mail.id), [pendingId]);
+      worker.advance(const Duration(seconds: 59));
+      await guest.actions.sync();
+      expect(posts, 1);
+      expect(store.pendingMail().map((mail) => mail.id), [pendingId]);
+
+      worker.advance(const Duration(seconds: 1));
+      await guest.actions.sync();
+      expect(posts, 2, reason: 'The queued card must leave after sixty elapsed seconds.');
+      expect(store.pendingMail(), isEmpty);
+      expect(worker.mail[hostId], hasLength(1));
+      await host.actions.sync();
+      expect(host.state.neighbors.single.card.greetingLine, greeting);
+    });
+  }
 
   test('Retry-After pauses all queued mail while inbox reads and acknowledgements continue', () async {
     await pair();
