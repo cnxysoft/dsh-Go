@@ -135,6 +135,55 @@ for (const [name, before, kind, early] of [
   });
 }
 
+integration('custom OpenCode Responses fitting supplies routing without exposing the room or turning it into chat', async t => {
+  const provider = 'OpenCode', model = 'deepseek-v4.1-flash';
+  const f = await fixture(t, { async configureLlm({ ctx, engine }) {
+    const plugin = await engine.load('dsh-llm-pi-ai');
+    ctx.provide('credentials', { resolve: async () => ({ value: 'local-test-credential' }) });
+    const profile = { api: 'openai-responses', baseURL: 'https://opencode.ai/zen/go/v1',
+      apiKeyEnv: 'FIXTURE_ROUTING', models: [{ id: model, input: ['text'], contextWindow: 65536, maxTokens: 8192 }] };
+    plugin.apply(ctx, plugin.Config({ providers: { [provider]: profile,
+      explicit: { ...profile, headers: { 'X-OpenCode-Session': 'user-route' } },
+      unrelated: { ...profile, baseURL: 'https://opencode.ai.example.invalid/v1' } } }));
+  } });
+  const posts = [];
+  // Intercept every fetch in this fixture; never contact the public service.
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input.url ?? input), headers = new Headers(init.headers);
+    const routing = headers.get('x-opencode-session');
+    posts.push({ url, routing, body: JSON.parse(init.body) });
+    if (url.hostname === 'opencode.ai' && !routing) return Response.json({ error: { message: 'Missing session ID' } }, { status: 400 });
+    const item = { id: 'msg-fit', type: 'message', role: 'assistant', status: 'completed',
+      content: [{ type: 'output_text', text: '{"adapter":1}', annotations: [] }] };
+    const response = { id: 'resp-fit', object: 'response', model, status: 'completed', output: [item],
+      usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 } };
+    return new Response(`data: ${JSON.stringify({ type: 'response.completed', response })}\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const { agent: other } = await f.createAgent('SECOND_ROOM');
+  const cases = [[f.agent, provider], [f.agent, provider], [other, provider], [f.agent, 'explicit'], [f.agent, 'unrelated']];
+  for (const [index, [agent, selected]] of cases.entries()) {
+    agent.model.select({ provider: selected, model });
+    const result = await f.http('POST', { ...f.body, sessionId: agent.id, provider: selected, model, kind: 'followup',
+      requestId: `adapt-${index}`, maxTokens: 3000, input: '{"schema":"dsh-go/companion-adapt-request"}' });
+    const finish = result.body.at(-1);
+    assert.equal(finish.terminal, 'complete', JSON.stringify(finish.error));
+    assert.equal(finish.dispatched, null);
+    assert.equal(posts.length, index + 1);
+    const post = posts[index];
+    assert.match(post.url.pathname, /\/responses$/);
+    assert.equal(post.body.model, model);
+    assert.equal(post.body.tools, undefined);
+    assert.equal(post.body.prompt_cache_key, undefined);
+    assert(!JSON.stringify(post).includes(agent.id));
+  }
+  assert.ok(posts[0].routing);
+  assert.equal(posts[0].routing, posts[1].routing);
+  assert.notEqual(posts[0].routing, posts[2].routing);
+  assert.equal(posts[3].routing, 'user-route');
+  assert.equal(posts[4].routing, null);
+});
+
 for (const shape of ['delta', 'terminal', 'refusal', 'partial', 'split terminal', 'split stream', 'mixed terminal', 'conflicting summary']) {
   integration(`OpenAI Responses screen wording across ${shape} delivery`, async t => {
     const provider = 'COMPANION_RESPONSES', id = 'screen-model';

@@ -478,7 +478,23 @@
   "companionAdaptNoKey": "轻量模式需要 DeepSeek API Key。要用第三方模型，请连接引擎，在「对话方式」里切到「完整」后再适配。",
   "companionAdaptNewRoom": "这个角色还没有小屋会话。要新建会话，用引擎的默认模型适配吗？支持第三方模型，费用由所选服务商收取。",
   "companionAdaptCreate": "新建并适配",
-  "companionAdaptModelRejected": "小屋会话的模型无法完成这次适配。请检查「她的模型」和对应服务商的配置。",
+  "companionAdaptRouteMissing": "没连上这个角色的小屋会话，请重新进入小屋。",
+  "companionAdaptModelRejected": "{route} 适配失败：{reason}",
+  "companionAdaptCredential": "引擎找不到这个服务商的凭据",
+  "companionAdaptRequestRejected": "服务商不接受这次适配的请求格式或参数",
+  "companionAdaptInvalidInput": "适配请求未通过本地或引擎校验",
+  "companionAdaptUnavailable": "当前会话的模型通道不可用，请检查「她的模型」",
+  "companionAdaptUnknown": "没有收到可用的适配结果",
+  "@companionAdaptModelRejected": {
+    "placeholders": {
+      "route": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "companionAdaptFailed": "这次没适应好（{reason}），可以在菜单的「适配这个模型」里再试一次。",
   "@companionAdaptFailed": {
     "placeholders": {

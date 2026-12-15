@@ -52,7 +52,7 @@ async function fixture(t, configure = {}) {
           if (state.completeError) throw state.completeError;
         }
         yield { type: 'usage', usage: { inputTokens: 99999, cacheReadTokens: 99999, outputTokens: 99999 } };
-        yield { type: 'finish', reason: { kind: state.finishKind ?? 'stop' } };
+        yield { type: 'finish', reason: state.failure ? { kind: 'error', failure: state.failure } : { kind: state.finishKind ?? 'stop' } };
       } };
     },
   };
@@ -191,6 +191,24 @@ test('generic selected provider is sent once through its adapter and finishes wi
   f.state.streamError = Object.assign(new Error('synthetic'), { code: 'MISSING_CREDENTIAL' });
   const uncertain = await f.post({ requestId: 'generic-error' });
   assert.equal(uncertain.body.at(-1).dispatched, null);
+});
+
+test('third-party fitting retains the adapter HTTP failure without provider text or a dispatch claim', async t => {
+  const f = await fixture(t, { generic: true, failure: { code: 'INVALID_REQUEST', status: 400, message: 'private detail' } });
+  const fit = { kind: 'followup', maxTokens: 3000, input: '{"schema":"dsh-go/companion-adapt-request"}' };
+  const result = await f.post(fit), last = result.body.at(-1);
+  assert.equal(last.httpStatus, 400);
+  assert.equal(last.usage.http_status, 400);
+  assert.equal(last.dispatched, null);
+  assert.deepEqual(last.error, { code: 'INVALID_REQUEST' });
+  assert(!JSON.stringify(result.body).includes('private detail'));
+  assert.equal(f.state.invocations, 1);
+  f.state.failure = { code: 'AUTH', status: 403 };
+  const forbidden = await f.post({ ...fit, requestId: 'permission' });
+  assert.equal(forbidden.body.at(-1).httpStatus, 403);
+  f.state.failure = { code: 'AUTH', status: '403' };
+  const unknown = await f.post({ ...fit, requestId: 'unknown' });
+  assert.equal(unknown.body.at(-1).httpStatus, null);
 });
 
 test('same ID never reissues, conflicting body rejects, and restart cannot prove the old request unsent', async t => {

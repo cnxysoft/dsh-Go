@@ -12782,11 +12782,47 @@ abstract class L10n {
   /// **'新建并适配'**
   String get companionAdaptCreate;
 
+  /// No description provided for @companionAdaptRouteMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'没连上这个角色的小屋会话，请重新进入小屋。'**
+  String get companionAdaptRouteMissing;
+
   /// No description provided for @companionAdaptModelRejected.
   ///
   /// In zh, this message translates to:
-  /// **'小屋会话的模型无法完成这次适配。请检查「她的模型」和对应服务商的配置。'**
-  String get companionAdaptModelRejected;
+  /// **'{route} 适配失败：{reason}'**
+  String companionAdaptModelRejected(String route, String reason);
+
+  /// No description provided for @companionAdaptCredential.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎找不到这个服务商的凭据'**
+  String get companionAdaptCredential;
+
+  /// No description provided for @companionAdaptRequestRejected.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务商不接受这次适配的请求格式或参数'**
+  String get companionAdaptRequestRejected;
+
+  /// No description provided for @companionAdaptInvalidInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'适配请求未通过本地或引擎校验'**
+  String get companionAdaptInvalidInput;
+
+  /// No description provided for @companionAdaptUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前会话的模型通道不可用，请检查「她的模型」'**
+  String get companionAdaptUnavailable;
+
+  /// No description provided for @companionAdaptUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有收到可用的适配结果'**
+  String get companionAdaptUnknown;
 
   /// No description provided for @companionAdaptFailed.
   ///

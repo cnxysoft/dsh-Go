@@ -6879,7 +6879,27 @@ class L10nZh extends L10n {
   String get companionAdaptCreate => '新建并适配';
 
   @override
-  String get companionAdaptModelRejected => '小屋会话的模型无法完成这次适配。请检查「她的模型」和对应服务商的配置。';
+  String get companionAdaptRouteMissing => '没连上这个角色的小屋会话，请重新进入小屋。';
+
+  @override
+  String companionAdaptModelRejected(String route, String reason) {
+    return '$route 适配失败：$reason';
+  }
+
+  @override
+  String get companionAdaptCredential => '引擎找不到这个服务商的凭据';
+
+  @override
+  String get companionAdaptRequestRejected => '服务商不接受这次适配的请求格式或参数';
+
+  @override
+  String get companionAdaptInvalidInput => '适配请求未通过本地或引擎校验';
+
+  @override
+  String get companionAdaptUnavailable => '当前会话的模型通道不可用，请检查「她的模型」';
+
+  @override
+  String get companionAdaptUnknown => '没有收到可用的适配结果';
 
   @override
   String companionAdaptFailed(String reason) {

@@ -7284,8 +7284,27 @@ class L10nEn extends L10n {
   String get companionAdaptCreate => 'Create and fit';
 
   @override
-  String get companionAdaptModelRejected =>
-      'The room model could not complete this fitting. Check her model and its provider settings.';
+  String get companionAdaptRouteMissing => 'Could not connect to this character’s room session. Reopen the room.';
+
+  @override
+  String companionAdaptModelRejected(String route, String reason) {
+    return 'Fitting failed on $route: $reason';
+  }
+
+  @override
+  String get companionAdaptCredential => 'The engine cannot find credentials for this provider';
+
+  @override
+  String get companionAdaptRequestRejected => 'The provider rejected the fitting request format or parameters';
+
+  @override
+  String get companionAdaptInvalidInput => 'The app or engine could not validate the fitting request';
+
+  @override
+  String get companionAdaptUnavailable => 'The room model route is unavailable. Check her model';
+
+  @override
+  String get companionAdaptUnknown => 'No usable fitting result was received';
 
   @override
   String companionAdaptFailed(String reason) {

@@ -1,6 +1,7 @@
 import { requestAdmission } from './request-admission.js';
 // Owner-only, process-local transport. The phone owns proposals and the durable
 // budget ledger. No prompt, output, Session history or credential is persisted.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { CompanionError, fields, isObject } from './schema.js';
 import { contextId, FULL_PRESET } from './prompt-context.js';
@@ -378,6 +379,9 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       else if (finish?.kind === 'error') {
         record.terminal = 'provider_error';
         failureCode = errorCode(finish.failure);
+        // Generic adapters report failed HTTP responses on finish, not via the dispatch observer.
+        const status = finish.failure?.status;
+        if (record.httpStatus === null && Number.isInteger(status) && status >= 400 && status <= 599) record.httpStatus = status;
         const rejection = finish.failure?.[Symbol.for('dsh-go.initialAnthropicRejection')];
         if (rejection === 'rate_limit_error' || rejection === 'overloaded_error') {
           // The Messages parser verified HTTP 200 and the order of the provider's SSE frames.
@@ -435,6 +439,18 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
     }
   }
 
+  // pi-ai normally derives this header from its chat sessionId. Auxiliary calls
+  // must stay stateless: supply only OpenCode's routing header, not chat/cache state.
+  const room = new AsyncLocalStorage();
+  const removeRouting = ctx?.on?.('llm-pi-ai/request-headers', (request, headers, next) => {
+    const id = room.getStore();
+    if (id && request.sessionId === undefined && !headers.has('x-opencode-session') &&
+        URL.parse(request.baseURL)?.hostname === 'opencode.ai') {
+      headers.set('x-opencode-session', createHash('sha256').update(`dsh-go:companion:${id}`).digest('hex'));
+    }
+    return next();
+  });
+
   // These hooks cancel promptly; the synchronous physical guard remains the
   // final check if a switch/disposal happens during asynchronous preparation.
   const removeDisposed = ctx?.on?.('agent/disposed', ({ agent }) => {
@@ -471,7 +487,7 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
           const screen = path === `${ROOT}/screen`;
           const value = await readJson(req, screen ? MAX_SCREEN_BYTES : MAX_BYTES, true);
           const body = screen ? validateScreen(value) : value?.kind === 'agent' ? validateAgent(value) : validate(value);
-          await execute(req, res, body);
+          await room.run(body.sessionId, execute, req, res, body);
         } else if (path.startsWith(`${ROOT}/requests/`) && req.method === 'GET') {
           req.resume();
           const id = decodeURIComponent(path.slice(`${ROOT}/requests/`.length));
@@ -496,6 +512,8 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
     dispose() {
       closed = true;
       for (const record of receipts.values()) if (!record.finished) record.controller.abort();
+      if (typeof removeRouting === 'function') removeRouting();
+      room.disable();
       if (typeof removeDisposed === 'function') removeDisposed();
       if (typeof removeSelection === 'function') removeSelection();
     },
