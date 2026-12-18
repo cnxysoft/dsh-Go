@@ -299,6 +299,7 @@ class _AndroidShellPageState extends ConsumerState<AndroidShellPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(phoneSettingsObservingProvider);
     final l10n = context.l10n;
     final phone = ref.watch(phoneProvider);
     ref.listen(phoneProvider, (_, _) {

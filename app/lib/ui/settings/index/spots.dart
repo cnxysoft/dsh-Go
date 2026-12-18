@@ -753,6 +753,16 @@ abstract final class Spots {
     condition: SpotCondition.communityShown,
   );
 
+  // The agents the Host can run (AgentsPage); a row of the hub, not an
+  // indexed page: its rows are whatever the Host has.
+  static final agents = SettingSpot(
+    'agents',
+    page: SettingsPageId.hub,
+    group: _ai,
+    title: (l) => l.agentsTitle,
+    keywords: (l) => l.searchKwAgents,
+  );
+
   // 模型.
   static final addProvider = SettingSpot(
     'add-provider',
@@ -958,6 +968,13 @@ abstract final class Spots {
     keywords: (l) => l.searchKwPetDisplayWhen,
     androidOnly: true,
     iosToo: true,
+  );
+  static final petOverlayFade = SettingSpot(
+    'pet-overlay-fade',
+    page: SettingsPageId.pets,
+    title: (l) => l.botsPetFadeIdle,
+    keywords: (l) => l.searchKwPetFade,
+    androidOnly: true,
   );
   static final petOverlayShows = SettingSpot(
     'pet-overlay-shows',
@@ -1390,6 +1407,7 @@ final _rows = <SettingSpot>[
   Spots.language,
   Spots.askAi,
   Spots.community,
+  Spots.agents,
   Spots.addProvider,
   Spots.permissionCurrent,
   Spots.permissionDefault,
@@ -1417,6 +1435,7 @@ final _rows = <SettingSpot>[
   Spots.petQuiet,
   Spots.petOutsideApp,
   Spots.petDisplayWhen,
+  Spots.petOverlayFade,
   Spots.petOverlayShows,
   Spots.petOverlayFraming,
   Spots.petMake,

@@ -11,6 +11,7 @@ import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart' show chatProvider;
 import '../../state/quick_panel_state.dart';
 import '../common/pressable.dart';
+import '../session/agent_conversation_panel.dart';
 import '../session/conversation_overview.dart' show ConversationPanelActivity, ConversationPanelClose;
 import '../session/conversation_panel.dart';
 import '../theme/app_icons.dart';
@@ -42,11 +43,21 @@ extension DrawerDestinationLook on DrawerDestination {
 }
 
 class QuickPanel extends ConsumerWidget {
-  const QuickPanel({super.key, required this.motion, required this.onOpen, this.onClose, this.sessionId});
+  const QuickPanel({
+    super.key,
+    required this.motion,
+    required this.onOpen,
+    this.onClose,
+    this.sessionId,
+    this.agent = false,
+  });
 
   /// The conversation open behind it: the panel is about that one, the shortcuts become
   /// its foot. Null: just the shortcuts.
   final String? sessionId;
+
+  /// An external agent's conversation is open behind it instead ([AgentConversationPanel]).
+  final bool agent;
 
   /// The panel's 0 → 1 animation, for its glass ([SlidingGlass]).
   final Animation<double> motion;
@@ -81,6 +92,10 @@ class QuickPanel extends ConsumerWidget {
       child: SafeArea(
         left: false,
         child: switch (sessionId) {
+          _ when agent => ConversationPanelClose(
+            onClose: onClose,
+            child: AgentConversationPanel(onOpen: onOpen),
+          ),
           final sessionId? => _ConversationPanelHost(
             sessionId: sessionId,
             motion: motion,

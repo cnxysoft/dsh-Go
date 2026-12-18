@@ -136,6 +136,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onStart() {
+        startedCount++
         super.onStart()
         current = WeakReference(this)
         started = true
@@ -147,6 +148,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onStop() {
+        startedCount = (startedCount - 1).coerceAtLeast(0)
+        RemoteBackgroundService.onHostStopped()
         started = false
         keepScreenHeld = false
         cancelDimAndRestore()
@@ -156,9 +159,8 @@ class MainActivity : FlutterActivity() {
             keepScreenHeldFlag = false
             val protection = AndroidBackgroundProtection.get(this)
             protection.onKeepScreenChanged = null
-            RemoteBackgroundService.onHostStopped()
-            protection.setAppVisible(false)
         }
+        AndroidBackgroundProtection.get(this).setAppVisible(isStarted)
         super.onStop()
         PhoneControl.peek()?.onAppVisibilityChanged(resumed = false)
         finishAssistantYield(true)
@@ -391,8 +393,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        io.github.ccch1mneyyy.dsh_app.companion.CompanionNotices.get(this).refreshBinding()
-        io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundControl.get(applicationContext).restoreKeptChannel()
+        io.github.ccch1mneyyy.dsh_app.companion.CompanionNoticesPlugin.refreshBindingIfEnabled(this)
+        io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundControl.peek()?.let { bg ->
+            (PhoneControl.peek()?.background ?: bg).restoreKeptChannel()
+        }
         PhoneControl.peek()?.onAppVisibilityChanged(resumed = true)
         inForeground = true
         // Another app may have been changed meanwhile.
@@ -588,6 +592,13 @@ class MainActivity : FlutterActivity() {
 
         /** 设置 › 性能 › 刷新率; the Flutter side owns the stored choice. */
         private var refreshMode = "auto"
+
+        /** Number of started [MainActivity] instances (between onStart and onStop). */
+        @Volatile var startedCount = 0
+            private set
+
+        /** The activity is started (visible even while a dialog pauses it). */
+        val isStarted: Boolean get() = startedCount > 0
 
         /** The app is on screen (resumed). */
         @Volatile var inForeground = false

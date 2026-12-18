@@ -4,15 +4,17 @@ import android.content.Context
 
 /** Optional resources owned by a live local turn, never by the persisted preferences alone. Main thread only. */
 internal class AndroidBackgroundProtection private constructor(private val app: Context) {
-    private val prefs = app.getSharedPreferences("dsh_background_protection", Context.MODE_PRIVATE)
+    private val prefs by lazy { app.getSharedPreferences("dsh_background_protection", Context.MODE_PRIVATE) }
     private var appVisible = false
     private var turnRunning = false
+    private var localWorkRunning = false
     private var service: DshService? = null
     private val audio = SilentBackgroundAudio()
     private val location = ApproximateBackgroundLocation(app, { service?.setLocationForeground(it) == true }, ::refresh)
     private var audioFailed = false
     private var locationFailed = false
 
+    val isLocalWorkRunning: Boolean get() = localWorkRunning
     private val audioEnabled get() = prefs.getBoolean("audio", false)
     private val locationEnabled get() = prefs.getBoolean("location", false)
     val wakeMode: BackgroundWakeMode get() = BackgroundWakeMode.parse(prefs.getString("wake_mode", null))
@@ -96,6 +98,12 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
         onKeepScreenChanged?.invoke()
     }
 
+    /** Tracks any live local turn regardless of selected shell host so WakeLock stays held. */
+    fun setLocalWorkRunning(running: Boolean) {
+        localWorkRunning = running
+        service?.syncWakeLock()
+    }
+
     fun attach(owner: DshService) {
         service = owner
         refresh()
@@ -107,21 +115,24 @@ internal class AndroidBackgroundProtection private constructor(private val app: 
         location.stop()
         service = null
         turnRunning = false
+        localWorkRunning = false
         onKeepScreenChanged?.invoke()
     }
 
     fun refresh() {
-        if (service == null) return
+        val owner = service ?: return
         val active = turnRunning && !appVisible && RuntimeController.get(app).phase == RuntimeController.Phase.RUNNING
         if (active && audioEnabled) audioFailed = !audio.start() else audio.stop()
         if (active && locationEnabled && locationEnabledInSystem && hasBackgroundLocation()) {
             if (!location.isRegistered) locationFailed = !location.start()
         } else location.stop()
+        owner.syncWakeLock()
     }
 
     companion object {
         const val LOCATION_DISABLED = "android_background_location_services_disabled"
-        private var instance: AndroidBackgroundProtection? = null
+        @Volatile private var instance: AndroidBackgroundProtection? = null
+        fun peek(): AndroidBackgroundProtection? = instance
         fun get(context: Context): AndroidBackgroundProtection = instance
             ?: AndroidBackgroundProtection(context.applicationContext).also { instance = it }
     }
