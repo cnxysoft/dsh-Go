@@ -12,6 +12,7 @@ import '../../state/account_api.dart' show AccountProfile;
 import '../../state/app_info.dart';
 import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
+import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
@@ -160,6 +161,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
         const _AccountCard(),
         _ActiveCard(active: active),
         if (signedIn) _RelayHostsSection(onUse: (h) => unawaited(_use(h)), onOffline: _useOffline),
+        const _ComputersSection(),
         SettingsSection(
           title: l10n.remoteSshHosts,
           footer: Text(l10n.remoteSshRequirements),
@@ -325,7 +327,8 @@ class _ActiveCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    if (active.isLocal) return const SizedBox.shrink();
+    final defaultHost = ref.watch(defaultHostProvider);
+    if (active.isLocal || active == defaultHost) return const SizedBox.shrink();
     final status = ref.watch(hostLinkStatusProvider(active)).value ?? HostLinkStatus.idle;
     final view = HostStatusView.ofLink(status);
     final name = ref.watch(hostNameProvider(active)) ?? l10n.commonRemoteHost;
@@ -341,7 +344,8 @@ class _ActiveCard extends ConsumerWidget {
     void reconnect() => ref.read(remoteConnectionProvider(active).notifier).retry();
     final failed = status.phase == HostLinkPhase.failed && error != null;
     // No runtime on this phone: 本机 is nowhere to go back to.
-    final canGoLocal = ref.watch(localRuntimeProvider.select((s) => !s.status.runtimeMissing));
+    final canGoLocal =
+        defaultHost.isThisComputer || ref.watch(localRuntimeProvider.select((s) => !s.status.runtimeMissing));
     return OverviewCard(
       leading: OverviewGlyph(hostKindIcon(active.kind), tint: hostKindTint(active.kind)),
       title: Text(l10n.remoteActiveHost(name)),
@@ -365,8 +369,8 @@ class _ActiveCard extends ConsumerWidget {
       ),
       trailing: canGoLocal
           ? _EdgeTextButton(
-              label: l10n.remoteSwitchToPhone,
-              onPressed: () => ref.read(activeHostProvider.notifier).select(HostRef.local),
+              label: defaultHost.isThisComputer ? l10n.desktopThisComputer : l10n.remoteSwitchToPhone,
+              onPressed: () => ref.read(activeHostProvider.notifier).select(defaultHost),
             )
           : null,
       footer: failed
@@ -500,6 +504,138 @@ class _EdgeIconButton extends StatelessWidget {
         icon: icon,
         onPressed: onPressed,
       ),
+    );
+  }
+}
+
+/// Computers paired by their DSH Go code (no account, no SSH).
+class _ComputersSection extends ConsumerWidget {
+  const _ComputersSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final computers = ref.watch(computersProvider.select((s) => s.computers));
+    final active = ref.watch(activeHostProvider);
+    return SettingsSection(
+      title: l10n.computerSectionTitle,
+      footer: Text(l10n.computerSectionFooter),
+      children: [
+        for (final computer in computers)
+          Builder(
+            builder: (context) {
+              final host = HostRef.computer(computer.id);
+              final view = active == host ? watchHostStatus(ref, host) : null;
+              return SettingsTile(
+                key: ValueKey('computer-${computer.id}'),
+                icon: hostKindIcon(HostKind.computer),
+                tinted: false,
+                title: computer.name,
+                subtitle: computer.addresses.firstOrNull,
+                onTap: () async {
+                  final navigator = Navigator.of(context);
+                  if (await activateHost(context, ref, host) && navigator.mounted) unawaited(navigator.maybePop());
+                },
+                value: view == null ? null : _HostState(view),
+                trailing: _EdgeIconButton(
+                  icon: const Icon(AppIcons.configure, size: 20),
+                  tooltip: l10n.commonEdit,
+                  onPressed: () => unawaited(_editComputer(context, ref, computer)),
+                ),
+              );
+            },
+          ),
+        SettingsTile(
+          icon: AppIcons.qrCode,
+          tinted: false,
+          spot: Spots.pairComputer,
+          title: l10n.computerPairEntry,
+          onTap: () => Navigator.of(context).push(RemotePairingPage.route(computers: true)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Renames a paired computer, or removes it.
+Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer computer) async {
+  final l10n = context.l10n;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final result = await showAppDialog<(String, String)>(
+    context: context,
+    builder: (_) => _EditComputerDialog(initialName: computer.name),
+  );
+  if (result == null || !context.mounted) return;
+  final computers = ref.read(computersProvider.notifier);
+  final (action, nextName) = result;
+  if (action == 'save') {
+    try {
+      await computers.rename(computer.id, nextName);
+    } on Object {
+      if (context.mounted) {
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(l10n.commonSaveFailedRetry)));
+      }
+    }
+  } else if (action == 'remove') {
+    final sure = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.computerRemoveTitle(computer.name)),
+        content: Text(l10n.computerRemoveBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.computerRemove)),
+        ],
+      ),
+    );
+    if (sure == true) {
+      try {
+        await computers.remove(computer.id);
+      } on Object {
+        if (context.mounted) {
+          messenger
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(l10n.commonFailedTryAgain)));
+        }
+      }
+    }
+  }
+}
+
+class _EditComputerDialog extends StatefulWidget {
+  const _EditComputerDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_EditComputerDialog> createState() => _EditComputerDialogState();
+}
+
+class _EditComputerDialogState extends State<_EditComputerDialog> {
+  late final _name = TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(widget.initialName),
+      content: TextField(
+        controller: _name,
+        decoration: InputDecoration(labelText: l10n.computerRename),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, ('remove', '')), child: Text(l10n.computerRemove)),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonCancel)),
+        FilledButton(onPressed: () => Navigator.pop(context, ('save', _name.text)), child: Text(l10n.commonSave)),
+      ],
     );
   }
 }

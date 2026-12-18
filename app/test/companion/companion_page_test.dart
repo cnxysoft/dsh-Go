@@ -157,7 +157,6 @@ class _HeldFitHost extends CompanionHostMemoryTransport {
   @override
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
-    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -177,12 +176,13 @@ class _HeldFitHost extends CompanionHostMemoryTransport {
 }
 
 class _Settings extends SettingsController {
-  _Settings(this.apiKey);
+  _Settings(this.apiKey, [this.mind]);
 
   final String apiKey;
+  final CompanionMind? mind;
 
   @override
-  AppSettings build() => AppSettings(loaded: true, apiKey: apiKey);
+  AppSettings build() => AppSettings(loaded: true, apiKey: apiKey, companionPicked: mind);
 }
 
 class _MapsFullMode extends CompanionModeSetting {
@@ -3020,6 +3020,7 @@ void main() {
         WidgetTester tester, {
         required String apiKey,
         required http.Client client,
+        CompanionMind? mind,
         CompanionKeeper? phone,
         CompanionPackStore? store,
         CompanionModelInfo? model,
@@ -3048,7 +3049,7 @@ void main() {
               stageController: CompanionStageController(sink: (type, args) => commands.add((type, args))),
             ),
             extra: [
-              settingsProvider.overrideWith(() => _Settings(apiKey)),
+              settingsProvider.overrideWith(() => _Settings(apiKey, mind)),
               companionLightClientProvider.overrideWithValue(() => client),
               ...extra,
             ],
@@ -9081,7 +9082,58 @@ void main() {
         'notes': notes,
       });
 
-      testWidgets('light fitting without a key points to Full mode without opening a room', (tester) async {
+      const fittingMind = CompanionMind(
+        provider: 'fixture',
+        service: 'Fixture',
+        label: 'Fitting model',
+        api: ProviderApi.openaiCompletions,
+        baseUrl: 'https://fixture.invalid/v1',
+        model: 'fit-model',
+      );
+
+      testWidgets('light fitting sends the probe to the selected keyless phone model', (tester) async {
+        tester.view.physicalSize = const Size(1080, 3200);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        late CompanionStageEvents events;
+        final requests = <http.Request>[];
+        final commands = await openLight(
+          tester,
+          apiKey: '',
+          mind: fittingMind,
+          client: MockClient((request) async {
+            final body = jsonDecode(utf8.decode(request.bodyBytes)) as Map;
+            final messages = body['messages'] as List;
+            if (!messages.any((message) => message['content'] == companionAdaptSystem)) {
+              return http.Response('', 503);
+            }
+            requests.add(request);
+            final chunk = jsonEncode({
+              'choices': [
+                {'index': 0, 'delta': {'content': adapterAnswer('')}, 'finish_reason': 'stop'},
+              ],
+            });
+            return http.Response.bytes(
+              utf8.encode('data: $chunk\n\ndata: [DONE]\n\n'),
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }),
+          prefs: {'companion_adapt_consented': true},
+          events: (up) => events = up,
+        );
+        events.onProbe!(bareProbe);
+        await _until2(tester, () => commands.any((command) => command.$1 == 'adapter'));
+        final request = requests.single;
+        expect(request.url, fittingMind.endpoint);
+        expect(request.headers['authorization'], isNull);
+        expect(request.headers['x-api-key'], isNull);
+        expect((jsonDecode(request.body) as Map)['model'], fittingMind.model);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
+      testWidgets('unconfigured light fitting explains model setup without opening a room', (tester) async {
         tester.view.physicalSize = const Size(1080, 3200);
         tester.view.devicePixelRatio = 2;
         addTearDown(tester.view.reset);
@@ -9112,7 +9164,7 @@ void main() {
         await tester.pump(const Duration(seconds: 20));
       });
 
-      testWidgets('manual fitting opens a first full room only after confirmation, without a phone key', (tester) async {
+      testWidgets('manual Full fitting asks to create a Host room even with a configured phone model', (tester) async {
         tester.view.physicalSize = const Size(1080, 3200);
         tester.view.devicePixelRatio = 2;
         addTearDown(tester.view.reset);
@@ -9141,7 +9193,13 @@ void main() {
         final commands = await openLight(
           tester,
           apiKey: '',
-          client: MockClient((_) async => fail('no phone fallback')),
+          mind: fittingMind,
+          client: MockClient((request) async {
+            final body = jsonDecode(utf8.decode(request.bodyBytes)) as Map;
+            final messages = body['messages'] as List;
+            expect(messages.any((message) => message['content'] == companionAdaptSystem), isFalse);
+            return http.Response('', 503);
+          }),
           connection: HostConnection(client: host, isLocal: true),
           extra: [companionModeProvider.overrideWith(_MapsFullMode.new), sessionsProvider.overrideWith(_RestartLogSessions.new)],
           events: (up) => events = up,
@@ -9203,7 +9261,7 @@ void main() {
               return;
             }
             if (const {400, 401, 403, 422}.contains(status)) {
-              const route = {'provider': 'OpenCode', 'model': 'fixture'};
+              const route = {'provider': 'OpenCode', 'model': 'deepseek-v4.1-flash'};
               if (request.method == 'GET') {
                 await NotesPeer.json(request, {
                   ...peer.hostModel.capability,
@@ -9265,10 +9323,10 @@ void main() {
             expect(await companionAdaptConsented(), isTrue);
           } else {
             final message = switch (status) {
-              400 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.companionAdaptRequestRejected} (HTTP 400)'),
-              401 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.chatErrApiKey} (HTTP 401)'),
-              403 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.chatErrForbidden} (HTTP 403)'),
-              422 => l10n.companionAdaptModelRejected('OpenCode / fixture', '${l10n.companionAdaptUnavailable} (HTTP 422)'),
+              400 => l10n.companionAdaptModelRejected('OpenCode / deepseek-v4.1-flash', '${l10n.companionAdaptRequestRejected} (HTTP 400)'),
+              401 => l10n.companionAdaptModelRejected('OpenCode / deepseek-v4.1-flash', '${l10n.chatErrApiKey} (HTTP 401)'),
+              403 => l10n.companionAdaptModelRejected('OpenCode / deepseek-v4.1-flash', '${l10n.chatErrForbidden} (HTTP 403)'),
+              422 => l10n.companionAdaptModelRejected('OpenCode / deepseek-v4.1-flash', '${l10n.companionAdaptUnavailable} (HTTP 422)'),
               413 => l10n.companionAdaptFailed(l10n.companionAdaptTooLarge),
               _ => l10n.companionLightBusy,
             };
@@ -9277,7 +9335,7 @@ void main() {
             expect(posts, hasLength(status == 429 ? 0 : 1));
             if (const {400, 401, 403, 422}.contains(status)) {
               expect(posts.single.body!['provider'], 'OpenCode');
-              expect(posts.single.body!['model'], 'fixture');
+              expect(posts.single.body!['model'], 'deepseek-v4.1-flash');
               expect(posts.single.body!['kind'], 'followup');
               expect(find.textContaining('private-diagnostic'), findsNothing);
             }
@@ -9305,6 +9363,7 @@ void main() {
           client: MockClient((_) async => fail('no phone fallback')),
           prefs: {'companion_adapt_consented': true},
           extra: [
+            companionModeProvider.overrideWith(_MapsFullMode.new),
             companionSocialRouteProvider.overrideWithValue(() async {
               discoveries++;
               return host;
@@ -10285,7 +10344,7 @@ void main() {
               await settleMixed(tester, requestEntered.future);
               chatSettled = memory.lastReceipt;
               expect(posts, hasLength(3));
-              expect(destinations.toSet().single.toString(), companionLightEndpoint);
+              expect(destinations.toSet().single.toString(), const CompanionMind.deepseek().endpoint.toString());
               expect(jsonEncode(posts.last['messages']), contains(question));
               expect(memory.store.messages().singleWhere((row) => row['text'] == question)['role'], 'user');
               body!.add(utf8.encode(_sse([answer], end: false)));

@@ -1461,7 +1461,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         val screenOff = source == PhoneTasks.StopSource.SCREEN_OFF
         if (screenOff) existingBackground()?.notifyScreenOffInterrupt()
         val keepShell = screenOff && shellLazy.isInitialized() && shell.allowWhenLocked()
-        if (!keepShell && shellLazy.isInitialized()) shell.cancelActive()
+        if (shellLazy.isInitialized()) {
+            if (!keepShell) shell.cancelActive()
+        }
         stopSelfChecks()
         sessions.stopAll(reason, source, keepAndroidShell = keepShell)
     }

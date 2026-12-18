@@ -247,8 +247,25 @@
   "companionModelFlashHint": "Fast and cheap",
   "companionModelPro": "DeepSeek V4 Pro",
   "companionModelProHint": "Smarter, a bit slower and costlier",
-  "companionLightNoKey": "Light mode needs a DeepSeek API key. Add one in Settings and we can talk.",
+  "companionMindOther": "Another model",
+  "companionMindOtherHint": "Any service, by its address and key",
+  "companionMindImages": "Reads images",
+  "companionMindImagesHint": "She can look at photos in your album for you",
+  "companionMindWorks": "It works.",
+  "companionMindFailed": "That didn't work: {detail}",
+  "@companionMindFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMindUse": "Use it",
+  "companionLightNoKey": "I don't have a model to think with yet. Add a DeepSeek API key in Settings, or pick another under Her model, and we can talk.",
   "companionLightBadKey": "The API key seems wrong, or it is no longer valid.",
+  "companionLightNoModel": "They don't have this model over there. Check its name and the address.",
+  "companionLightNoCredit": "The account is out of credit. Top it up and come find me.",
+  "companionLightUnreachable": "I can't reach the model. Check the network and the address.",
   "companionLightBusy": "It is busy over there. Tell me again in a bit?",
   "companionNotConnectedTryLight": "I can't reach your computer right now. Check the connection, or switch to Light in How she talks.",
   "companionHostModelUnavailable": "There isn't a model ready on your computer yet. Choose one so we can talk, or switch to Light in How she talks.",
@@ -416,7 +433,7 @@
   "companionAdaptDone": "There, I've got the hang of this body.",
   "companionAdaptDoneNote": "There, I've got the hang of this body. {note}",
   "companionAdaptUndone": "OK, back to how I was.",
-  "companionAdaptNoKey": "Light mode needs a DeepSeek API key. To use a third-party model, connect the engine, switch to Full mode, and try again.",
+  "companionAdaptNoKey": "Add a DeepSeek API key in Settings or choose an available model under Her model. To use the session model, switch to Full mode.",
   "companionAdaptNewRoom": "This character has no room session yet. Create one and fit using the engine’s default model? Third-party models are supported. The selected provider may charge for this call.",
   "companionAdaptCreate": "Create and fit",
   "companionAdaptRouteMissing": "Could not connect to this character’s room session. Reopen the room.",
@@ -1278,7 +1295,7 @@
       }
     }
   },
-  "companionNoticesFooter": "Sends notifications from selected apps only to her model (DeepSeek for now). Raw text isn’t saved—only her brief notes (deletable in Memories), plus local counts, usage, and dedup markers. Paused while locked.",
+  "companionNoticesFooter": "Sends notifications from selected apps only to her model. Raw text isn’t saved—only her brief notes (deletable in Memories), plus local counts, usage, and dedup markers. Paused while locked.",
   "companionNoticesFailed": "That didn't go through; try again",
   "companionNoticeLevelOff": "Off",
   "companionNoticeLevelOffHint": "She doesn't read this app's notifications",

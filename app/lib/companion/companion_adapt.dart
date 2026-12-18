@@ -44,7 +44,7 @@ class CompanionAdaptError implements Exception {
 /// an answer that can't be used.
 Future<Map<String, Object?>> companionAdaptAsk({
   required http.Client client,
-  required String apiKey,
+  required CompanionMind mind,
   required CompanionProbe probe,
   String? note,
   Map<String, Object?>? current,
@@ -56,7 +56,7 @@ Future<Map<String, Object?>> companionAdaptAsk({
   final text = StringBuffer();
   await for (final delta in streamCompanionReply(
     client: client,
-    apiKey: apiKey,
+    mind: mind,
     system: companionAdaptSystem,
     lines: [CompanionLine.user(companionAdaptRequest(probe, note: note, current: current, evidence: evidence))],
     maxTokens: 3000,
@@ -83,11 +83,9 @@ Map<String, Object?> companionAdaptFromText(
   return adapter;
 }
 
-/// Asks through her own route instead of the phone's DeepSeek client: a Host
-/// session's model (third-party providers included) when one is open, the
-/// phone's direct route otherwise. The answer is checked like
-/// [companionAdaptAsk]'s; transport errors reach the caller so the page can
-/// tell "no model" from "it failed".
+/// Asks through the supplied auxiliary transport. In Full mode the Host
+/// session chooses the provider and model. Transport errors reach the caller
+/// so the page can distinguish an unavailable route from a failed request.
 Future<Map<String, Object?>> companionAdaptAskOn({
   required CompanionMemoryTransport transport,
   required CompanionProbe probe,
@@ -124,7 +122,6 @@ Future<Map<String, Object?>> companionAdaptAskOn({
   try {
     final reply = await transport.call(
       requestId: requestId,
-      reservedModel: companionLightModel,
       category: category,
       system: companionAdaptSystem,
       input: input,

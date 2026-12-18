@@ -298,7 +298,7 @@ void main() {
       });
       final adapter = await companionAdaptAsk(
         client: client,
-        apiKey: 'sk-test',
+        mind: const CompanionMind.deepseek(apiKey: 'sk-test'),
         probe: probe(),
         note: '眼睛不眨',
         onSent: () => sent++,
@@ -326,7 +326,7 @@ void main() {
         return http.Response.bytes(utf8.encode(sse(answer)), 200);
       });
       addTearDown(client.close);
-      final adapter = await companionAdaptAsk(client: client, apiKey: 'local', probe: probe());
+      final adapter = await companionAdaptAsk(client: client, mind: const CompanionMind.deepseek(apiKey: 'local'), probe: probe());
       expect(calls, 1);
       expect(adapter['params'], {
         'ParamEyeLOpen': {'id': 'EyeOpenL'},
@@ -341,7 +341,7 @@ void main() {
         (_, _) async => http.StreamedResponse(Stream.value(utf8.encode(sse('我不确定', usage: {'output_tokens': 4}))), 200),
       );
       await expectLater(
-        companionAdaptAsk(client: prose, apiKey: 'k', probe: probe(), onUsage: receipts.add),
+        companionAdaptAsk(client: prose, mind: const CompanionMind.deepseek(apiKey: 'k'), probe: probe(), onUsage: receipts.add),
         throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'unreadable')),
       );
       expect(receipts.single.outputTokens, 4, reason: 'an unusable adapter still has billable reported usage');
@@ -363,7 +363,7 @@ void main() {
         ),
       );
       await expectLater(
-        companionAdaptAsk(client: made, apiKey: 'k', probe: probe()),
+        companionAdaptAsk(client: made, mind: const CompanionMind.deepseek(apiKey: 'k'), probe: probe()),
         throwsA(isA<CompanionAdaptError>().having((e) => e.reason, 'reason', 'empty')),
       );
     });
@@ -381,7 +381,7 @@ void main() {
         await expectLater(
           companionAdaptAsk(
             client: client,
-            apiKey: 'k',
+            mind: const CompanionMind.deepseek(apiKey: 'k'),
             probe: probe(replacementReport(legacy: legacy)),
             current: current,
           ),
@@ -400,7 +400,7 @@ void main() {
       addTearDown(client.close);
       final checked = await companionAdaptAsk(
         client: client,
-        apiKey: 'k',
+        mind: const CompanionMind.deepseek(apiKey: 'k'),
         probe: probe(replacementReport(legacy: true)),
         current: current,
       );
@@ -424,7 +424,7 @@ void main() {
       addTearDown(client.close);
       final checked = await companionAdaptAsk(
         client: client,
-        apiKey: 'k',
+        mind: const CompanionMind.deepseek(apiKey: 'k'),
         probe: probe({
           ...replacementReport(rules: rules),
           'params': [
@@ -444,7 +444,7 @@ void main() {
       final receipts = <CompanionUsage>[];
       var sent = 0;
       await expectLater(
-        companionAdaptAsk(client: refused, apiKey: 'k', probe: probe(), onSent: () => sent++, onUsage: receipts.add),
+        companionAdaptAsk(client: refused, mind: const CompanionMind.deepseek(apiKey: 'k'), probe: probe(), onSent: () => sent++, onUsage: receipts.add),
         throwsA(isA<CompanionLightError>().having((e) => e.failure, 'failure', CompanionLightFailure.badKey)),
       );
       expect(sent, 1);
@@ -704,7 +704,6 @@ class _FakeTransport extends Fake implements CompanionHostMemoryTransport {
   @override
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
-    String? reservedModel,
     required String category,
     required String system,
     required String input,
