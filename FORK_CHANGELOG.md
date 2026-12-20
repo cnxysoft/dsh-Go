@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v2.1.1`（`5815d9110`，2026-12-19 合入）
+- **当前上游基线**：`v2.1.2`（`f5fd6e51f`，2026-12-20 合入）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -63,6 +63,10 @@
 ---
 
 ## 变更日志
+
+### 2026-12-20
+
+- **合并上游 `v2.1.2`（`f5fd6e51f`）**：双端支持按主机设置默认启动 Agent 并按需拉起 DSH；蜂巢补齐房间与成员管理及自定义昵称；Windows 新增安装器、四步首启向导和应用内更新。
 
 ### 2026-12-19
 
