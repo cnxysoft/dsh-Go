@@ -671,3 +671,442 @@
 +        return text;
      // Replace unpaired high surrogates (0xD800-0xDBFF not followed by low surrogate)
      // Replace unpaired low surrogates (0xDC00-0xDFFF not preceded by high surrogate)
+--- a/node_modules/@deepseek-ai/dsh-llm/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm/lib/index.js
+@@ -3,6 +3,7 @@
+ import { homedir as recallHomedir } from "node:os";
+ import { join as recallJoin, resolve as recallResolve } from "node:path";
+ import { createRequire } from "node:module";
++import { types as __dshUtilTypes } from "node:util";
+ import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+ import { assertNever, deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+ import { randomUUID } from "@deepseek-ai/dsh-util-crypto";
+@@ -487,8 +488,147 @@
+ * @param message - complete message, including its stable identity.
+ * @returns an immutable snapshot that preserves the identity.
+ */
++const __dshDeepFrozenNodes = /* @__PURE__ */ new WeakSet();
++const __dshImmutablePlainNodes = /* @__PURE__ */ new WeakSet();
++const __dshStrippedReplayCache = /* @__PURE__ */ new WeakMap();
++const __dshNoFileContent = /* @__PURE__ */ new WeakSet();
++const __dshProjectedFileMsgCache = /* @__PURE__ */ new WeakMap();
++const __dshNoImageContent = /* @__PURE__ */ new WeakSet();
++const __dshTextOnlyImageMsgCache = /* @__PURE__ */ new WeakMap();
++class __DshPropTask {
++	constructor(source, key) {
++		this.source = source;
++		this.key = key;
++	}
++}
++function __dshIsPlainOrArray(node) {
++	if (__dshUtilTypes.isProxy(node)) return false;
++	const proto = Object.getPrototypeOf(node);
++	if (Array.isArray(node)) return proto === Array.prototype;
++	return proto === Object.prototype || proto === null;
++}
++function __dshDeepFreezeTrustedClone(value) {
++	if (value === null || typeof value !== "object") return value;
++	const seen = /* @__PURE__ */ new WeakSet();
++	const visited = [];
++	let allPlain = true;
++	const pending = [value];
++	while (pending.length > 0) {
++		const node = pending.pop();
++		if (node === null || typeof node !== "object") continue;
++		if (node instanceof AbortSignal) {
++			allPlain = false;
++			continue;
++		}
++		if (seen.has(node)) continue;
++		seen.add(node);
++		Object.freeze(node);
++		visited.push(node);
++		if (allPlain && !__dshIsPlainOrArray(node)) allPlain = false;
++		const keys = Object.keys(node);
++		for (let index = keys.length - 1; index >= 0; index--) pending.push(node[keys[index]]);
++	}
++	for (let i = 0; i < visited.length; i++) __dshDeepFrozenNodes.add(visited[i]);
++	if (allPlain) {
++		for (let i = 0; i < visited.length; i++) __dshImmutablePlainNodes.add(visited[i]);
++	}
++	return value;
++}
++function __dshDeepFreezeOnce(value) {
++	if (value === null || typeof value !== "object") return value;
++	if (value instanceof AbortSignal || __dshDeepFrozenNodes.has(value)) return value;
++	const seen = /* @__PURE__ */ new WeakSet();
++	const visited = [];
++	let hasUnsafe = false;
++	let allPlain = true;
++	const pending = [value];
++	while (pending.length > 0) {
++		const item = pending.pop();
++		const node = item instanceof __DshPropTask ? item.source[item.key] : item;
++		if (node === null || typeof node !== "object") continue;
++		if (node instanceof AbortSignal) {
++			allPlain = false;
++			continue;
++		}
++		if (seen.has(node)) continue;
++		if (__dshDeepFrozenNodes.has(node)) {
++			if (!__dshImmutablePlainNodes.has(node)) allPlain = false;
++			continue;
++		}
++		seen.add(node);
++		Object.freeze(node);
++		visited.push(node);
++		if (__dshUtilTypes.isProxy(node)) {
++			hasUnsafe = true;
++			allPlain = false;
++		} else if (allPlain && !__dshIsPlainOrArray(node)) allPlain = false;
++		const keys = Object.keys(node);
++		if (allPlain && Reflect.ownKeys(node).length !== keys.length + (Array.isArray(node) ? 1 : 0)) allPlain = false;
++		for (let index = keys.length - 1; index >= 0; index--) {
++			const key = keys[index];
++			if (key === void 0) continue;
++			const desc = Object.getOwnPropertyDescriptor(node, key);
++			if (desc !== void 0 && (desc.get !== void 0 || desc.set !== void 0)) {
++				hasUnsafe = true;
++				allPlain = false;
++				pending.push(new __DshPropTask(node, key));
++			} else pending.push(desc !== void 0 ? desc.value : node[key]);
++		}
++	}
++	if (!hasUnsafe) {
++		for (let i = 0; i < visited.length; i++) __dshDeepFrozenNodes.add(visited[i]);
++		if (allPlain) {
++			for (let i = 0; i < visited.length; i++) __dshImmutablePlainNodes.add(visited[i]);
++		}
++	}
++	return value;
++}
++function __dshFreezeTrustedArray(arr) {
++	Object.freeze(arr);
++	let allMarked = true;
++	let allPlain = true;
++	for (let i = 0; i < arr.length; i++) {
++		const el = arr[i];
++		if (el === null || typeof el !== "object") continue;
++		if (!__dshDeepFrozenNodes.has(el)) __dshDeepFreezeOnce(el);
++		if (!__dshDeepFrozenNodes.has(el)) allMarked = false;
++		if (!__dshImmutablePlainNodes.has(el)) allPlain = false;
++	}
++	if (allMarked) {
++		__dshDeepFrozenNodes.add(arr);
++		if (allPlain) __dshImmutablePlainNodes.add(arr);
++	}
++	return arr;
++}
++function __dshIsDeepFrozen(value) {
++	if (value === null || typeof value !== "object") return true;
++	if (__dshImmutablePlainNodes.has(value)) return true;
++	const seen = /* @__PURE__ */ new WeakSet();
++	const visited = [];
++	const pending = [value];
++	while (pending.length > 0) {
++		const node = pending.pop();
++		if (node === null || typeof node !== "object") continue;
++		if (seen.has(node) || __dshImmutablePlainNodes.has(node)) continue;
++		if (!__dshIsPlainOrArray(node) || !Object.isFrozen(node)) return false;
++		seen.add(node);
++		visited.push(node);
++		const keys = Reflect.ownKeys(node);
++		for (let index = keys.length - 1; index >= 0; index--) {
++			const key = keys[index];
++			const desc = Object.getOwnPropertyDescriptor(node, key);
++			if (desc === void 0 || desc.get !== void 0 || desc.set !== void 0) return false;
++			pending.push(desc.value);
++		}
++	}
++	for (let i = 0; i < visited.length; i++) {
++		__dshDeepFrozenNodes.add(visited[i]);
++		__dshImmutablePlainNodes.add(visited[i]);
++	}
++	return true;
++}
+ function freezeMessage(message) {
+-	return deepFreeze(structuredClone(message));
++	return __dshDeepFreezeTrustedClone(structuredClone(message));
+ }
+ /**
+ * Create one identified message and freeze it before publication.
+@@ -496,7 +636,7 @@
+ * @returns an immutable message with a fresh stable identity.
+ */
+ function createMessage(input) {
+-	return deepFreeze(structuredClone({
++	return __dshDeepFreezeTrustedClone(structuredClone({
+ 		...input,
+ 		id: brandString(randomUUID())
+ 	}));
+@@ -930,15 +1070,104 @@
+ 	}
+ 	return next ?? blocks;
+ }
+-function projectFilesToText(messages, resolvePath) {
+-	if (!messages.some((message) => contentHasFile(message.content))) return messages;
+-	return messages.map((message) => {
++function __dshBlocksAllFrozen(content) {
++	if (!Array.isArray(content) || __dshUtilTypes.isProxy(content) || Object.getPrototypeOf(content) !== Array.prototype || !Object.isFrozen(content)) return false;
++	for (let i = 0; i < content.length; i++) {
++		const elemDesc = Object.getOwnPropertyDescriptor(content, i);
++		if (elemDesc === void 0 || elemDesc.get !== void 0 || elemDesc.set !== void 0) return false;
++		const b = elemDesc.value;
++		if (b === null || typeof b !== "object") continue;
++		if (__dshUtilTypes.isProxy(b) || !Object.isFrozen(b)) return false;
++		const desc = Object.getOwnPropertyDescriptor(b, "type");
++		if (desc === void 0 || desc.get !== void 0 || desc.set !== void 0) return false;
++	}
++	return true;
++}
++function __dshContentHasFileFast(content) {
++	if (__dshNoFileContent.has(content)) return false;
++	for (let i = 0; i < content.length; i++) if (content[i].type === "file") return true;
++	if (__dshBlocksAllFrozen(content)) __dshNoFileContent.add(content);
++	return false;
++}
++function __dshContentHasImageFast(content) {
++	if (__dshNoImageContent.has(content)) return false;
++	for (let i = 0; i < content.length; i++) if (content[i].type === "image") return true;
++	if (__dshBlocksAllFrozen(content)) __dshNoImageContent.add(content);
++	return false;
++}
++function __dshProjectFilesToText(messages, resolvePath, freezeCached) {
++	let hasFile = false;
++	for (let i = 0; i < messages.length; i++) {
++		if (__dshContentHasFileFast(messages[i].content)) {
++			hasFile = true;
++			break;
++		}
++	}
++	if (!hasFile) return messages;
++	if (!freezeCached) {
++		return messages.map((message) => {
++			if (!__dshContentHasFileFast(message.content)) return message;
++			const content = replaceFilesWithHandles(message.content, resolvePath);
++			return content === message.content ? message : {
++				...message,
++				content
++			};
++		});
++	}
++	const out = new Array(messages.length);
++	for (let idx = 0; idx < messages.length; idx++) {
++		const message = messages[idx];
++		if (!__dshContentHasFileFast(message.content)) {
++			out[idx] = message;
++			continue;
++		}
++		if (__dshIsDeepFrozen(message)) {
++			const paths = [];
++			for (let i = 0; i < message.content.length; i++) {
++				const block = message.content[i];
++				if (block.type === "file") paths.push(resolvePath(block.attachment));
++			}
++			const cached = __dshProjectedFileMsgCache.get(message);
++			if (cached !== void 0 && cached.paths.length === paths.length) {
++				let same = true;
++				for (let i = 0; i < paths.length; i++) {
++					if (cached.paths[i] !== paths[i]) {
++						same = false;
++						break;
++					}
++				}
++				if (same) {
++					out[idx] = cached.projected;
++					continue;
++				}
++			}
++			let pathIndex = 0;
++			const content = replaceFilesWithHandles(message.content, () => paths[pathIndex++]);
++			if (content === message.content) {
++				out[idx] = message;
++				continue;
++			}
++			const projected = __dshDeepFreezeOnce({
++				...message,
++				content
++			});
++			__dshProjectedFileMsgCache.set(message, {
++				paths,
++				projected
++			});
++			out[idx] = projected;
++			continue;
++		}
+ 		const content = replaceFilesWithHandles(message.content, resolvePath);
+-		return content === message.content ? message : {
++		out[idx] = content === message.content ? message : {
+ 			...message,
+ 			content
+ 		};
+-	});
++	}
++	return __dshFreezeTrustedArray(out);
++}
++function projectFilesToText(messages, resolvePath) {
++	return __dshProjectFilesToText(messages, resolvePath, false);
+ }
+ /** Replace every offloaded occurrence with its placeholder. */
+ function replaceOffloadedImages(blocks, placeholder) {
+@@ -981,15 +1210,61 @@
+ 	}
+ 	return next ?? blocks;
+ }
+-function projectImagesForTextModel(messages) {
+-	if (!messages.some((message) => contentHasImage(message.content))) return messages;
+-	return messages.map((message) => {
++function __dshProjectImagesForTextModel(messages, freezeCached) {
++	let hasImage = false;
++	for (let i = 0; i < messages.length; i++) {
++		if (__dshContentHasImageFast(messages[i].content)) {
++			hasImage = true;
++			break;
++		}
++	}
++	if (!hasImage) return messages;
++	if (!freezeCached) {
++		return messages.map((message) => {
++			if (!__dshContentHasImageFast(message.content)) return message;
++			const content = replaceImagesForTextModel(message.content);
++			return content === message.content ? message : {
++				...message,
++				content
++			};
++		});
++	}
++	const out = new Array(messages.length);
++	for (let idx = 0; idx < messages.length; idx++) {
++		const message = messages[idx];
++		if (!__dshContentHasImageFast(message.content)) {
++			out[idx] = message;
++			continue;
++		}
++		if (__dshIsDeepFrozen(message)) {
++			const cached = __dshTextOnlyImageMsgCache.get(message);
++			if (cached !== void 0) {
++				out[idx] = cached;
++				continue;
++			}
++			const content = replaceImagesForTextModel(message.content);
++			if (content === message.content) {
++				out[idx] = message;
++				continue;
++			}
++			const projected = __dshDeepFreezeOnce({
++				...message,
++				content
++			});
++			__dshTextOnlyImageMsgCache.set(message, projected);
++			out[idx] = projected;
++			continue;
++		}
+ 		const content = replaceImagesForTextModel(message.content);
+-		return content === message.content ? message : {
++		out[idx] = content === message.content ? message : {
+ 			...message,
+ 			content
+ 		};
+-	});
++	}
++	return __dshFreezeTrustedArray(out);
++}
++function projectImagesForTextModel(messages) {
++	return __dshProjectImagesForTextModel(messages, false);
+ }
+ function withoutDeveloperMessages(messages) {
+ 	const retained = messages.filter((message) => message.role !== "developer");
+@@ -2715,12 +2990,31 @@
+ 		}
+ 		/** Remove replay state whose historical route is owned by another adapter. */
+ 		forAdapter(options, adapter) {
+-			const messages = options.messages.map((message) => {
+-				if (message.role !== "assistant") return message;
++			const srcMessages = options.messages;
++			const len = srcMessages.length;
++			let messages = srcMessages;
++			let changed = false;
++			for (let i = 0; i < len; i++) {
++				const message = srcMessages[i];
++				if (message.role !== "assistant") continue;
+ 				const source = message.source;
+-				if (source.replayState === void 0) return message;
+-				if (this.adapters.get(source.provider)?.adapter === adapter) return message;
+-				return freezeMessage({
++				if (source.replayState === void 0) continue;
++				if (this.adapters.get(source.provider)?.adapter === adapter) continue;
++				let stripped;
++				if (__dshIsDeepFrozen(message)) {
++					stripped = __dshStrippedReplayCache.get(message);
++					if (stripped === void 0) {
++						stripped = freezeMessage({
++							...message,
++							source: {
++								kind: "model",
++								provider: source.provider,
++								model: source.model
++							}
++						});
++						__dshStrippedReplayCache.set(message, stripped);
++					}
++				} else stripped = freezeMessage({
+ 					...message,
+ 					source: {
+ 						kind: "model",
+@@ -2728,13 +3022,23 @@
+ 						model: source.model
+ 					}
+ 				});
+-			});
+-			if (messages.every((message, index) => message === options.messages[index])) return options;
++				if (!changed) {
++					messages = new Array(len);
++					for (let j = 0; j < len; j++) messages[j] = srcMessages[j];
++					changed = true;
++				}
++				messages[i] = stripped;
++			}
++			if (!changed) return options;
+ 			const filtered = {
+ 				...options,
+ 				messages
+ 			};
+-			return Object.isFrozen(options) ? deepFreeze(filtered) : filtered;
++			if (Object.isFrozen(options)) {
++				__dshFreezeTrustedArray(messages);
++				return __dshDeepFreezeOnce(filtered);
++			}
++			return filtered;
+ 		}
+ 		/**
+ 		* Resolve the current execution-world read path of one durable file
+@@ -2775,16 +3079,17 @@
+ 					dispatch = prepared.dispatch;
+ 				}
+ 				if (prepared !== void 0 && !callConfigEquals(options, resolvedConfig)) throw new LlmError("prepared LLM call config changed before adapter dispatch", "INVALID_PREPARED_CALL");
+-				const resolvedOptions = callConfigEquals(options, resolvedConfig) ? options : Object.isFrozen(options) ? deepFreeze({
++				const resolvedOptions = callConfigEquals(options, resolvedConfig) ? options : Object.isFrozen(options) ? __dshDeepFreezeOnce({
+ 					...options,
+ 					...resolvedConfig
+ 				}) : {
+ 					...options,
+ 					...resolvedConfig
+ 				};
++				const freezeProjected = Object.isFrozen(resolvedOptions);
+ 				let projectedMessages = resolvedOptions.messages;
+-				if (projectedMessages.some((message) => contentHasFile(message.content))) projectedMessages = projectFilesToText(projectedMessages, (ref) => this.fileReadPath(ref));
+-				if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(projectedMessages);
++				projectedMessages = __dshProjectFilesToText(projectedMessages, (ref) => this.fileReadPath(ref), freezeProjected);
++				if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image")) projectedMessages = __dshProjectImagesForTextModel(projectedMessages, freezeProjected);
+ 				const projectedTools = projectToolUpdates(projectedMessages, resolvedOptions.tools, modelInfo.toolUpdate, resolvedOptions.toolHistory);
+ 				projectedMessages = projectedTools.messages;
+ 				let projectedOptions = resolvedOptions;
+@@ -2794,7 +3099,7 @@
+ 						messages: projectedMessages,
+ 						...projectedTools.tools === void 0 ? {} : { tools: projectedTools.tools }
+ 					};
+-					if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions);
++					if (freezeProjected) __dshDeepFreezeOnce(projectedOptions);
+ 				}
+ 				let adapterOptions = this.forAdapter(projectedOptions, adapter);
+ 				// The original marked request identifies the main loop. The initiator

@@ -19,6 +19,13 @@ const importOf = rel => import(pathToFileURL(fileOf(rel)));
 const { sanitizeSurrogates } = await importOf('node_modules/@earendil-works/pi-ai/dist/utils/sanitize-unicode.js');
 const { transformMessages } = await importOf('node_modules/@earendil-works/pi-ai/dist/api/transform-messages.js');
 const { convertResponsesMessages } = await importOf('node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js');
+const {
+  LlmRuntime,
+  freezeMessage,
+  createMessage,
+  projectFilesToText,
+  projectImagesForTextModel,
+} = await importOf('node_modules/@deepseek-ai/dsh-llm/lib/index.js');
 
 function extractRegion(source, startMarker, endMarker = '//#endregion') {
   const start = source.indexOf(startMarker);
@@ -28,8 +35,9 @@ function extractRegion(source, startMarker, endMarker = '//#endregion') {
   return source.slice(start, end);
 }
 
-test('all 5 patched JS modules pass node --check syntax validation', () => {
+test('all 6 patched JS modules pass node --check syntax validation', () => {
   for (const rel of [
+    'node_modules/@deepseek-ai/dsh-llm/lib/index.js',
     'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js',
     'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js',
     'node_modules/@earendil-works/pi-ai/dist/utils/sanitize-unicode.js',
@@ -572,4 +580,390 @@ test('dsh-llm-pi-ai toPiContextWithImages fast path skips frozen plain prefix an
   assert.equal(JSON.stringify(c1), JSON.stringify(c2));
   assert.equal(c1.messages[1].content[0].text, '[offloaded:old.png]');
   assert.equal(c1.messages[1].content.some((b) => b.type === 'image'), true);
+});
+
+test('dsh-llm forAdapter caches stripped frozen foreign-adapter messages, deep-freezes safely, and avoids stale mutable caches', () => {
+  const openaiAdapter = { name: 'openai' };
+  const deepseekAdapter = { name: 'deepseek' };
+  const runtimeStub = {
+    adapters: new Map([
+      ['openai', { adapter: openaiAdapter }],
+      ['deepseek', { adapter: deepseekAdapter }],
+    ]),
+  };
+  const callForAdapter = (opts, adapter) => LlmRuntime.prototype.forAdapter.call(runtimeStub, opts, adapter);
+
+  const userMsg = createMessage({
+    role: 'user',
+    content: [{ type: 'text', text: 'hello' }],
+    source: { kind: 'user' },
+  });
+  const foreignAssistant = createMessage({
+    role: 'assistant',
+    content: [{ type: 'text', text: 'from responses' }],
+    source: {
+      kind: 'model',
+      provider: 'openai',
+      model: 'gpt-5.4',
+      replayState: { items: [{ type: 'reasoning', id: 'rs_1' }] },
+    },
+  });
+  const ownAssistant = freezeMessage({
+    id: 'msg_own',
+    role: 'assistant',
+    content: [{ type: 'text', text: 'from deepseek' }],
+    source: {
+      kind: 'model',
+      provider: 'deepseek',
+      model: 'deepseek-reasoner',
+      replayState: { thinking: 'sig' },
+    },
+  });
+
+  // Same-adapter messages return options unchanged without copying
+  const ownOpts = Object.freeze({
+    provider: 'deepseek',
+    model: 'deepseek-reasoner',
+    messages: Object.freeze([userMsg, ownAssistant]),
+  });
+  assert.equal(callForAdapter(ownOpts, deepseekAdapter), ownOpts);
+
+  // Foreign-adapter frozen assistant strips replayState and reuses exact frozen message ref across turns
+  const ac = new AbortController();
+  const mutableMeta = { nested: { flag: 1 } };
+  const opts1 = Object.freeze({
+    provider: 'deepseek',
+    model: 'deepseek-reasoner',
+    signal: ac.signal,
+    meta: Object.freeze(mutableMeta), // shallow-frozen outer with mutable inner child
+    messages: Object.freeze([userMsg, foreignAssistant, ownAssistant]),
+  });
+  const opts2 = Object.freeze({
+    provider: 'deepseek',
+    model: 'deepseek-reasoner',
+    signal: ac.signal,
+    messages: Object.freeze([userMsg, foreignAssistant, ownAssistant]),
+  });
+
+  const res1 = callForAdapter(opts1, deepseekAdapter);
+  const res2 = callForAdapter(opts2, deepseekAdapter);
+
+  assert.notEqual(res1, opts1);
+  assert.equal(res1.messages[0], userMsg);
+  assert.equal(res1.messages[2], ownAssistant);
+  assert.equal(res1.messages[1].source.replayState, undefined);
+  assert.deepEqual(res1.messages[1].source, { kind: 'model', provider: 'openai', model: 'gpt-5.4' });
+  assert.equal(res1.messages[1], res2.messages[1], 'stripped foreign-adapter frozen message must reuse identical ref');
+  assert.equal(Object.isFrozen(res1), true);
+  assert.equal(Object.isFrozen(res1.messages), true);
+  assert.equal(Object.isFrozen(res1.messages[1]), true);
+  assert.equal(Object.isFrozen(res1.messages[1].source), true);
+  // Shallow-frozen outer with mutable inner child must still get inner child frozen by __dshDeepFreezeOnce
+  assert.equal(Object.isFrozen(mutableMeta.nested), true);
+  // AbortSignal must not be frozen or broken
+  assert.equal(res1.signal, ac.signal);
+  assert.equal(Object.isFrozen(ac.signal), false);
+
+  // Shallow-frozen foreign assistant with mutable inner content must NOT be cached
+  const mutableBlock = { type: 'text', text: 'v1' };
+  const shallowForeign = Object.freeze({
+    id: 'msg_shallow',
+    role: 'assistant',
+    content: Object.freeze([mutableBlock]),
+    source: Object.freeze({ kind: 'model', provider: 'openai', model: 'gpt-5.4', replayState: Object.freeze({ x: 1 }) }),
+  });
+  const s1 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [shallowForeign] }, deepseekAdapter);
+  mutableBlock.text = 'v2';
+  const s2 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [shallowForeign] }, deepseekAdapter);
+  assert.equal(s1.messages[0].content[0].text, 'v1');
+  assert.equal(s2.messages[0].content[0].text, 'v2');
+  assert.notEqual(s1.messages[0], s2.messages[0]);
+
+  // Non-plain frozen object (Map) inside message must NOT be treated as immutable plain data
+  const bag = Object.freeze(new Map([['k', 'v1']]));
+  const mapForeign = Object.freeze({
+    id: 'msg_map',
+    role: 'assistant',
+    content: Object.freeze([Object.freeze({ type: 'text', text: 'hi' })]),
+    extra: bag,
+    source: Object.freeze({ kind: 'model', provider: 'openai', model: 'gpt-5.4', replayState: Object.freeze({ x: 1 }) }),
+  });
+  const m1 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [mapForeign] }, deepseekAdapter);
+  bag.set('k', 'v2');
+  const m2 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [mapForeign] }, deepseekAdapter);
+  assert.equal(m1.messages[0].extra.get('k'), 'v1');
+  assert.equal(m2.messages[0].extra.get('k'), 'v2');
+
+  // Array subclass, Proxy, and non-enumerable mutable property must NEVER be cached as immutable plain data
+  class TaggedArray extends Array {}
+  const subArr = Object.freeze(TaggedArray.from([Object.freeze({ type: 'text', text: 'sub' })]));
+  const subForeign = Object.freeze({
+    id: 'msg_sub',
+    role: 'assistant',
+    content: subArr,
+    source: Object.freeze({ kind: 'model', provider: 'openai', model: 'gpt-5.4', replayState: Object.freeze({ x: 1 }) }),
+  });
+  const sub1 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [subForeign] }, deepseekAdapter);
+  const sub2 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [subForeign] }, deepseekAdapter);
+  assert.notEqual(sub1.messages[0], sub2.messages[0]);
+
+  let proxyText = 'p1';
+  const proxyTarget = Object.freeze({
+    id: 'msg_proxy',
+    role: 'assistant',
+    source: Object.freeze({ kind: 'model', provider: 'openai', model: 'gpt-5.4', replayState: Object.freeze({ x: 1 }) }),
+  });
+  const proxyForeign = new Proxy(proxyTarget, {
+    get(target, prop, receiver) {
+      if (prop === 'content') return Object.freeze([Object.freeze({ type: 'text', text: proxyText })]);
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const pr1 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [proxyForeign] }, deepseekAdapter);
+  proxyText = 'p2';
+  const pr2 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [proxyForeign] }, deepseekAdapter);
+  assert.notEqual(pr1.messages[0], pr2.messages[0]);
+  assert.equal(pr1.messages[0].source.replayState, undefined);
+  assert.equal(pr2.messages[0].source.replayState, undefined);
+
+  const nonEnumInner = { type: 'text', text: 'ne1' };
+  const nonEnumForeign = {
+    id: 'msg_ne',
+    role: 'assistant',
+    source: Object.freeze({ kind: 'model', provider: 'openai', model: 'gpt-5.4', replayState: Object.freeze({ x: 1 }) }),
+  };
+  Object.defineProperty(nonEnumForeign, 'content', {
+    value: Object.freeze([nonEnumInner]),
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  Object.freeze(nonEnumForeign);
+  const ne1 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [nonEnumForeign] }, deepseekAdapter);
+  nonEnumInner.text = 'ne2';
+  const ne2 = callForAdapter({ provider: 'deepseek', model: 'deepseek-chat', messages: [nonEnumForeign] }, deepseekAdapter);
+  assert.notEqual(ne1.messages[0], ne2.messages[0]);
+
+  // freezeMessage must deep-freeze array non-index own properties, handle Date/cyclic/sparse safely
+  const arrWithExtra = [{ type: 'text', text: 'hi' }];
+  arrWithExtra.extra = { mutable: 'v1' };
+  const frozenExtra = freezeMessage({
+    id: 'msg_extra',
+    role: 'assistant',
+    content: arrWithExtra,
+    source: { kind: 'model', provider: 'openai', model: 'gpt-5.4', replayState: { x: 1 } },
+  });
+  assert.equal(Object.isFrozen(frozenExtra.content.extra), true);
+  assert.throws(() => { frozenExtra.content.extra.mutable = 'v2'; }, TypeError);
+
+  const sparse = [];
+  sparse[100_000] = { type: 'text', text: 'sparse' };
+  const cyclic = { id: 'msg_cyc', role: 'user', content: [{ type: 'text', text: 'ok' }], when: new Date(0), sparse };
+  cyclic.self = cyclic;
+  const frozenCyclic = freezeMessage(cyclic);
+  assert.equal(Object.isFrozen(frozenCyclic), true);
+  assert.equal(Object.isFrozen(frozenCyclic.sparse[100_000]), true);
+  assert.equal(frozenCyclic.self, frozenCyclic);
+
+  // Throwing getter on frozen options must propagate without poisoning deepFreeze cache
+  let boom = true;
+  const getterObj = {};
+  Object.defineProperty(getterObj, 'evil', {
+    enumerable: true,
+    get() {
+      if (boom) throw new Error('getter-boom');
+      return { ok: true };
+    },
+  });
+  const optsThrow = Object.freeze({
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+    trap: getterObj,
+    messages: Object.freeze([foreignAssistant]),
+  });
+  assert.throws(() => callForAdapter(optsThrow, deepseekAdapter), /getter-boom/);
+  boom = false;
+  const resAfterThrow = callForAdapter(optsThrow, deepseekAdapter);
+  assert.equal(resAfterThrow.messages[0], res1.messages[1]);
+});
+
+test('dsh-llm public projections preserve unfrozen contract, guard inherited type, and adapterStream caches frozen projections', async () => {
+  const plainMsg = createMessage({
+    role: 'user',
+    content: [{ type: 'text', text: 'plain' }],
+    source: { kind: 'user' },
+  });
+  const plainList = Object.freeze([plainMsg]);
+  assert.equal(projectFilesToText(plainList, () => '/x'), plainList);
+  assert.equal(projectImagesForTextModel(plainList), plainList);
+
+  // Inherited `type` from mutable prototype must NEVER enter negative WeakSets
+  const proto = { type: 'text' };
+  const protoBlock = Object.freeze(Object.create(proto));
+  const protoMsg = Object.freeze({
+    id: 'msg_proto',
+    role: 'user',
+    content: Object.freeze([protoBlock]),
+    source: Object.freeze({ kind: 'user' }),
+  });
+  assert.equal(projectFilesToText([protoMsg], () => '/p')[0], protoMsg);
+  assert.equal(projectImagesForTextModel([protoMsg])[0], protoMsg);
+  proto.type = 'file';
+  proto.attachment = Object.freeze({ attachmentId: 'sha256:1234567890abcdef', name: 'x.txt', bytes: 1 });
+  const protoFileOut = projectFilesToText([protoMsg], () => '/p');
+  assert.notEqual(protoFileOut[0], protoMsg);
+  assert.match(protoFileOut[0].content[0].text, /\/p/);
+  proto.type = 'image';
+  const protoImgOut = projectImagesForTextModel([protoMsg]);
+  assert.notEqual(protoImgOut[0], protoMsg);
+  assert.equal(protoImgOut[0].content[0].type, 'text');
+
+  // Public projectFilesToText / projectImagesForTextModel keep upstream unfrozen return contract
+  const fileMsg = createMessage({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'see files' },
+      { type: 'file', attachment: { attachmentId: 'sha256:1234567890abcdef', name: 'doc1.txt', bytes: 42 } },
+      { type: 'file', attachment: { attachmentId: 'sha256:abcdef0123456789', name: 'doc2.txt', bytes: 84 } },
+    ],
+    source: { kind: 'user' },
+  });
+  const imgMsg = createMessage({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'pic' },
+      { type: 'image', attachment: { attachmentId: 'sha256:abcdef1234567890', name: 'a.png', mediaType: 'image/png', width: 100, height: 100, bytes: 123 } },
+    ],
+    source: { kind: 'user' },
+  });
+  const pubFile = projectFilesToText([plainMsg, fileMsg], (ref) => `/pub/${ref.name}`);
+  assert.equal(Object.isFrozen(pubFile[1]), false);
+  assert.equal(Object.isFrozen(pubFile[1].content), false);
+  const pubImg = projectImagesForTextModel([plainMsg, imgMsg]);
+  assert.equal(Object.isFrozen(pubImg[1]), false);
+  assert.equal(Object.isFrozen(pubImg[1].content), false);
+
+  // Exercise LlmRuntime.prototype.adapterStream end-to-end with frozen & unfrozen options
+  const foreignAssistant = createMessage({
+    role: 'assistant',
+    content: [{ type: 'text', text: 'from responses' }],
+    source: {
+      kind: 'model',
+      provider: 'openai',
+      model: 'gpt-5.4',
+      replayState: { items: [{ type: 'reasoning', id: 'rs_9' }] },
+    },
+  });
+  const openaiAdapter = { name: 'openai' };
+  const deepseekAdapter = { name: 'deepseek' };
+  let currentDir = '/work';
+  let throwResolve = false;
+  let resolveCalls = 0;
+  const dispatched = [];
+  const runtimeStub = {
+    ctx: { get: () => undefined },
+    adapters: new Map([
+      ['openai', { adapter: openaiAdapter }],
+      ['deepseek', { adapter: deepseekAdapter }],
+    ]),
+    forAdapter: LlmRuntime.prototype.forAdapter,
+    fileReadPath(ref) {
+      resolveCalls++;
+      if (throwResolve) throw new Error('fs-boom');
+      return currentDir === undefined ? undefined : `${currentDir}/${ref.name}`;
+    },
+  };
+  const makePrepared = (config) => ({
+    registration: { adapter: deepseekAdapter },
+    config,
+    modelInfo: { id: config.model, inputModalities: ['text'], toolUpdate: 'none' },
+    dispatch(adapterOpts) {
+      dispatched.push(adapterOpts);
+      return (async function* () {
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })();
+    },
+  });
+  const drain = async (opts, prepared) => {
+    const chunks = [];
+    for await (const c of LlmRuntime.prototype.adapterStream.call(runtimeStub, opts, prepared)) chunks.push(c);
+    return chunks;
+  };
+
+  const baseConfig = { provider: 'deepseek', model: 'deepseek-chat', maxTokens: 1024 };
+  const frozenOpts1 = Object.freeze({
+    ...baseConfig,
+    messages: Object.freeze([plainMsg, foreignAssistant, fileMsg, imgMsg]),
+  });
+  const frozenOpts2 = Object.freeze({
+    ...baseConfig,
+    messages: Object.freeze([plainMsg, foreignAssistant, fileMsg, imgMsg]),
+  });
+  await drain(frozenOpts1, makePrepared(baseConfig));
+  await drain(frozenOpts2, makePrepared(baseConfig));
+  assert.equal(resolveCalls, 4, '2 file blocks x 2 turns = 4 resolvePath calls');
+  assert.equal(dispatched.length, 2);
+  assert.equal(dispatched[0].messages[0], plainMsg);
+  assert.equal(dispatched[0].messages[1], dispatched[1].messages[1], 'foreign assistant stripped ref reused');
+  assert.equal(dispatched[0].messages[2], dispatched[1].messages[2], 'frozen multi-file projected ref reused');
+  assert.equal(dispatched[0].messages[3], dispatched[1].messages[3], 'frozen text-only image projected ref reused');
+  assert.equal(Object.isFrozen(dispatched[0].messages[2]), true);
+  assert.equal(Object.isFrozen(dispatched[0].messages[3]), true);
+  assert.match(dispatched[0].messages[2].content[1].text, /\/work\/doc1\.txt/);
+  assert.match(dispatched[0].messages[2].content[2].text, /\/work\/doc2\.txt/);
+
+  // Changing resolved path invalidates file cache immediately
+  currentDir = '/moved';
+  await drain(frozenOpts2, makePrepared(baseConfig));
+  assert.notEqual(dispatched[2].messages[2], dispatched[0].messages[2]);
+  assert.match(dispatched[2].messages[2].content[1].text, /\/moved\/doc1\.txt/);
+  assert.equal(dispatched[2].messages[3], dispatched[0].messages[3], 'image cache unaffected by file path change');
+
+  // Changing to undefined path invalidates file cache cleanly
+  currentDir = undefined;
+  await drain(frozenOpts2, makePrepared(baseConfig));
+  assert.notEqual(dispatched[3].messages[2], dispatched[2].messages[2]);
+  assert.match(dispatched[3].messages[2].content[1].text, /cannot access a readable path/);
+
+  // Throwing resolvePath yields adapter failure chunk without poisoning cache
+  throwResolve = true;
+  const errChunks = await drain(frozenOpts2, makePrepared(baseConfig));
+  assert.equal(errChunks[0].type, 'finish');
+  assert.equal(errChunks[0].reason.kind, 'error');
+  throwResolve = false;
+  currentDir = '/moved';
+  await drain(frozenOpts2, makePrepared(baseConfig));
+  assert.match(dispatched[4].messages[2].content[1].text, /\/moved\/doc1\.txt/);
+
+  // Unfrozen options passed to adapterStream must keep projected messages unfrozen
+  const unfrozenOpts = {
+    ...baseConfig,
+    messages: [plainMsg, fileMsg, imgMsg],
+  };
+  await drain(unfrozenOpts, makePrepared(baseConfig));
+  assert.equal(Object.isFrozen(dispatched[5]), false);
+  assert.equal(Object.isFrozen(dispatched[5].messages[1]), false);
+  assert.equal(Object.isFrozen(dispatched[5].messages[2]), false);
+
+  // Message with non-enumerable mutable content frozen via __dshDeepFreezeOnce must NOT poison __dshImmutablePlainNodes
+  const hiddenAtt = { attachmentId: 'sha256:1234567890abcdef', name: 'hidden_v1.txt', bytes: 10 };
+  const hiddenMsg = { id: 'msg_hidden_file', role: 'user', source: Object.freeze({ kind: 'user' }) };
+  Object.defineProperty(hiddenMsg, 'content', {
+    value: [{ type: 'file', attachment: hiddenAtt }],
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  Object.freeze(hiddenMsg);
+  currentDir = '/work';
+  const hiddenOpts = Object.freeze({
+    ...baseConfig,
+    messages: Object.freeze([hiddenMsg, foreignAssistant]),
+  });
+  runtimeStub.forAdapter(hiddenOpts, deepseekAdapter);
+  await drain(hiddenOpts, makePrepared(baseConfig));
+  hiddenAtt.name = 'hidden_v2.txt';
+  await drain(hiddenOpts, makePrepared(baseConfig));
+  assert.match(dispatched[6].messages[0].content[0].text, /hidden_v1\.txt/);
+  assert.match(dispatched[7].messages[0].content[0].text, /hidden_v2\.txt/);
 });

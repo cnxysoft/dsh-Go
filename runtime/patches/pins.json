@@ -10,6 +10,10 @@
           "after": "7e70fad34319f556729e5d822725ea7674762eb46fa8c146da8631db1ac44173",
           "before": "e39956409bdcb85f580c5b420ea70213c09b10ceb02e0e6c7890ccd34faf503d"
         },
+        "node_modules/@deepseek-ai/dsh-llm/lib/index.js": {
+          "after": "3603f48dd32f5d04a54397ad065c2f02f8d74819b9b459c561663a9e6d1898d1",
+          "before": "b0f972d9cec0a745b53d6923db80ddeb5a243681ffa8cd5473309ca7f9a2ae2c"
+        },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
           "after": "68740e66260ab5284cec91683032301088f0f92e5ca5c5b9b35c36ff95c845a4",
           "before": "223fb24b984124300b0a627b69744eb52224f264ce689ea401f0c2a499c48ad3"
