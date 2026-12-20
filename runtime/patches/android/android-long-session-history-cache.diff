@@ -1,9 +1,116 @@
 # WeakMap/WeakSet caching for frozen long-session history across pi-ai and DeepSeek adapters.
 --- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
-@@ -1780,7 +1780,18 @@
+@@ -1651,19 +1651,51 @@
+ * @param signal - request cancellation.
+ * @returns projected history and prepared image bytes keyed by attachment id.
+ */
++const __dshDeepSeekPlainImageBlocks = /* @__PURE__ */ new WeakSet();
+ async function prepareImages(history, connection, modelId, attachments, access, signal) {
+ 	const versions = /* @__PURE__ */ new Map();
+-	const messages = projectOffloadedImages(history, (ref) => offloadedImageText(ref, access(ref)));
+-	const refs = uniqueRequestImageRefs(messages);
+-	if (refs.length === 0) return {
++	let anyOffloaded = false;
++	const refsById = /* @__PURE__ */ new Map();
++	const imageMsgIndices = [];
++	const rawImageMessages = [];
++	for (let i = 0; i < history.length; i++) {
++		const message = history[i];
++		const blocks = message.content;
++		if (__dshDeepSeekPlainImageBlocks.has(blocks)) continue;
++		let hasOffloaded = false;
++		let hasRetained = false;
++		let allFrozen = Object.isFrozen(blocks);
++		for (let j = 0; j < blocks.length; j++) {
++			const block = blocks[j];
++			if (allFrozen && !Object.isFrozen(block)) allFrozen = false;
++			if (block.type !== "image") continue;
++			if (block.offloaded === true) hasOffloaded = true;
++			else {
++				hasRetained = true;
++				if (!refsById.has(block.attachment.attachmentId)) refsById.set(block.attachment.attachmentId, block.attachment);
++			}
++		}
++		if (!hasOffloaded && !hasRetained) {
++			if (allFrozen) __dshDeepSeekPlainImageBlocks.add(blocks);
++			continue;
++		}
++		if (hasOffloaded) anyOffloaded = true;
++		if (hasRetained) {
++			imageMsgIndices.push(i);
++			rawImageMessages.push(message);
++		}
++	}
++	const messages = anyOffloaded ? projectOffloadedImages(history, (ref) => offloadedImageText(ref, access(ref))) : history;
++	if (refsById.size === 0) return {
+ 		messages,
+ 		versions
+ 	};
++	const imageMessages = anyOffloaded ? imageMsgIndices.map((idx) => messages[idx]) : rawImageMessages;
+ 	const model = connection.models.find((entry) => entry.id === modelId);
+ 	if (model?.inputModalities?.includes("image") !== true || attachments === void 0) throw new LlmError("DeepSeek Messages image input requires a vision model and attachment service", "UNSUPPORTED_CONTENT");
+-	if (messages.some((message) => message.role !== "user" && message.role !== "tool" && contentHasImage(message.content))) throw new LlmError("DeepSeek Messages supports images only in user messages and tool results", "UNSUPPORTED_CONTENT");
+-	for (const ref of refs) versions.set(ref.attachmentId, await attachments.readImageRequest(ref, resolveRequestImageTarget(model, ref), signal));
+-	assertImagesFit(messages, versions, connection, "raw");
++	if (imageMessages.some((message) => message.role !== "user" && message.role !== "tool")) throw new LlmError("DeepSeek Messages supports images only in user messages and tool results", "UNSUPPORTED_CONTENT");
++	for (const ref of refsById.values()) versions.set(ref.attachmentId, await attachments.readImageRequest(ref, resolveRequestImageTarget(model, ref), signal));
++	assertImagesFit(imageMessages, versions, connection, "raw");
+ 	return {
+ 		messages,
+ 		versions
+@@ -1676,7 +1708,12 @@
+ * @returns unchanged history within both byte and image-count limits.
+ */
+ function inlineImages(messages, versions, connection) {
+-	assertImagesFit(messages, versions, connection, "base64");
++	if (versions.size === 0) return messages;
++	const imageMessages = [];
++	for (let i = 0; i < messages.length; i++) {
++		if (!__dshDeepSeekPlainImageBlocks.has(messages[i].content)) imageMessages.push(messages[i]);
++	}
++	assertImagesFit(imageMessages, versions, connection, "base64");
+ 	return messages;
+ }
+ /** Resolve retained images to Files ids, recording every occurrence for failure diagnostics.
+@@ -1687,9 +1724,15 @@
+ */
+ async function prepareFileIds(messages, versions, files) {
+ 	const ids = await files.resolveAll(versions);
+-	for (const [index, message] of messages.entries()) {
++	if (versions.size === 0) return ids;
++	for (let index = 0; index < messages.length; index++) {
++		const blocks = messages[index].content;
++		if (__dshDeepSeekPlainImageBlocks.has(blocks)) continue;
+ 		let image = 0;
+-		for (const ref of imageRefs(message.content)) {
++		for (let j = 0; j < blocks.length; j++) {
++			const block = blocks[j];
++			if (block.type !== "image") continue;
++			const ref = block.attachment;
+ 			const version = versions.get(ref.attachmentId);
+ 			files.record({ ...version, attachment: ref }, ids.get(ref.attachmentId), {
+ 				message: index + 1,
+@@ -1779,9 +1822,36 @@
+ 	}
  	return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
  }
++const __dshDeepSeekSafeNonDevBlocks = /* @__PURE__ */ new WeakSet();
++const __dshDeepSeekToolResultCache = /* @__PURE__ */ new WeakMap();
++const __dshDeepSeekSerializedBodies = /* @__PURE__ */ new WeakSet();
++const __dshDeepSeekHasToolChangesBodies = /* @__PURE__ */ new WeakSet();
++const __dshDeepSeekNoPending = Symbol("no-pending");
++function __dshDeepSeekAllBlocksFrozen(blocks) {
++	if (!Array.isArray(blocks) || !Object.isFrozen(blocks)) return false;
++	for (let i = 0; i < blocks.length; i++) if (!Object.isFrozen(blocks[i])) return false;
++	return true;
++}
++function __dshDeepSeekDeepFreeze(v) {
++	if (v === null || typeof v !== "object" || Object.isFrozen(v)) return;
++	Object.freeze(v);
++	const vals = Array.isArray(v) ? v : Object.values(v);
++	for (let i = 0; i < vals.length; i++) __dshDeepSeekDeepFreeze(vals[i]);
++}
 +const __dshDeepSeekAssistantCache = /* @__PURE__ */ new WeakMap();
 +const __dshDeepSeekTextInputCache = /* @__PURE__ */ new WeakMap();
  function assistant(message, model, onReplayDegrade) {
@@ -12,7 +119,7 @@
 +	const frozen = Object.isFrozen(message);
 +	if (frozen) {
 +		const cached = __dshDeepSeekAssistantCache.get(message);
-+		if (cached !== void 0 && cached.model === model) return cached.blocks.slice();
++		if (cached !== void 0 && cached.model === model) return cached.blocks;
 +	}
 +	let degraded = false;
 +	const replay = readReplay(message, model, (reason) => {
@@ -22,18 +129,28 @@
 +	const blocks = message.content.flatMap((block, index) => {
  		switch (block.type) {
  			case "text": return block.text.length === 0 ? [] : {
-@@ -1802,4 +1813,10 @@
+ 				type: "text",
+@@ -1801,6 +1871,18 @@
+ 			default: return unsupported(`assistant content ${block.type}`);
  		}
  	});
-+	if (frozen && !degraded) {
-+		Object.freeze(blocks);
-+		__dshDeepSeekAssistantCache.set(message, { model, blocks });
-+		return blocks.slice();
++	if (frozen && !degraded && __dshDeepSeekAllBlocksFrozen(message.content) && (message.source === void 0 || Object.isFrozen(message.source))) {
++		const rs = message.source?.replayState;
++		if (rs === void 0 || Object.isFrozen(rs) && Object.isFrozen(rs.response) && __dshDeepSeekAllBlocksFrozen(rs.blocks)) {
++			for (let k = 0; k < blocks.length; k++) {
++				if (blocks[k].type === "tool_use") __dshDeepSeekDeepFreeze(blocks[k].input);
++				Object.freeze(blocks[k]);
++			}
++			Object.freeze(blocks);
++			__dshDeepSeekAssistantCache.set(message, { model, blocks });
++		}
 +	}
 +	return blocks;
  }
  /** Serialize one complete request using already prepared image bytes.
-@@ -1822,33 +1839,45 @@
+ * User and tool-result content omits reasoning and tool-call blocks.
+@@ -1821,44 +1903,58 @@
+ function serialize(options, connection, history, images, access, onReplayDegrade, fileIds) {
  	const model = connection.models.find((entry) => entry.id === options.model);
  	const inHistory = model?.systemPromptUpdate === "in-history";
 -	const input = (blocks) => blocks.flatMap((block) => {
@@ -67,7 +184,7 @@
 -	});
 +	const input = (blocks) => {
 +		const cached = __dshDeepSeekTextInputCache.get(blocks);
-+		if (cached !== void 0) return cached.slice();
++		if (cached !== void 0) return cached;
 +		let hasImage = false;
 +		const out = blocks.flatMap((block) => {
 +			if (block.type === "text") return block.text ? [{
@@ -99,30 +216,235 @@
 +				}
 +			}];
 +		});
-+		if (!hasImage && Object.isFrozen(blocks)) {
++		if (!hasImage && __dshDeepSeekAllBlocksFrozen(blocks)) {
++			for (let k = 0; k < out.length; k++) Object.freeze(out[k]);
 +			Object.freeze(out);
 +			__dshDeepSeekTextInputCache.set(blocks, out);
-+			return out.slice();
 +		}
 +		return out;
 +	};
  	const messages = [];
  	let historySystem;
-@@ -1913,5 +1942,5 @@
- 			content: input(message.content),
- 			...message.isError === void 0 ? {} : { is_error: message.isError }
++	let hasToolChanges = false;
+ 	const systemUpdates = [];
+ 	const flushSystemUpdates = () => {
+ 		if (systemUpdates.length === 0) return;
+ 		if (messages.at(-1)?.role !== "user") return unsupported("system update without a preceding user or tool-result turn");
+ 		messages.push(...systemUpdates.splice(0));
+ 	};
+-	for (const message of history) {
++	for (let h = 0; h < history.length; h++) {
++		const message = history[h];
+ 		if (message.role === "developer") {
+ 			const content = message.content.flatMap((block) => {
+ 				switch (block.type) {
+@@ -1866,20 +1962,24 @@
+ 						type: "text",
+ 						text: block.text
+ 					}];
+-					case "tool-addition": return [{
+-						type: "tool_addition",
+-						tool: {
+-							type: "tool_reference",
+-							name: block.toolName
+-						}
+-					}];
+-					case "tool-removal": return [{
+-						type: "tool_removal",
+-						tool: {
+-							type: "tool_reference",
+-							name: block.toolName
+-						}
+-					}];
++					case "tool-addition":
++						hasToolChanges = true;
++						return [{
++							type: "tool_addition",
++							tool: {
++								type: "tool_reference",
++								name: block.toolName
++							}
++						}];
++					case "tool-removal":
++						hasToolChanges = true;
++						return [{
++							type: "tool_removal",
++							tool: {
++								type: "tool_reference",
++								name: block.toolName
++							}
++						}];
+ 					default: return unsupported(`developer content ${block.type}`);
+ 				}
+ 			});
+@@ -1889,7 +1989,10 @@
+ 			});
+ 			continue;
+ 		}
+-		if (message.content.some((block) => block.type === "tool-addition" || block.type === "tool-removal")) return unsupported("tool-change blocks outside developer messages");
++		if (!__dshDeepSeekSafeNonDevBlocks.has(message.content)) {
++			if (message.content.some((block) => block.type === "tool-addition" || block.type === "tool-removal")) return unsupported("tool-change blocks outside developer messages");
++			if (__dshDeepSeekAllBlocksFrozen(message.content)) __dshDeepSeekSafeNonDevBlocks.add(message.content);
++		}
+ 		if (message.role === "system") {
+ 			if (message.content.some((block) => block.type !== "text")) return unsupported("non-text system message");
+ 			const text = extractTextContent(message.content, {
+@@ -1907,35 +2010,95 @@
+ 			else historySystem = [historySystem, text].filter(Boolean).join("\n\n");
+ 			continue;
+ 		}
+-		const content = message.role === "assistant" ? assistant(message, options.model, onReplayDegrade) : message.role === "tool" ? [{
+-			type: "tool_result",
+-			tool_use_id: message.toolCallId,
+-			content: input(message.content),
+-			...message.isError === void 0 ? {} : { is_error: message.isError }
 -		}] : message.content.flatMap((block) => input([block]));
-+		}] : input(message.content);
++		let content;
++		if (message.role === "assistant") {
++			content = assistant(message, options.model, onReplayDegrade);
++		} else if (message.role === "tool") {
++			const cachedTool = Object.isFrozen(message) ? __dshDeepSeekToolResultCache.get(message) : void 0;
++			if (cachedTool !== void 0) {
++				content = cachedTool;
++			} else {
++				const toolContent = input(message.content);
++				const block = {
++					type: "tool_result",
++					tool_use_id: message.toolCallId,
++					content: toolContent,
++					...message.isError === void 0 ? {} : { is_error: message.isError }
++				};
++				content = [block];
++				if (Object.isFrozen(message) && __dshDeepSeekTextInputCache.has(message.content)) {
++					Object.freeze(block);
++					Object.freeze(content);
++					__dshDeepSeekToolResultCache.set(message, content);
++				}
++			}
++		} else {
++			content = input(message.content);
++		}
  		if ((message.role === "user" || message.role === "assistant") && content.length === 0) continue;
  		if (message.role === "assistant") flushSystemUpdates();
+ 		const wireRole = message.role === "tool" ? "user" : message.role;
+-		const previous = messages.at(-1);
+-		if (previous?.role === wireRole) previous.content.push(...content);
+-		else messages.push({
++		const previous = messages.length > 0 ? messages[messages.length - 1] : void 0;
++		if (previous?.role === wireRole) {
++			if (Object.isFrozen(previous.content)) previous.content = [...previous.content, ...content];
++			else previous.content.push(...content);
++		} else messages.push({
+ 			role: wireRole,
+ 			content
+ 		});
+ 	}
+ 	flushSystemUpdates();
+-	let pending = /* @__PURE__ */ new Set();
+-	for (const message of messages) if (message.role === "assistant") {
+-		const calls = message.content.filter((block) => block.type === "tool_use");
+-		pending = new Set(calls.map((block) => block.id));
+-		if (pending.size !== calls.length) throw new LlmError("DeepSeek Messages duplicate tool call id", "INVALID_REQUEST");
+-	} else if (message.role === "user") {
+-		const results = message.content.filter((block) => block.type === "tool_result");
+-		for (const result of results) if (!pending.delete(result.tool_use_id)) throw new LlmError("DeepSeek Messages tool result has no matching call", "INVALID_REQUEST");
+-		if (pending.size > 0) throw new LlmError("DeepSeek Messages tool calls need immediate results", "INVALID_REQUEST");
+-		message.content = [...results, ...message.content.filter((block) => block.type !== "tool_result")];
+-	}
+-	if (pending.size > 0) throw new LlmError("DeepSeek Messages history ends with unresolved tools", "INVALID_REQUEST");
++	let pending = null;
++	let pendingSingle = __dshDeepSeekNoPending;
++	for (let i = 0; i < messages.length; i++) {
++		const message = messages[i];
++		const blocks = message.content;
++		if (message.role === "assistant") {
++			pending = null;
++			pendingSingle = __dshDeepSeekNoPending;
++			for (let j = 0; j < blocks.length; j++) {
++				const block = blocks[j];
++				if (block.type !== "tool_use") continue;
++				if (pending !== null) {
++					if (pending.has(block.id)) throw new LlmError("DeepSeek Messages duplicate tool call id", "INVALID_REQUEST");
++					pending.add(block.id);
++				} else if (pendingSingle === __dshDeepSeekNoPending) {
++					pendingSingle = block.id;
++				} else {
++					if (pendingSingle === block.id) throw new LlmError("DeepSeek Messages duplicate tool call id", "INVALID_REQUEST");
++					pending = /* @__PURE__ */ new Set([pendingSingle, block.id]);
++					pendingSingle = __dshDeepSeekNoPending;
++				}
++			}
++		} else if (message.role === "user") {
++			let seenNonResult = false;
++			let needsReorder = false;
++			for (let j = 0; j < blocks.length; j++) {
++				const block = blocks[j];
++				if (block.type === "tool_result") {
++					if (seenNonResult) needsReorder = true;
++					if (pending !== null) {
++						if (!pending.delete(block.tool_use_id)) throw new LlmError("DeepSeek Messages tool result has no matching call", "INVALID_REQUEST");
++					} else if (pendingSingle !== __dshDeepSeekNoPending && pendingSingle === block.tool_use_id) {
++						pendingSingle = __dshDeepSeekNoPending;
++					} else {
++						throw new LlmError("DeepSeek Messages tool result has no matching call", "INVALID_REQUEST");
++					}
++				} else {
++					seenNonResult = true;
++				}
++			}
++			if (pendingSingle !== __dshDeepSeekNoPending || pending !== null && pending.size > 0) throw new LlmError("DeepSeek Messages tool calls need immediate results", "INVALID_REQUEST");
++			pending = null;
++			if (needsReorder) {
++				const reordered = [];
++				for (let j = 0; j < blocks.length; j++) if (blocks[j].type === "tool_result") reordered.push(blocks[j]);
++				for (let j = 0; j < blocks.length; j++) if (blocks[j].type !== "tool_result") reordered.push(blocks[j]);
++				message.content = reordered;
++			}
++		}
++	}
++	if (pendingSingle !== __dshDeepSeekNoPending || pending !== null && pending.size > 0) throw new LlmError("DeepSeek Messages history ends with unresolved tools", "INVALID_REQUEST");
+ 	const effort = options.reasoningEffort ?? connection.defaults.reasoningEffort ?? (connection.defaults.thinking === "disabled" ? "off" : "high");
+ 	if (![
+ 		"off",
+@@ -1944,7 +2107,7 @@
+ 		"max"
+ 	].includes(effort) || connection.defaults.thinking === "disabled" && effort !== "off") throw new LlmError(`DeepSeek Messages does not support reasoning effort ${effort}`, "UNSUPPORTED_REASONING_EFFORT");
+ 	const system = [options.system, historySystem].filter(Boolean).join("\n\n");
+-	return {
++	const body = {
+ 		model: options.model,
+ 		stream: true,
+ 		messages,
+@@ -1961,6 +2124,9 @@
+ 			...tool.deferLoading === true ? { defer_loading: true } : {}
+ 		})) }
+ 	};
++	__dshDeepSeekSerializedBodies.add(body);
++	if (hasToolChanges) __dshDeepSeekHasToolChangesBodies.add(body);
++	return body;
+ }
+ //#endregion
+ //#region lib/types/sse.js
+@@ -2517,7 +2683,8 @@
+ 					});
+ 				}) : { payload: JSON.stringify(body), accept: async () => {} };
+ 				live.throwIfAborted();
+-				const betas = [...fileIds !== void 0 && fileIds.size > 0 ? [MESSAGES_FILES_BETA] : [], ...body.messages.some((message) => message.content.some((block) => block.type === "tool_addition" || block.type === "tool_removal")) ? [MESSAGES_TOOL_CHANGES_BETA] : []];
++				const hasToolChanges = __dshDeepSeekSerializedBodies.has(body) ? __dshDeepSeekHasToolChangesBodies.has(body) : body.messages.some((message) => message.content.some((block) => block.type === "tool_addition" || block.type === "tool_removal"));
++				const betas = [...fileIds !== void 0 && fileIds.size > 0 ? [MESSAGES_FILES_BETA] : [], ...hasToolChanges ? [MESSAGES_TOOL_CHANGES_BETA] : []];
+ 				const init = {
+ 					method: "POST",
+ 					signal: live,
 --- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
-@@ -256,9 +256,29 @@
+@@ -255,11 +255,32 @@
+ * @param prefixDigests - receives the recorded request-prefix digest of the returned message, when replay state has one.
  * @returns a native pi-ai assistant message reconstructed from durable content.
  */
 +const __dshPiAssistantCache = /* @__PURE__ */ new WeakMap();
 +const __dshValidHistoryCache = /* @__PURE__ */ new WeakSet();
 +const __dshPlainUserContentCache = /* @__PURE__ */ new WeakMap();
++const __dshPiPlainImageBlocks = /* @__PURE__ */ new WeakSet();
  function toPiAssistant(message, onDegrade, prefixDigests) {
 +	const frozen = Object.isFrozen(message);
 +	if (frozen) {
@@ -149,7 +471,9 @@
 +		return cacheAssistant(replayedAssistant(message, source, source.replayState, prefixDigests));
  	} catch (error) {
  		/* v8 ignore next -- replayedAssistant throws only INVALID_REPLAY_STATE LlmErrors; the
-@@ -1280,10 +1300,14 @@
+ 		guard keeps a future non-replay failure loud instead of silently degrading it */
+@@ -1279,12 +1300,16 @@
+ /** Reject misplaced tool-change blocks and unsupported image roles before replay or image offloading. */
  function assertSupportedHistory(messages) {
  	for (const message of messages) {
 +		if (__dshValidHistoryCache.has(message)) continue;
@@ -164,12 +488,74 @@
 +	if (cachedText !== void 0) return cachedText;
  	const content = [];
  	for (const block of blocks) switch (block.type) {
-@@ -1309,4 +1333,5 @@
+ 		case "text":
+@@ -1308,6 +1333,7 @@
+ 		}
  		default: break;
  	}
 +	if (Object.isFrozen(blocks) && content.every((block) => block.type === "text")) __dshPlainUserContentCache.set(blocks, Object.freeze(content));
  	return content;
  }
+ /** Convert a projected declaration without its harness-owned activation marker. */
+@@ -1461,19 +1487,48 @@
+ 	};
+ 	assertSupportedHistory(options.messages);
+ 	const split = splitSystemPrompt(options);
+-	const refs = uniqueRequestImageRefs(split.messages);
+-	const requestImages = new Map(await Promise.all(refs.map(async (ref) => {
++	let anyOffloaded = false;
++	const refsById = /* @__PURE__ */ new Map();
++	const imageMessages = [];
++	for (let i = 0; i < split.messages.length; i++) {
++		const message = split.messages[i];
++		const blocks = message.content;
++		if (__dshPiPlainImageBlocks.has(blocks)) continue;
++		let hasOffloaded = false;
++		let hasRetained = false;
++		let allFrozen = Object.isFrozen(blocks);
++		for (let j = 0; j < blocks.length; j++) {
++			const block = blocks[j];
++			if (allFrozen && !Object.isFrozen(block)) allFrozen = false;
++			if (block.type !== "image") continue;
++			if (block.offloaded === true) hasOffloaded = true;
++			else {
++				hasRetained = true;
++				if (!refsById.has(block.attachment.attachmentId)) refsById.set(block.attachment.attachmentId, block.attachment);
++			}
++		}
++		if (!hasOffloaded && !hasRetained) {
++			if (allFrozen) __dshPiPlainImageBlocks.add(blocks);
++			continue;
++		}
++		if (hasOffloaded) anyOffloaded = true;
++		if (hasRetained) imageMessages.push(message);
++	}
++	const refs = [...refsById.values()];
++	const requestImages = refs.length === 0 ? /* @__PURE__ */ new Map() : new Map(await Promise.all(refs.map(async (ref) => {
+ 		const version = await attachments.readImageRequest(ref, requestImageTarget(ref, requestImagePolicy), options.signal);
+ 		return [ref.attachmentId, version];
+ 	})));
+-	const failure = requestImageBudgetFailure(split.messages, requestImages, {
+-		representation: "base64",
+-		...maxRequestImageBytes === void 0 ? {} : { maxBytes: maxRequestImageBytes },
+-		...maxRequestImages === void 0 ? {} : { maxImages: maxRequestImages },
+-		...imageOffloadCountQuantum === void 0 ? {} : { countQuantum: imageOffloadCountQuantum }
+-	}, "pi-ai request images exceed the route image budget");
+-	if (failure !== void 0) throw LlmError.fromFailure(failure);
+-	const exactMessages = projectOffloadedImages(split.messages, (ref) => offloadedImageText(ref, resolveImageAccess(ref)));
++	if (imageMessages.length > 0) {
++		const failure = requestImageBudgetFailure(imageMessages, requestImages, {
++			representation: "base64",
++			...maxRequestImageBytes === void 0 ? {} : { maxBytes: maxRequestImageBytes },
++			...maxRequestImages === void 0 ? {} : { maxImages: maxRequestImages },
++			...imageOffloadCountQuantum === void 0 ? {} : { countQuantum: imageOffloadCountQuantum }
++		}, "pi-ai request images exceed the route image budget");
++		if (failure !== void 0) throw LlmError.fromFailure(failure);
++	}
++	const exactMessages = anyOffloaded ? projectOffloadedImages(split.messages, (ref) => offloadedImageText(ref, resolveImageAccess(ref))) : split.messages;
+ 	const toolNames = /* @__PURE__ */ new Map();
+ 	const messages = [];
+ 	for (const message of exactMessages) {
 --- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
 +++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
 @@ -69,5 +69,10 @@

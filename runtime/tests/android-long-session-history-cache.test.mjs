@@ -282,3 +282,294 @@ test('dsh-llm-deepseek serialize caches frozen assistant/user blocks safely acro
   serialize({ model: 'deepseek-reasoner' }, connection, [user1, badAsst], new Map(), () => '', () => degrades++);
   assert.equal(degrades, 2);
 });
+
+test('dsh-llm-deepseek Phase 1 zero-alloc tool pairing, copy-on-write merges, and non-frozen guard', () => {
+  const src = readFileSync(fileOf('node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js'), 'utf8');
+  const replayRegion = extractRegion(src, '//#region lib/types/replay.js');
+  const serializeRegion = extractRegion(src, '//#region lib/types/serialize.js');
+  class LlmError extends Error {
+    constructor(msg, code) { super(msg); this.code = code; }
+  }
+  const { serialize } = new Function(
+    'LlmError', 'requestImageHandleText',
+    replayRegion + '\n' + serializeRegion + '\nreturn { serialize };',
+  )(LlmError, () => '');
+
+  const connection = {
+    models: [{ id: 'deepseek-reasoner' }],
+    defaults: { thinking: 'enabled', reasoningEffort: 'high' },
+    maxTokens: 8192,
+  };
+  const freeze = (v) => {
+    if (v && typeof v === 'object') {
+      if (Array.isArray(v)) v.forEach(freeze);
+      else Object.values(v).forEach(freeze);
+      Object.freeze(v);
+    }
+    return v;
+  };
+
+  // Parallel tool_use (2 calls -> Set promotion) + consecutive frozen tool results + trailing user text (reordering)
+  const u0 = freeze({ role: 'user', content: [{ type: 'text', text: 'start' }] });
+  const aParallel = freeze({
+    role: 'assistant',
+    content: [
+      { type: 'tool-call', id: 'tc_a', name: 'read_file', arguments: '{"p":"a","nested":{"list":[1,2]}}' },
+      { type: 'tool-call', id: 'tc_b', name: 'read_file', arguments: '{"p":"b"}' },
+    ],
+    source: { kind: 'model', model: 'deepseek-reasoner' },
+  });
+  const tA = freeze({ role: 'tool', toolCallId: 'tc_a', isError: false, content: [{ type: 'text', text: 'res_a' }] });
+  const tB = freeze({ role: 'tool', toolCallId: 'tc_b', isError: true, content: [{ type: 'text', text: 'res_b' }] });
+  const uMid = freeze({ role: 'user', content: [{ type: 'text', text: 'interleaved' }] });
+
+  // Order [uMid, tB, tA] merges into one user turn and must reorder tool_results before text without mutating caches
+  const p1 = serialize({ model: 'deepseek-reasoner' }, connection, [u0, aParallel, uMid, tB, tA], new Map(), () => '');
+  const p2 = serialize({ model: 'deepseek-reasoner' }, connection, [u0, aParallel, uMid, tB, tA], new Map(), () => '');
+  assert.equal(JSON.stringify(p1), JSON.stringify(p2));
+  assert.equal(Object.isFrozen(p1.messages[1].content), true);
+  assert.equal(Object.isFrozen(p1.messages[1].content[0]), true);
+  assert.equal(Object.isFrozen(p1.messages[1].content[0].input), true);
+  assert.equal(Object.isFrozen(p1.messages[1].content[0].input.nested), true);
+  assert.equal(Object.isFrozen(p1.messages[1].content[0].input.nested.list), true);
+  assert.deepEqual(p1.messages[2].content.map(b => b.type), ['tool_result', 'tool_result', 'text']);
+  assert.deepEqual(p1.messages[2].content.slice(0, 2).map(b => b.tool_use_id), ['tc_b', 'tc_a']);
+  assert.equal(p1.messages[2].content[1].is_error, false);
+  assert.equal(p1.messages[2].content[0].is_error, true);
+
+  // Error cases must preserve exact messages
+  const aDup = freeze({
+    role: 'assistant',
+    content: [
+      { type: 'tool-call', id: 'dup', name: 'bash', arguments: '{}' },
+      { type: 'tool-call', id: 'dup', name: 'bash', arguments: '{}' },
+    ],
+    source: { kind: 'model', model: 'deepseek-reasoner' },
+  });
+  assert.throws(
+    () => serialize({ model: 'deepseek-reasoner' }, connection, [u0, aDup], new Map(), () => ''),
+    /duplicate tool call id/,
+  );
+  assert.throws(
+    () => serialize({ model: 'deepseek-reasoner' }, connection, [u0, tA], new Map(), () => ''),
+    /tool result has no matching call/,
+  );
+  assert.throws(
+    () => serialize({ model: 'deepseek-reasoner' }, connection, [u0, aParallel, tA, uMid], new Map(), () => ''),
+    /tool calls need immediate results/,
+  );
+  assert.throws(
+    () => serialize({ model: 'deepseek-reasoner' }, connection, [u0, aParallel], new Map(), () => ''),
+    /history ends with unresolved tools/,
+  );
+
+  // Shallow-frozen blocks array with a mutable inner block must NOT be cached in __dshDeepSeekSafeNonDevBlocks / TextInputCache
+  const mutableInner = { type: 'text', text: 'v1' };
+  const shallowFrozenMsg = Object.freeze({ role: 'user', content: Object.freeze([mutableInner]) });
+  const m1 = serialize({ model: 'deepseek-reasoner' }, connection, [shallowFrozenMsg], new Map(), () => '');
+  assert.equal(m1.messages[0].content[0].text, 'v1');
+  mutableInner.text = 'v2';
+  const m2 = serialize({ model: 'deepseek-reasoner' }, connection, [shallowFrozenMsg], new Map(), () => '');
+  assert.equal(m2.messages[0].content[0].text, 'v2');
+  mutableInner.type = 'tool-addition';
+  assert.throws(
+    () => serialize({ model: 'deepseek-reasoner' }, connection, [shallowFrozenMsg], new Map(), () => ''),
+    /tool-change blocks outside developer/,
+  );
+});
+
+test('dsh-llm-deepseek prepareImages fast path handles mixed offloaded+retained images and developer tool-changes beta', async () => {
+  const { once } = await import('node:events');
+  const { createServer } = await import('node:http');
+  const { DeepSeekAdapter, DeepSeekFileStore, resolveAdapterOptions } = await importOf('node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js');
+
+  const receivedHeaders = [];
+  const receivedBodies = [];
+  let allowFilesUpload = false;
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      if (req.url?.endsWith('/files')) {
+        if (!allowFilesUpload) {
+          res.writeHead(404, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'no files api' } }));
+          return;
+        }
+        const raw = Buffer.concat(chunks);
+        const pngStart = raw.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+        const iendIdx = pngStart >= 0 ? raw.indexOf(Buffer.from('IEND', 'ascii'), pngStart) : -1;
+        const sizeBytes = (pngStart >= 0 && iendIdx >= 0) ? (iendIdx + 8 - pngStart) : raw.length;
+        res.writeHead(200, { 'content-type': 'application/json', 'connection': 'close' });
+        res.end(JSON.stringify({
+          id: 'file_diag_1',
+          type: 'file',
+          mime_type: 'image/png',
+          size_bytes: sizeBytes,
+          created_at: new Date().toISOString(),
+          filename: 'new.png',
+        }));
+        return;
+      }
+      receivedHeaders.push(req.headers['anthropic-beta'] ?? '');
+      receivedBodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'connection': 'close' });
+      res.end(
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"deepseek-reasoner","content":[],"usage":{"input_tokens":10,"output_tokens":0}}}\n\n' +
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n' +
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n' +
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n' +
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\n' +
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+      );
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const connection = resolveAdapterOptions({
+      baseURL: `http://127.0.0.1:${server.address().port}/v1`,
+      models: [{ id: 'deepseek-reasoner', inputModalities: ['text', 'image'] }],
+      thinking: 'disabled',
+      maxTokens: 64,
+      fileUploadMaxRetries: 0,
+    });
+    const memIndex = { async get() {}, async commit(c) { return { record: c, accepted: true }; }, async remove() {}, async pruneExpired() {} };
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54,
+      0x78, 0x9c, 0x63, 0x60, 0xf8, 0xcf, 0x00, 0x00,
+      0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4,
+      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    const refOffloaded = Object.freeze({ attachmentId: 'sha256:off1', name: 'old.png', mediaType: 'image/png', width: 1, height: 1, bytes: pngBytes.length });
+    const refRetained = Object.freeze({ attachmentId: 'sha256:ret1', name: 'new.png', mediaType: 'image/png', width: 1, height: 1, bytes: pngBytes.length });
+    const attachments = {
+      async readImageRequest(ref) {
+        return { attachment: ref, variantId: `v_${ref.attachmentId}`, mediaType: 'image/png', width: 1, height: 1, bytes: pngBytes.length, data: pngBytes };
+      },
+    };
+    const adapterWithImg = new DeepSeekAdapter({
+      options: () => connection,
+      resolveFiles: () => new DeepSeekFileStore({ index: memIndex }),
+      resolveAttachments: () => attachments,
+      resolveAuth: async () => ({ headers: { 'x-api-key': 'test-only' } }),
+      resolveUserId: () => 'test-user',
+      prepareExtensions: async () => ({ fields: {}, accept: async () => {} }),
+    });
+    const u1 = Object.freeze({ role: 'user', source: Object.freeze({ kind: 'user' }), content: Object.freeze([Object.freeze({ type: 'text', text: 'hi' })]) });
+    const devAdd = Object.freeze({
+      role: 'developer',
+      source: Object.freeze({ kind: 'system' }),
+      content: Object.freeze([Object.freeze({ type: 'tool-addition', toolName: 'extra_tool' })]),
+    });
+    const uMixedImg = Object.freeze({
+      role: 'user',
+      source: Object.freeze({ kind: 'user' }),
+      content: Object.freeze([
+        Object.freeze({ type: 'image', attachment: refOffloaded, offloaded: true }),
+        Object.freeze({ type: 'image', attachment: refRetained }),
+      ]),
+    });
+    const aBadImg = Object.freeze({
+      role: 'assistant',
+      source: Object.freeze({ kind: 'model', model: 'deepseek-reasoner' }),
+      content: Object.freeze([Object.freeze({ type: 'image', attachment: refRetained })]),
+    });
+    const aOffloadedOnly = Object.freeze({
+      role: 'assistant',
+      source: Object.freeze({ kind: 'model', model: 'deepseek-reasoner' }),
+      content: Object.freeze([Object.freeze({ type: 'image', attachment: refOffloaded, offloaded: true })]),
+    });
+    for await (const _ of adapterWithImg.stream({ provider: 'deepseek', model: 'deepseek-reasoner', messages: [u1] })) {}
+    for await (const _ of adapterWithImg.stream({ provider: 'deepseek', model: 'deepseek-reasoner', messages: [u1, devAdd] })) {}
+    // Mixed offloaded + retained image in one message (warm prefix u1 hits __dshDeepSeekPlainImageBlocks)
+    for await (const _ of adapterWithImg.stream({ provider: 'deepseek', model: 'deepseek-reasoner', messages: [u1, aOffloadedOnly, uMixedImg] })) {}
+    // Verify mixed wire payload has offloaded placeholder text + inline base64 retained image
+    const mixedBody = receivedBodies[2];
+    assert.equal(mixedBody.messages.length, 3);
+    assert.equal(mixedBody.messages[1].content[0].type, 'text');
+    assert.equal(mixedBody.messages[2].content[0].type, 'text');
+    assert.equal(mixedBody.messages[2].content.some(b => b.type === 'image' && b.source?.type === 'base64'), true);
+
+    // Enable /files upload and verify file-backed wire payload after warm plain-prefix skip
+    allowFilesUpload = true;
+    for await (const _ of adapterWithImg.stream({ provider: 'deepseek', model: 'deepseek-reasoner', messages: [u1, aOffloadedOnly, uMixedImg] })) {}
+    const filesBody = receivedBodies[3];
+    assert.equal(filesBody.messages[2].content.some(b => b.type === 'image' && b.source?.type === 'file' && b.source?.file_id === 'file_diag_1'), true);
+    assert.match(receivedHeaders[3], /files/i);
+
+    await assert.rejects(
+      async () => {
+        for await (const _ of adapterWithImg.stream({ provider: 'deepseek', model: 'deepseek-reasoner', messages: [u1, aBadImg] })) {}
+      },
+      /supports images only in user messages and tool results/,
+    );
+    assert.equal(receivedHeaders[0], '');
+    assert.match(receivedHeaders[1], /tool-changes|tool/i);
+    assert.equal(receivedHeaders.length, 4);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(r => server.close(r));
+  }
+});
+
+test('dsh-llm-pi-ai toPiContextWithImages fast path skips frozen plain prefix and preserves offloaded/retained images', async () => {
+  const src = readFileSync(fileOf('node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js'), 'utf8');
+  assert.match(src, /const __dshPiPlainImageBlocks = \/\* @__PURE__ \*\/ new WeakSet\(\);/);
+  const { PiAiAdapter } = await importOf('node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js');
+  assert.equal(typeof PiAiAdapter, 'function');
+  // Exercise toPiContextWithImages directly from the patched context region with a minimal mock harness
+  const ctxRegion = extractRegion(src, '//#region lib/types/context.js');
+  const { toPiContext } = new Function(
+    'LlmError', 'contentHasImage', 'offloadedImageText', 'projectOffloadedImages',
+    'requestImageHandleText', 'textOnlyImageText', 'uniqueRequestImageRefs', 'requestImageBudgetFailure',
+    'toPiAssistant', 'requestImageDimensions', 'longEdgeDimensions',
+    '__dshValidHistoryCache', '__dshPlainUserContentCache', '__dshPiPlainImageBlocks',
+    ctxRegion + '\nreturn { toPiContext };',
+  )(
+    class LlmError extends Error { constructor(m, c) { super(m); this.code = c; } static fromFailure(f) { return new Error(f.message); } },
+    (blocks) => blocks.some((b) => b.type === 'image'),
+    (ref) => `[offloaded:${ref.name}]`,
+    (msgs, ph) => msgs.map((m) => ({
+      ...m,
+      content: m.content.map((b) => (b.type === 'image' && b.offloaded === true ? { type: 'text', text: ph(b.attachment) } : b)),
+    })),
+    (ref) => `[img:${ref.name}]`,
+    (ref) => `[textonly:${ref.name}]`,
+    () => { throw new Error('should not call uniqueRequestImageRefs when fast path is active'); },
+    (imgMsgs, versions, budget) => (imgMsgs.length > (budget.maxImages ?? 99) ? { message: 'over budget' } : undefined),
+    (m) => ({ role: 'assistant', content: [{ type: 'text', text: m.content[0].text }], timestamp: 0 }),
+    (w, h) => ({ width: w, height: h }),
+    (w, h) => ({ width: w, height: h }),
+    new WeakSet(),
+    new WeakMap(),
+    new WeakSet(),
+  );
+  const png = new Uint8Array([1, 2, 3, 4]);
+  const refOff = Object.freeze({ attachmentId: 'off', name: 'old.png', mediaType: 'image/png', width: 1, height: 1, bytes: 4 });
+  const refRet = Object.freeze({ attachmentId: 'ret', name: 'new.png', mediaType: 'image/png', width: 1, height: 1, bytes: 4 });
+  const uPlain = Object.freeze({ role: 'user', content: Object.freeze([Object.freeze({ type: 'text', text: 'hello' })]) });
+  const uMixed = Object.freeze({
+    role: 'user',
+    content: Object.freeze([
+      Object.freeze({ type: 'image', attachment: refOff, offloaded: true }),
+      Object.freeze({ type: 'image', attachment: refRet }),
+    ]),
+  });
+  let reads = 0;
+  const imagesOpt = {
+    attachments: { async readImageRequest(ref) { reads++; return { attachment: ref, mediaType: 'image/png', width: 1, height: 1, bytes: 4, data: png }; } },
+    resolveImageAccess: () => undefined,
+    maxRequestImages: 4,
+  };
+  const c1 = await toPiContext({ messages: [uPlain, uMixed] }, imagesOpt);
+  const c2 = await toPiContext({ messages: [uPlain, uMixed] }, imagesOpt);
+  assert.equal(reads, 2);
+  assert.equal(JSON.stringify(c1), JSON.stringify(c2));
+  assert.equal(c1.messages[1].content[0].text, '[offloaded:old.png]');
+  assert.equal(c1.messages[1].content.some((b) => b.type === 'image'), true);
+});

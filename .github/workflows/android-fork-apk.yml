@@ -93,7 +93,8 @@ jobs:
           DSH_PREFIX=runtime/.work/arm64-v8a/dsh-prefix node --test \
             runtime/tests/android-long-session-history-cache.test.mjs \
             runtime/tests/android-request-image-lru.test.mjs \
-            runtime/tests/android-responses-before-stringify.test.mjs
+            runtime/tests/android-responses-before-stringify.test.mjs \
+            runtime/tests/android-messages-before-stringify.test.mjs
       - name: Save runtime downloads
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

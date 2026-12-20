@@ -3,11 +3,11 @@
     "android/android-long-session-history-cache.diff": {
       "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
-          "after": "e4a54932b42a8fe6d7277b6360c54006baab7ea8481a22bc5cb42e0453e2ba84",
+          "after": "9bfcced44848bf43dce562b62e99803805b27a357b0a413626731da522b264e4",
           "before": "8474aafe5f2f334e046b4152565354bc688f89164683f51bfd4535597109aea1"
         },
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "6b6a985e5071f55b830fdee6dac122d995dd0fa6374729201fe029c353b41756",
+          "after": "7e70fad34319f556729e5d822725ea7674762eb46fa8c146da8631db1ac44173",
           "before": "e39956409bdcb85f580c5b420ea70213c09b10ceb02e0e6c7890ccd34faf503d"
         },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
@@ -21,6 +21,14 @@
         "node_modules/@earendil-works/pi-ai/dist/utils/sanitize-unicode.js": {
           "after": "ec7b57833c32b36a12faed555982feb46e0f83d52b3aa0833dc258eb5ebb808b",
           "before": "77cb844b43f502cc24b25ef284ec5a6f6ac375ac994bcf688275848e1475bc80"
+        }
+      }
+    },
+    "android/android-messages-before-stringify.diff": {
+      "0.3.0-rc.2": {
+        "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
+          "after": "3e36e0b452074dfb56871aa5ee8e1efa900ce13b78242e8ee61e78fca7cb8f11",
+          "before": "9b7cab860b98143b6879bbf6fb0017d1634f1c1eb92d871134573ef913ad08f2"
         }
       }
     },
@@ -51,12 +59,12 @@
           "before": "db2efd98fceaf9c70b3630e0a4836f9e6b4745e38123e40016ebbb59bb316683"
         },
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
-          "after": "138dcf849afcbc42ec309320d59499c47c63bd762174b5625448099d30b687a7",
-          "before": "e4a54932b42a8fe6d7277b6360c54006baab7ea8481a22bc5cb42e0453e2ba84"
+          "after": "9b7cab860b98143b6879bbf6fb0017d1634f1c1eb92d871134573ef913ad08f2",
+          "before": "9bfcced44848bf43dce562b62e99803805b27a357b0a413626731da522b264e4"
         },
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "8f7965a2a63a6b6535d7faf2f8b69a3165ad1d8a96fa5c21aac4ebff096325a9",
-          "before": "6b6a985e5071f55b830fdee6dac122d995dd0fa6374729201fe029c353b41756"
+          "after": "6568059872ce6104e10d813021a96e0ba8ef37e1d6a08842f7e2ebc1ced11fad",
+          "before": "7e70fad34319f556729e5d822725ea7674762eb46fa8c146da8631db1ac44173"
         }
       }
     },
@@ -1843,7 +1851,8 @@
       "android/android-phone-prompt-correlation.diff",
       "android/android-long-session-history-cache.diff",
       "android/android-request-image-lru.diff",
-      "android/android-responses-before-stringify.diff"
+      "android/android-responses-before-stringify.diff",
+      "android/android-messages-before-stringify.diff"
     ],
     "ohos": [
       "cordis.diff",

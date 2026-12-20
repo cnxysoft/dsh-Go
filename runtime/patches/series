@@ -125,6 +125,7 @@ android/android-phone-prompt-correlation.diff
 android/android-long-session-history-cache.diff
 android/android-request-image-lru.diff
 android/android-responses-before-stringify.diff
+android/android-messages-before-stringify.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.
 ohos/node-addon-system.diff
 ohos/node-addon-native-custom-loader.diff

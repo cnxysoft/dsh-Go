@@ -535,7 +535,8 @@ class PatchDsh(unittest.TestCase):
                         "android/android-phone-prompt-correlation.diff",
                         "android/android-long-session-history-cache.diff",
                         "android/android-request-image-lru.diff",
-                        "android/android-responses-before-stringify.diff"]
+                        "android/android-responses-before-stringify.diff",
+                        "android/android-messages-before-stringify.diff"]
         self.assertEqual([name for name in android if name not in ohos], android_only)
         shared = [name for name in android if name not in android_only]
         self.assertEqual(ohos[:len(shared)], shared)
