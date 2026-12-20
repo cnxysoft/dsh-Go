@@ -250,6 +250,10 @@ final computerRoadProvider = Provider.autoDispose.family<ComputerRoad?, HostRef>
   return road;
 });
 
+final _thisComputerWantsDshProvider = Provider.autoDispose<bool>(
+  (ref) => ref.watch(activeHostProvider).isThisComputer && ref.watch(agentBackendChoiceProvider) == null,
+);
+
 /// The live link to a remote host; null for 本机 or an unknown host. Kept while
 /// something watches it (the active connection, a status row); closed after.
 final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, host) {
@@ -277,13 +281,12 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
         road: road,
         name: ref.read(hostNameProvider(host)) ?? '',
         kicks: ref.read(networkKicksProvider),
-        autoStartDsh: !host.isThisComputer || ref.read(agentBackendChoiceProvider) == null,
-        shouldStartDsh: host.isThisComputer ? () => ref.read(agentBackendChoiceProvider) == null : null,
+        shouldStartDsh: host.isThisComputer ? () => ref.read(_thisComputerWantsDshProvider) : null,
       );
       StreamSubscription<HostLinkStatus>? dshStartSub;
       if (host.isThisComputer) {
         void maybeStartDsh({required bool onlyIfSkipped}) {
-          if (ref.read(agentBackendChoiceProvider) == null &&
+          if (ref.read(_thisComputerWantsDshProvider) &&
               link.status.isConnected &&
               !link.hasDsh &&
               (!onlyIfSkipped || link.dshStartSkipped)) {
@@ -291,8 +294,8 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
           }
         }
 
-        ref.listen(agentBackendChoiceProvider, (_, next) {
-          if (next == null) maybeStartDsh(onlyIfSkipped: false);
+        ref.listen(_thisComputerWantsDshProvider, (_, wantsDsh) {
+          if (wantsDsh) maybeStartDsh(onlyIfSkipped: false);
         });
         dshStartSub = link.statuses.listen((status) {
           if (status.isConnected) maybeStartDsh(onlyIfSkipped: true);

@@ -88,7 +88,7 @@ class ComputerLink implements HostLink {
   /// A DSH is on the computer, whether or not it runs.
   bool get dshInstalled => _dshInstalled;
 
-  /// True when the latest connect left an installed DSH stopped because [shouldStartDsh] was false.
+  /// True when the latest connect skipped starting an installed DSH because auto-start was off.
   bool get dshStartSkipped => _dshStartSkipped;
 
   /// Where the agents of that computer are, once reachable (independent of DSH).
@@ -207,14 +207,8 @@ class ComputerLink implements HostLink {
       // Expose the reachable agent host before probing/starting/logging into DSH.
       _swapAgents(agents, address);
       _dshStartSkipped = false;
-      final startNow = _shouldStartDsh;
-      var dsh = await _findDsh(agents, startIfStopped: startNow);
+      final dsh = await _findDsh(agents, respectAutoStart: true);
       _checkOpen();
-      if (dsh == null && !startNow && _shouldStartDsh && _dshInstalled) {
-        dsh = await _findDsh(agents, startIfStopped: true);
-        _checkOpen();
-      }
-      _dshStartSkipped = dsh == null && !startNow && _dshInstalled;
       DshClient? client;
       if (dsh != null && dsh.usable) {
         try {
@@ -246,15 +240,20 @@ class ComputerLink implements HostLink {
     if (old != null && !identical(old, next)) old.close();
   }
 
-  /// The DSH of the computer, started when installed, stopped, and [startIfStopped];
-  /// null when absent or left idle for lazy startup.
-  Future<DshOnComputer?> _findDsh(DshConnection agents, {bool startIfStopped = true}) async {
+  /// [respectAutoStart] applies to opening the host link. DSH-only recovery
+  /// restores an engine the link was already using.
+  Future<DshOnComputer?> _findDsh(DshConnection agents, {bool respectAutoStart = false}) async {
     try {
       final seen = await agents.dshOnComputer();
+      if (_closed || !identical(agents, _agents)) return null;
       _dshInstalled = seen.installed;
       if (!seen.installed) return null;
       if (seen.usable) return seen;
-      return startIfStopped ? await agents.startDshOnComputer() : null;
+      if (respectAutoStart && !_shouldStartDsh) {
+        _dshStartSkipped = true;
+        return null;
+      }
+      return await agents.startDshOnComputer();
     } on DshException {
       // An older host that knows nothing of DSH, or a DSH that fails or times out: the agents are still there.
       return null;

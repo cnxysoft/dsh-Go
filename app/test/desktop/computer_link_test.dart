@@ -7,9 +7,14 @@ import 'dart:io';
 import 'package:dsh_app/remote/computer/computer_link.dart';
 import 'package:dsh_app/remote/computer/computer_road.dart';
 import 'package:dsh_app/remote/link_status.dart';
+import 'package:dsh_app/state/agent_backend_state.dart';
+import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:dsh_remote/dsh_remote.dart' show GatewayException;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The routes of a computer's host that the link uses.
 class _Host {
@@ -20,6 +25,8 @@ class _Host {
   Map<String, Object?> started = {'v': 1, 'installed': true, 'running': true, 'port': 4000, 'token': 'dsh-token'};
   int hostAnswers = 200;
   int dshMuxStatus = 404;
+  Completer<void>? blockDshProbe;
+  final dshProbeEntered = Completer<void>();
   Completer<void>? blockDshStart;
   bool dropDshStartSocket = false;
   final seen = <String>[];
@@ -46,6 +53,9 @@ class _Host {
           }
           if (host.blockDshStart case final gate?) await gate.future;
           host.dsh = host.started;
+        } else if (host.blockDshProbe case final gate?) {
+          host.dshProbeEntered.complete();
+          await gate.future;
         }
         body = host.dsh;
       } else {
@@ -144,6 +154,52 @@ void main() {
     links.clear();
     await host.server.close(force: true);
   });
+
+  for (final initialAgent in [null, 'codex']) {
+    final initialEngine = initialAgent ?? 'DSH';
+    test('switching from $initialEngine to a remote host mid-probe leaves local DSH stopped', () async {
+      const local = HostRef.thisComputer;
+      const remote = HostRef.ssh('this');
+      SharedPreferences.setMockInitialValues({
+        ActiveHostController.prefsKey: remote.encode(),
+        AgentBackendChoiceController.keyFor(local): ?initialAgent,
+      });
+      addTearDown(AgentBackendChoiceController.resetPreload);
+      await AgentBackendChoiceController.preload(defaultHost: local);
+      final container = ProviderContainer(
+        overrides: [
+          defaultHostProvider.overrideWithValue(local),
+          networkKicksProvider.overrideWithValue(const Stream<void>.empty()),
+          computerRoadProvider(local).overrideWith((ref) => road),
+        ],
+      );
+      addTearDown(container.dispose);
+      final active = container.read(activeHostProvider.notifier);
+      await active.ready;
+      active.select(local);
+      expect(container.read(agentBackendChoiceProvider), initialAgent);
+
+      host.dsh = {'v': 1, 'installed': true, 'running': false};
+      final probe = host.blockDshProbe = Completer<void>();
+      final localLink = container.listen(hostLinkProvider(local), (_, _) {}).read()! as ComputerLink;
+      final opening = localLink.open();
+      await host.dshProbeEntered.future;
+      active.select(remote);
+      expect(container.read(agentBackendChoiceProvider), isNull);
+      host.blockDshProbe = null;
+      probe.complete();
+      await opening;
+
+      expect(host.seen, isNot(contains('POST /dsh-go/v1/dsh')));
+      expect(localLink.hasDsh, isFalse);
+      expect(localLink.dshStartSkipped, isTrue);
+      active.select(local);
+      expect(container.read(agentBackendChoiceProvider), initialAgent);
+      if (initialAgent != null) await container.read(agentBackendChoiceProvider.notifier).select(null);
+      await host.dshStartEntered.future.timeout(const Duration(seconds: 2));
+      expect(localLink.dshStartSkipped, isFalse);
+    });
+  }
 
   test('a computer without DSH is connected for its agents and says it has none', () async {
     final l = link();
@@ -264,9 +320,9 @@ void main() {
     expect(road.agentDrops, 0);
   });
 
-  test('stopped DSH restarts alone without dropping healthy agents', () async {
+  test('stopped DSH restarts alone with auto-start off and the agent link intact', () async {
     host.dsh = host.started;
-    final l = link();
+    final l = link(autoStartDsh: false);
     final original = await l.open();
     final agentsBefore = l.agents;
     final replaced = l.clients.first;
@@ -401,19 +457,25 @@ void main() {
     expect(host.seen.where((s) => s.startsWith('POST')), isEmpty);
   });
 
-  test('shouldStartDsh predicate starts DSH when flipped to true before reconnect or connect completes', () async {
+  test('reconnect starts DSH if selected during its probe', () async {
     host.dsh = {'v': 1, 'installed': true, 'running': false};
     var wantDsh = false;
     final l = link(retryFirstOpen: false, autoStartDsh: false, shouldStartDsh: () => wantDsh);
     await l.open();
     expect(l.hasDsh, isFalse);
 
-    wantDsh = true;
+    final probe = host.blockDshProbe = Completer<void>();
     final phases = <HostLinkPhase>[];
     l.statuses.listen((s) => phases.add(s.phase));
     road.onBroken!(const GatewayException('closed'));
+    await host.dshProbeEntered.future;
+    wantDsh = true;
+    host.blockDshProbe = null;
+    probe.complete();
     await _until(() => phases.contains(HostLinkPhase.reconnecting) && l.status.isConnected);
     expect(l.hasDsh, isTrue);
+    expect(l.dshStartSkipped, isFalse);
+    expect(host.seen.where((request) => request == 'GET /dsh-go/v1/dsh'), hasLength(2));
     expect(host.seen, contains('POST /dsh-go/v1/dsh'));
   });
 
