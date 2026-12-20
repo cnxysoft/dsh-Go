@@ -32,7 +32,7 @@
 仅作用于 Android 运行时的补丁（不改动鸿蒙运行时）：
 - **`0.2.2-rc.3` 历史会话事件向下兼容（`android-session-team-mode.diff`）**：在内置 DSH `0.2.2-rc.1` 的会话恢复白名单中识别 `0.2.2-rc.3` 写入的 `team/mode`（智能体团队开关）只读日志事件，使从 `rc.3` 迁移的历史会话可以正常加载恢复（不启用团队模式功能，也不允许写入新事件）。
 - **模型请求图片压缩规格收紧（`android-request-preview.diff`）**：将 Android 发给大模型的请求图片长边上限从 `4096px` 压至 `1600px`、单图体积上限压至 `<= 1 MB`，并去掉小图直传分支统一走编码压缩阶梯（`request-image-android-p1`），降低传图体积与失败率。
-- **长会话历史转换缓存与首字加速（`android-long-session-history-cache.diff`）**：对深度冻结的历史消息在 `dsh-llm-pi-ai`（含 `toPiContextWithImages` 无图快路径）、`@earendil-works/pi-ai`（`sanitize-unicode` `isWellFormed()` 快路径、`transform-messages`、`openai-responses-shared`）与 `dsh-llm-deepseek`（冻结无图快路径、深冻结 `assistant`/`tool_use.input`/`tool_result`/文本输入块缓存、相邻合并 copy-on-write、零分配单趟 `tool_use`/`tool_result` 校验与 `hasToolChanges` 标记消除 `betas` 二次扫描）中引入 `WeakMap`/`WeakSet` 缓存，保持线缆字节完全一致并降低长会话 TTFT 与 GC 抖动。
+- **长会话历史转换缓存与首字加速（`android-long-session-history-cache.diff`）**：对深度冻结的历史消息在 `dsh-llm`（`forAdapter` 跨 adapter 剥离 `replayState` 的 `WeakMap` 复用、`__dshDeepFreezeOnce` 避免每轮重复全树遍历深冻结与 `adapterStream` 冻结态文件/文本模型图片投影缓存）、`dsh-llm-pi-ai`（含 `toPiContextWithImages` 无图快路径）、`@earendil-works/pi-ai`（`sanitize-unicode` `isWellFormed()` 快路径、`transform-messages`、`openai-responses-shared`）与 `dsh-llm-deepseek`（冻结无图快路径、深冻结 `assistant`/`tool_use.input`/`tool_result`/文本输入块缓存、相邻合并 copy-on-write、零分配单趟 `tool_use`/`tool_result` 校验与 `hasToolChanges` 标记消除 `betas` 二次扫描）中引入 `WeakMap`/`WeakSet` 缓存，保持线缆字节完全一致并降低长会话 TTFT 与 GC 抖动。
 - **活跃请求图片内存 LRU 与 Base64 复用（`android-request-image-lru.diff`）**：在 `LocalAttachmentStore.requestVersion` 中新增有界内存 LRU 缓存（上限 `32 MiB` / `128` 张，校验 `AbortSignal` 与 `ref` 内在元数据并保留调用方展示字段），同时在 `dsh-llm-pi-ai` 与 `dsh-llm-deepseek` 中对 `version.data` 引入零拷贝 `WeakMap` Base64 复用，消除长会话活跃图片每轮重复读盘、SHA-256、多次 Sharp 探测与重复 Base64 编码的 CPU 与堆分配开销。
 - **OpenAI Responses 与 DeepSeek 原生 Messages 发送前可选弱钩子（`android-responses-before-stringify.diff`、`android-messages-before-stringify.diff`）**：分别在 `@earendil-works/pi-ai` 的 `openai-responses.js`（`Symbol.for("bili.responses.beforeStringify")`）与 `@deepseek-ai/dsh-llm-deepseek` 的 `prepareRequestExtensions` 序列化前（`Symbol.for("bili.messages.beforeStringify")`）按单次尝试调用可选、fail-open 弱钩子（跳过 `auxiliary`/`purpose` 请求，未注册零开销、浅冻结顶层与消息数组、异常/thenable/非法或不可序列化返回值自动回落完整原包），为插件侧（如 `billion-context` 增量传输）预留零全量序列化协同口子。
 
@@ -65,6 +65,12 @@
 ## 变更日志
 
 ### 2026-12-21
+- **`7e00d28d0`** — **修复混合模型长会话 `dsh-llm` 跨 adapter 重建与双遍全树 `deepFreeze`（合入既有 Android 补丁，零新增补丁文件）**：
+  - [android-long-session-history-cache.diff](runtime/patches/android/android-long-session-history-cache.diff) 新增 `node_modules/@deepseek-ai/dsh-llm/lib/index.js` 优化（同时惠及 DeepSeek Messages 与 OpenAI Responses 等全部走 `LlmRuntime.adapterStream` 的协议）：
+    - `LlmRuntime.forAdapter` 对深冻结的跨 adapter 历史 `assistant` 消息（含 `replayState`）通过 `WeakMap` 复用剥离 `replayState` 后的深冻结对象，消除每轮重建导致下游缓存全 miss 与 BC 增量指针在 `messages[1]` 失配的根因；改 copy-on-write 与可信数组快速冻结。
+    - 新增 `__dshDeepFreezeOnce` / `__dshDeepFreezeTrustedClone` / `__dshIsDeepFrozen`（跳过已验证深冻结子树，使用 `node:util` `types.isProxy` + `Reflect.ownKeys` 严格防护 Proxy、数组子类、不可枚举/Symbol 属性、非 plain 对象及 accessor，不改变公开 `projectFilesToText`/`projectImagesForTextModel` 未冻结契约），消除 `adapterStream` 与 `forAdapter` 每轮两遍全树 `deepFreeze` 开销，并在 `adapterStream` 冻结态复用文件/纯文本图片投影引用。
+    - 55,501 条混合会话 `adapterStream` PC Node `v22.20.0` 合成基准暖态耗时从 `715–953 ms` 降至 `41–78 ms`，`messages[1]` 指针复用率 `0/3 → 3/3`。
+  - 同步更新 [pins.json](runtime/patches/pins.json)（仅 `targetSets.android`）、[companion-task-source-pins.json](runtime/tests/fixtures/companion-task-source-pins.json)、[companion-receipts-engine-pins.json](runtime/tests/fixtures/companion-receipts-engine-pins.json) 与 [android-long-session-history-cache.test.mjs](runtime/tests/android-long-session-history-cache.test.mjs) 回归测试。
 - **`0c7591062`** — **DeepSeek 原生 Messages 长会话单侧减扫描 + 发送前可选 `beforeStringify` 弱钩子（Android 运行时专属，零触碰鸿蒙/iOS 与 `pi-ai`）**：
   - [android-long-session-history-cache.diff](runtime/patches/android/android-long-session-history-cache.diff)：
     - `dsh-llm-deepseek` 新增冻结无图消息 `WeakSet` 快路径（覆盖 `prepareImages` 4 趟、`inlineImages` 与 `prepareFileIds` 消除 55k 次 `imageRefs` 生成器分配）；`serialize()` 补齐 frozen `tool` 结果缓存、对缓存出的 `assistant`/`tool_use.input`/文本块递归深冻结防缓存污染、相邻同 role 合并 copy-on-write 省去每轮 55k 次 `.slice()`、第二趟 `tool_use`/`tool_result` 校验改为零分配单趟扫描与按需重排，并借 `WeakSet` 传递 `hasToolChanges` 消除 `betas` 二次全量扫描。
