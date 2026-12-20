@@ -32,9 +32,9 @@
 仅作用于 Android 运行时的补丁（不改动鸿蒙运行时）：
 - **`0.2.2-rc.3` 历史会话事件向下兼容（`android-session-team-mode.diff`）**：在内置 DSH `0.2.2-rc.1` 的会话恢复白名单中识别 `0.2.2-rc.3` 写入的 `team/mode`（智能体团队开关）只读日志事件，使从 `rc.3` 迁移的历史会话可以正常加载恢复（不启用团队模式功能，也不允许写入新事件）。
 - **模型请求图片压缩规格收紧（`android-request-preview.diff`）**：将 Android 发给大模型的请求图片长边上限从 `4096px` 压至 `1600px`、单图体积上限压至 `<= 1 MB`，并去掉小图直传分支统一走编码压缩阶梯（`request-image-android-p1`），降低传图体积与失败率。
-- **长会话历史转换缓存与首字加速（`android-long-session-history-cache.diff`）**：对深度冻结的历史消息在 `dsh-llm-pi-ai`、`@earendil-works/pi-ai`（`sanitize-unicode` `isWellFormed()` 快路径、`transform-messages`、`openai-responses-shared`）与 `dsh-llm-deepseek` 中引入 `WeakMap`/`WeakSet` 缓存，避免长会话每轮全量重跑校验、`JSON.parse`/`stringify` 与孤立代理项正则扫描，保持线缆字节完全一致并降低长会话 TTFT。
+- **长会话历史转换缓存与首字加速（`android-long-session-history-cache.diff`）**：对深度冻结的历史消息在 `dsh-llm-pi-ai`（含 `toPiContextWithImages` 无图快路径）、`@earendil-works/pi-ai`（`sanitize-unicode` `isWellFormed()` 快路径、`transform-messages`、`openai-responses-shared`）与 `dsh-llm-deepseek`（冻结无图快路径、深冻结 `assistant`/`tool_use.input`/`tool_result`/文本输入块缓存、相邻合并 copy-on-write、零分配单趟 `tool_use`/`tool_result` 校验与 `hasToolChanges` 标记消除 `betas` 二次扫描）中引入 `WeakMap`/`WeakSet` 缓存，保持线缆字节完全一致并降低长会话 TTFT 与 GC 抖动。
 - **活跃请求图片内存 LRU 与 Base64 复用（`android-request-image-lru.diff`）**：在 `LocalAttachmentStore.requestVersion` 中新增有界内存 LRU 缓存（上限 `32 MiB` / `128` 张，校验 `AbortSignal` 与 `ref` 内在元数据并保留调用方展示字段），同时在 `dsh-llm-pi-ai` 与 `dsh-llm-deepseek` 中对 `version.data` 引入零拷贝 `WeakMap` Base64 复用，消除长会话活跃图片每轮重复读盘、SHA-256、多次 Sharp 探测与重复 Base64 编码的 CPU 与堆分配开销。
-- **OpenAI Responses 发送前可选弱钩子（`android-responses-before-stringify.diff`）**：在 `@earendil-works/pi-ai` 的 `openai-responses.js` 进入 `client.responses.create`（`JSON.stringify`）前按单次尝试调用可选、fail-open 的 `globalThis[Symbol.for("bili.responses.beforeStringify")]`（传入 `{ params, sessionId, baseUrl, model, api: "openai-responses" }`，未注册零开销、重试不重复切片、异常或非法返回值自动回退原 `params`），为插件侧（如 `billion-context` Phase B 增量传输）预留零序列化全量历史的协同口子。
+- **OpenAI Responses 与 DeepSeek 原生 Messages 发送前可选弱钩子（`android-responses-before-stringify.diff`、`android-messages-before-stringify.diff`）**：分别在 `@earendil-works/pi-ai` 的 `openai-responses.js`（`Symbol.for("bili.responses.beforeStringify")`）与 `@deepseek-ai/dsh-llm-deepseek` 的 `prepareRequestExtensions` 序列化前（`Symbol.for("bili.messages.beforeStringify")`）按单次尝试调用可选、fail-open 弱钩子（跳过 `auxiliary`/`purpose` 请求，未注册零开销、浅冻结顶层与消息数组、异常/thenable/非法或不可序列化返回值自动回落完整原包），为插件侧（如 `billion-context` 增量传输）预留零全量序列化协同口子。
 
 ### 5. 界面、交互与用量统计优化
 - **工具缩略行优先显示 AI 意图**：默认恢复原版 `dsh web` 体验，在 `bash` / `pwsh` / `run_code` 等折叠工具行优先展示 AI 填写的 `description` 调用意图（正文比例字体），并在「设置 → 外观 → 工具摘要显示意图」提供实时开关切换回原始命令（同步覆盖对话流、轨迹、回放、步骤详情与伙伴小屋日志）。
@@ -63,6 +63,15 @@
 ---
 
 ## 变更日志
+
+### 2026-12-21
+- **`0c7591062`** — **DeepSeek 原生 Messages 长会话单侧减扫描 + 发送前可选 `beforeStringify` 弱钩子（Android 运行时专属，零触碰鸿蒙/iOS 与 `pi-ai`）**：
+  - [android-long-session-history-cache.diff](runtime/patches/android/android-long-session-history-cache.diff)：
+    - `dsh-llm-deepseek` 新增冻结无图消息 `WeakSet` 快路径（覆盖 `prepareImages` 4 趟、`inlineImages` 与 `prepareFileIds` 消除 55k 次 `imageRefs` 生成器分配）；`serialize()` 补齐 frozen `tool` 结果缓存、对缓存出的 `assistant`/`tool_use.input`/文本块递归深冻结防缓存污染、相邻同 role 合并 copy-on-write 省去每轮 55k 次 `.slice()`、第二趟 `tool_use`/`tool_result` 校验改为零分配单趟扫描与按需重排，并借 `WeakSet` 传递 `hasToolChanges` 消除 `betas` 二次全量扫描。
+    - `dsh-llm-pi-ai` 同步为 `toPiContextWithImages` 增加冻结无图 `WeakSet` 快路径（同时惠及 Responses / 通用 Anthropic / OpenAI Chat）。
+    - 在 55,501 消息 / 77.43 MiB PC Node `v22.20.0` 合成基准下，不装 BC 时裸暖态宿主前置从 `533.2 ms` 降至 `305.9 ms`（非 `JSON.stringify` 降幅 `-81.4%`），线缆 `bodySha256` 100% 逐字节一致。
+  - 新增独立单点补丁 [android-messages-before-stringify.diff](runtime/patches/android/android-messages-before-stringify.diff)（仅 2 个小 hunk，位于 Android 补丁链末尾以最小化上游合并冲突）：在 `dsh-llm-deepseek` `prepareRequestExtensions` 调 `JSON.stringify` 前暴露可选 fail-open 钩子 `Symbol.for("bili.messages.beforeStringify")`（仅普通聊天且非空 `sessionId` 触发，浅冻结 `params` 与 `params.messages`，严格校验非空 `model` 与 plain object，消费 rejected Promise、替代体不可序列化时回落 `mergedBody` 且不误触发 `onExtensionsOmitted`；配合 `billion-context` 联合基准在 55.5k 消息下把入站全链路从 `5,612 ms` 压至 `221 ms`、宿主峰值 RSS 降 `267 MiB`，9/9 等价性通过）。
+  - 同步更新 [series](runtime/patches/series)、[pins.json](runtime/patches/pins.json)（仅 `targetSets.android`）、[companion-task-source-pins.json](runtime/tests/fixtures/companion-task-source-pins.json)、[test_patch_dsh.py](runtime/tests/test_patch_dsh.py)、[.github/workflows/android-fork-apk.yml](.github/workflows/android-fork-apk.yml) 并补齐 [android-long-session-history-cache.test.mjs](runtime/tests/android-long-session-history-cache.test.mjs) 与 [android-messages-before-stringify.test.mjs](runtime/tests/android-messages-before-stringify.test.mjs) 回归单测。
 
 ### 2026-12-20
 
