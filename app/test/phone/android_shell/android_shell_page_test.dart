@@ -1,13 +1,17 @@
 import 'dart:async';
 
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/phone_state.dart';
+import 'package:dsh_app/state/plugins_state.dart' show localSafeModeProvider;
+import 'package:dsh_app/state/root_state.dart';
 import 'package:dsh_app/ui/common/app_sheet.dart';
 import 'package:dsh_app/ui/common/list_page_row.dart';
 import 'package:dsh_app/ui/common/risk_notice.dart';
 import 'package:dsh_app/ui/phone/android_shell_page.dart';
 import 'package:dsh_app/ui/phone/phone_control_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,7 +36,12 @@ class _Phone extends PhoneController {
   Future<bool> refreshStatus() async => true;
 }
 
-Future<ShellNative> _pump(WidgetTester tester, {ShellNative? native, bool phoneEnabled = true}) async {
+Future<ShellNative> _pump(
+  WidgetTester tester, {
+  ShellNative? native,
+  bool phoneEnabled = true,
+  List<Override> overrides = const [],
+}) async {
   tester.view.devicePixelRatio = 2;
   tester.view.physicalSize = const Size(390 * 2, 2600 * 2);
   addTearDown(tester.view.reset);
@@ -42,7 +51,7 @@ Future<ShellNative> _pump(WidgetTester tester, {ShellNative? native, bool phoneE
     goldenApp(
       home: const AndroidShellPage(),
       brightness: Brightness.light,
-      overrides: [phoneProvider.overrideWith(() => _Phone(enabled: phoneEnabled))],
+      overrides: [phoneProvider.overrideWith(() => _Phone(enabled: phoneEnabled)), ...overrides],
     ),
   );
   await settlePhone(tester);
@@ -59,6 +68,32 @@ Future<void> _tap(WidgetTester tester, String key) async {
 }
 
 Switch _switch(WidgetTester tester) => tester.widget(find.byKey(const ValueKey('android-shell-enable')));
+
+class _Gate extends LocalRootController {
+  _Gate(this.unlocked);
+
+  final bool unlocked;
+
+  @override
+  RootGateStatus? build() => RootGateStatus(unlocked: unlocked, revision: 1);
+}
+
+List<Override> _root({required bool unlocked}) => [
+  operatingSystemProvider.overrideWithValue('android'),
+  localSafeModeProvider.overrideWithValue(false),
+  localRootStateProvider.overrideWith(() => _Gate(unlocked)),
+];
+
+Map<String, Object?> _rootStatus({
+  bool enabled = false,
+  String backend = 'shizuku',
+  bool available = true,
+  String? reasonCode = 'disabled',
+}) => {
+  ...shellStatus(enabled: enabled, backend: backend, reasonCode: reasonCode),
+  'rootUnlocked': available,
+  'root': {'available': available, 'connected': false, 'starting': false},
+};
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -491,5 +526,42 @@ void main() {
       }
       expect(androidShellErrorText(l10n, 'futureError'), l10n.androidShellErrorUnknown);
     }
+  });
+
+  group('root backend', () {
+    testWidgets('built-in Direct Root is offered without requiring a host-root plugin', (tester) async {
+      await _pump(tester, native: ShellNative(status: _rootStatus()), overrides: _root(unlocked: false));
+      expect(find.byKey(const ValueKey('android-shell-backend-shizuku')), findsOneWidget);
+      expect(find.byKey(const ValueKey('android-shell-backend-adb')), findsOneWidget);
+      expect(find.byKey(const ValueKey('android-shell-backend-root')), findsOneWidget);
+    });
+
+    testWidgets('selecting Root switches backend and exposes the connect-root action', (tester) async {
+      final native = await _pump(tester, native: ShellNative(status: _rootStatus()), overrides: _root(unlocked: true));
+      await _tap(tester, 'android-shell-backend-root');
+      expect(native.callsOf('configureAndroidShell').single.arguments, {'enabled': false, 'backend': 'root'});
+      expect(find.byKey(const ValueKey('android-shell-connect-root')), findsOneWidget);
+      expect(find.byKey(const ValueKey('android-shell-authorize')), findsNothing);
+      expect(find.byKey(const ValueKey('android-shell-pair')), findsNothing);
+    });
+
+    testWidgets('turning off enabled Root switch keeps Root selected cleanly', (tester) async {
+      final native = await _pump(
+        tester,
+        native: ShellNative(status: _rootStatus(enabled: true, backend: 'root', reasonCode: 'rootNotConnected')),
+      );
+      expect(_switch(tester).value, isTrue);
+      await _tap(tester, 'android-shell-enable');
+      expect(native.callsOf('configureAndroidShell').single.arguments, {'enabled': false, 'backend': 'root'});
+      expect(_switch(tester).value, isFalse);
+    });
+
+    test('root error codes are localized', () {
+      final l10n = appL10n;
+      for (final code in ['rootPluginRequired', 'rootCancelled', 'rootStartFailed', 'rootTimeout']) {
+        expect(androidShellErrorText(l10n, code), isNot(l10n.androidShellErrorUnknown));
+      }
+      expect(androidShellErrorText(l10n, 'rootTimeout'), l10n.androidShellRootTimeout);
+    });
   });
 }

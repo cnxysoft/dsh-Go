@@ -16,10 +16,8 @@ object PhoneAndroidShell {
     const val DEFAULT_TIMEOUT_MS = 30_000L
     const val MAX_TIMEOUT_MS = 60_000L
 
-    /** 本轮允许 key for non-root shell commands (they have no target app). */
+    /** 本轮允许 key prefix for shell commands (scoped per backend and UID). */
     const val GRANT = "android-shell"
-    /** Separate 本轮允许 key for UID 0 so a non-root grant can never carry into Root. */
-    const val ROOT_GRANT = "android-shell-root"
     data class Request(val command: String, val timeoutMs: Long)
 
     fun parse(args: Args, limits: ShellLimits = ShellLimits.DEFAULT): Request? {
@@ -70,11 +68,12 @@ object PhoneAndroidShell {
         if (executor == null) return failure("unsupported")
         val result = executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
             val mode = approvalMode()
+            val grantName = "$GRANT:$backend:$uid"
             val answer = if (!live()) Decision.STOP
             else if (!ShellProtocol.validUid(backend, uid)) Decision.DENY
             else if (mode == ShellApprovalMode.TEMPORARY || mode == ShellApprovalMode.ALWAYS) Decision.ALLOW_ONCE
-            else if (uid != 0 && tasks.hasGrant(null, GRANT)) Decision.ALLOW_ONCE
-            else if (uid == 0 && mode == ShellApprovalMode.TURN && tasks.hasGrant(null, ROOT_GRANT)) Decision.ALLOW_ONCE
+            else if (uid != 0 && tasks.hasGrant(null, grantName)) Decision.ALLOW_ONCE
+            else if (uid == 0 && mode == ShellApprovalMode.TURN && tasks.hasGrant(null, grantName)) Decision.ALLOW_ONCE
             else {
                 val allowRound = uid != 0 || mode == ShellApprovalMode.TURN
                 val sourceNote = if (localPromptMatched) ui.get("phone_shell_prompt_match", "请求编号与本机输入框的发送记录一致。") + "\n" else "" // l10n:keep test default
@@ -85,9 +84,8 @@ object PhoneAndroidShell {
                     appLabel = null, packageName = null, firstInApp = false, allowRound = allowRound, owner = owner,
                 )
                 val decision = scope.userWait { if (live()) gate()?.confirm(prompt) ?: Decision.UNAVAILABLE else Decision.STOP }
-                if (decision == Decision.ALLOW_APP_FOR_TASK) {
-                    if (uid != 0) tasks.confirmIfCurrent(owner, grant = PhoneTasks.grantKey(null, GRANT))
-                    else if (mode == ShellApprovalMode.TURN) tasks.confirmIfCurrent(owner, grant = PhoneTasks.grantKey(null, ROOT_GRANT))
+                if (decision == Decision.ALLOW_APP_FOR_TASK && (uid != 0 || mode == ShellApprovalMode.TURN)) {
+                    tasks.confirmIfCurrent(owner, grant = PhoneTasks.grantKey(null, grantName))
                 }
                 if (live()) decision else Decision.STOP
             }

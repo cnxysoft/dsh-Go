@@ -4,13 +4,24 @@ import android.content.Context
 import android.os.SystemClock
 import io.github.ccch1mneyyy.dsh_app.phone.Decision
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAndroidShell
-import java.io.IOException
-import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** Opt-in shell capability, independent of screen-control configuration and confirmation modes. */
-class AndroidShellController(context: Context, private val onChanged: () -> Unit = {}) {
+class AndroidShellController internal constructor(
+    context: Context,
+    private val rootUnlocked: () -> Boolean,
+    private val refreshRootUnlocked: () -> Boolean,
+    private val includePlatformBackends: Boolean = true,
+    private val onChanged: () -> Unit = {},
+) {
+    constructor(context: Context, onChanged: () -> Unit = {}) : this(
+        context = context,
+        rootUnlocked = { true },
+        refreshRootUnlocked = { true },
+        includePlatformBackends = true,
+        onChanged = onChanged,
+    )
     private val context = context.applicationContext
     private val preferences = this.context.getSharedPreferences("android-shell-v1", Context.MODE_PRIVATE)
     private val guard = Any()
@@ -31,11 +42,11 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
     @Volatile private var restoreError: String? = null
     private var generation = 0L
     private var setupBusy = false
-    private var pendingRoot: ShellLink? = null
     private var active: Lease? = null
     @Volatile private var readyLink: ShellLink? = null
-    private val adb = ShellAdbBackend(this.context, onChanged)
-    private val shizuku = ShellShizukuBackend(this.context, onChanged)
+    private val adb = if (includePlatformBackends) ShellAdbBackend(this.context, onChanged) else null
+    private val shizuku = if (includePlatformBackends) ShellShizukuBackend(this.context, onChanged) else null
+    private val root = ShellRootBackend(this.context, rootUnlocked, onChanged)
 
     private class Lease(val ownerId: Long, val generation: Long, val backend: String) {
         val id = UUID.randomUUID().toString()
@@ -51,12 +62,18 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
         val config = snapshot.first
         val lockedAllowed = snapshot.second
         val currentLimits = snapshot.third
-        val shizukuStatus = shizuku.status()
-        val adbStatus = adb.status()
-        val link = readyLink?.takeIf { it.backend == config.second && it.alive() &&
-            (config.second != "shizuku" || shizukuStatus["granted"] == true) }
+        val shizukuStatus = shizuku?.status() ?: mapOf("installed" to false, "running" to false, "granted" to false)
+        val adbStatus = adb?.status() ?: mapOf("paired" to false)
+        val unlocked = runCatching { rootUnlocked() }.getOrDefault(false)
+        val rootStatus = root.status()
+        val link = readyLink?.takeIf {
+            it.backend == config.second && it.alive() &&
+                (config.second != "shizuku" || shizukuStatus["granted"] == true) &&
+                (config.second != "root" || unlocked)
+        }
         val reason = when {
             !config.first -> "disabled"
+            config.second == "root" && !unlocked -> "rootPluginRequired"
             link != null -> null
             config.second == "shizuku" && shizukuStatus["installed"] != true -> "shizukuMissing"
             config.second == "shizuku" && shizukuStatus["running"] != true -> "shizukuStopped"
@@ -70,6 +87,7 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
             "v" to 1, "restoreOnOpen" to preferences.getBoolean("restoreOnOpen", false), "enabled" to config.first, "backend" to config.second,
             "ready" to (config.first && link != null), "uid" to link?.uid,
             "reasonCode" to reason, "allowWhenLocked" to lockedAllowed, "shizuku" to shizukuStatus, "adb" to adbStatus,
+            "rootUnlocked" to unlocked, "root" to rootStatus,
             "limits" to currentLimits.toMap(),
         ) + approval.snapshot().statusFields()
     }
@@ -146,6 +164,9 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
 
     fun configure(enabled: Boolean, backend: String): Map<String, Any?> {
         if (backend !in ShellProtocol.backends) return mapOf("ok" to false, "errorCode" to "invalidArguments")
+        if (enabled && backend == "root" && !runCatching { refreshRootUnlocked() }.getOrDefault(false)) {
+            return mapOf("ok" to false, "errorCode" to "rootPluginRequired")
+        }
         val changed = synchronized(guard) {
             if (this.enabled == enabled && this.backend == backend) false else {
                 val resetLocked = !enabled || this.backend != backend
@@ -164,19 +185,19 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
                 true
             }
         }
-        if (changed) { adb.disconnect(); shizuku.disconnect(); onChanged() }
+        if (changed) { adb?.disconnect(); shizuku?.disconnect(); root.disconnect(); onChanged() }
         return status() + mapOf("ok" to true, "errorCode" to null)
     }
 
-    fun requestShizukuPermission(): Boolean = shizuku.requestPermission()
-    fun startAdbPairing(): Map<String, Any?> = adb.startPairing()
+    fun requestShizukuPermission(): Boolean = shizuku?.requestPermission() == true
+    fun startAdbPairing(): Map<String, Any?> = adb?.startPairing() ?: mapOf("ok" to false, "errorCode" to "unavailable")
 
     fun pairAdb(code: String, port: Int?): Map<String, Any?> {
         val ticket = synchronized(guard) {
             if (setupBusy || active != null) return mapOf("ok" to false, "errorCode" to "busy")
             setupBusy = true; generation
         }
-        return try { adb.pair(code, port) { synchronized(guard) { generation == ticket } } }
+        return try { adb?.pair(code, port) { synchronized(guard) { generation == ticket } } ?: mapOf("ok" to false, "errorCode" to "unavailable") }
         finally { synchronized(guard) { setupBusy = false }; onChanged() }
     }
 
@@ -203,10 +224,13 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
         }
         val wanted = { synchronized(guard) { enabled && generation == selection.first && backend == selection.second } }
         return try {
-            val connection = if (selection.second == "root") {
+            if (selection.second == "root") {
                 if (port != null) return mapOf("ok" to false, "errorCode" to "invalidArguments")
-                connectRoot(wanted)
-            } else connection(selection.second, port, wanted)
+                if (!runCatching { refreshRootUnlocked() }.getOrDefault(false)) {
+                    return mapOf("ok" to false, "errorCode" to "rootPluginRequired")
+                }
+            }
+            val connection = if (selection.second == "root") root.connect(wanted) else connection(selection.second, port, wanted)
             val link = connection.link ?: run {
                 synchronized(guard) { if (restoring && wanted()) restoreError = connection.errorCode }
                 return mapOf("ok" to false, "errorCode" to connection.errorCode)
@@ -214,38 +238,13 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
             synchronized(guard) {
                 if (!wanted()) { link.close(); return mapOf("ok" to false, "errorCode" to "cancelled") }
                 readyLink = link
-                if (pendingRoot === link) pendingRoot = null
             }
             status() + mapOf("ok" to true, "errorCode" to null)
         } finally { synchronized(guard) { setupBusy = false }; onChanged() }
     }
 
-    private fun connectRoot(wanted: () -> Boolean): ShellConnection {
-        val link = synchronized(guard) {
-            if (!wanted()) return ShellConnection(errorCode = "cancelled")
-            readyLink?.takeIf { it.backend == "root" && it.alive() }?.let { return ShellConnection(it) }
-            readyLink?.close()
-            readyLink = null
-            val opened = ShellRootBackend.open(context)
-            opened.link?.also { pendingRoot = it } ?: return opened
-        }
-        val error = try {
-            if (link.probe(ShellRootBackend.AUTH_TIMEOUT_MS)) null else "identityChanged"
-        } catch (_: SocketTimeoutException) {
-            "rootTimeout"
-        } catch (_: IOException) {
-            "rootStartFailed"
-        }
-        if (error == null && wanted()) return ShellConnection(link)
-        link.close()
-        synchronized(guard) { if (pendingRoot === link) pendingRoot = null }
-        return ShellConnection(errorCode = if (wanted()) error else "cancelled")
-    }
-
     // Called under guard; close only schedules pipe teardown and never waits for su.
     private fun clearLinksLocked() {
-        pendingRoot?.close()
-        pendingRoot = null
         readyLink?.takeIf { it.backend == "root" }?.close()
         readyLink = null
     }
@@ -271,12 +270,15 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
         var restoreInterrupt = false
         try {
             if (!wanted()) return result(lease, ShellProtocol.failure("cancelled"))
+            if (lease.backend == "root" && !runCatching { refreshRootUnlocked() }.getOrDefault(false)) {
+                return result(lease, ShellProtocol.failure("rootPluginRequired"))
+            }
             val connection = connection(lease.backend, null, ::wanted)
             val link = connection.link ?: return result(lease, ShellProtocol.failure(connection.errorCode ?: "connectFailed"))
             lease.link = link
             if (!wanted()) return result(lease, ShellProtocol.failure("cancelled"))
             // Read real UID on this very channel before every confirmation, not from provider status.
-            if (!link.probe()) { link.close(); return result(lease, ShellProtocol.failure("identityChanged")) }
+            if (!link.probe(ShellProtocol.RPC_TIMEOUT_MS)) { link.close(); return result(lease, ShellProtocol.failure("identityChanged")) }
             synchronized(guard) {
                 if (lease.cancelled || generation != lease.generation) return result(lease, ShellProtocol.failure("cancelled"))
                 readyLink = link
@@ -337,8 +339,8 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
 
     private fun connection(backend: String, port: Int?, wanted: () -> Boolean): ShellConnection =
         when (backend) {
-            "adb" -> adb.connect(port, wanted)
-            "shizuku" -> shizuku.connect(wanted)
+            "adb" -> adb?.connect(port, wanted) ?: ShellConnection(errorCode = "connectFailed")
+            "shizuku" -> shizuku?.connect(wanted) ?: ShellConnection(errorCode = "connectFailed")
             // Tool calls may only reuse the explicitly connected root host, never start su.
             "root" -> readyLink?.takeIf { it.backend == "root" && it.alive() }?.let { ShellConnection(it) }
                 ?: ShellConnection(errorCode = "rootNotConnected")
@@ -363,10 +365,22 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
     private fun cancelLease(lease: Lease) {
         if (lease.link == null) {
             when (lease.backend) {
-                "adb" -> adb.disconnect()
-                "shizuku" -> shizuku.disconnect()
+                "adb" -> adb?.disconnect()
+                "root" -> root.disconnect()
+                else -> shizuku?.disconnect()
             }
         } else cancelRemote(lease)
+    }
+
+    fun revokeRoot() {
+        val lease = synchronized(guard) {
+            if (backend == "root") ++generation
+            if (readyLink?.backend == "root") readyLink = null
+            active?.takeIf { it.backend == "root" }?.also { it.cancelled = true }
+        }
+        if (lease != null) cancelRemote(lease)
+        root.disconnect()
+        onChanged()
     }
 
     fun cancelAll() {
@@ -376,8 +390,8 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
             clearLinksLocked()
             active?.also { it.cancelled = true }
         }
-        if (lease != null && lease.backend != "root") cancelRemote(lease)
-        adb.disconnect(); shizuku.disconnect(); onChanged()
+        if (lease != null) cancelRemote(lease)
+        adb?.disconnect(); shizuku?.disconnect(); root.disconnect(); onChanged()
     }
 
     private fun cancelRemote(lease: Lease) {

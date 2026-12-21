@@ -11,6 +11,7 @@ import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart' show chatProvider;
 import '../../state/quick_panel_state.dart';
 import '../common/pressable.dart';
+import '../plugins/native/native_drawer_seams.dart' show nativeQuickPanelEntries;
 import '../session/agent_conversation_panel.dart';
 import '../session/conversation_overview.dart' show ConversationPanelActivity, ConversationPanelClose;
 import '../session/conversation_panel.dart';
@@ -122,6 +123,7 @@ class QuickPanel extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   children: [
                     for (final destination in items) _Row(destination: destination, onTap: () => onOpen(destination)),
+                    ...nativeQuickPanelEntries(context, ref, onClose: onClose),
                   ],
                 ),
               ),

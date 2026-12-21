@@ -46,6 +46,7 @@ class ShellProtocolTest {
         assertTrue(ShellProtocol.validUid("root", 0))
         assertFalse(ShellProtocol.validUid("root", 2000))
         assertFalse(ShellProtocol.validUid("root", 10_000))
+        assertFalse(ShellProtocol.validUid("unknown", 0))
     }
 
     @Test fun failureHasConsistentSafeResultShape() {

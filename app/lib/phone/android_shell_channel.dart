@@ -58,6 +58,21 @@ class AndroidShellAdbStatus {
   final bool connected;
 }
 
+/// Older native builds send no `root`: unavailable.
+class AndroidShellRootStatus {
+  const AndroidShellRootStatus({this.available = false, this.connected = false, this.starting = false});
+
+  factory AndroidShellRootStatus.fromMap(Map<Object?, Object?> value) => AndroidShellRootStatus(
+    available: value['available'] == true,
+    connected: value['connected'] == true,
+    starting: value['starting'] == true,
+  );
+
+  final bool available;
+  final bool connected;
+  final bool starting;
+}
+
 /// Independent of the screen-control/background-display status and permissions.
 class AndroidShellStatus {
   const AndroidShellStatus({
@@ -74,6 +89,7 @@ class AndroidShellStatus {
     this.approvalUntilRestart = false,
     this.shizuku = const AndroidShellShizukuStatus(),
     this.adb = const AndroidShellAdbStatus(),
+    this.root = const AndroidShellRootStatus(),
     this.limits = const {},
   });
 
@@ -111,6 +127,7 @@ class AndroidShellStatus {
       approvalUntilRestart: approvalUntilRestart,
       shizuku: AndroidShellShizukuStatus.fromMap(_map(value['shizuku'])),
       adb: AndroidShellAdbStatus.fromMap(_map(value['adb'])),
+      root: AndroidShellRootStatus.fromMap(_map(value['root'])),
       limits: Map.unmodifiable({
         for (final key in const ['defaultTimeoutMs', 'maxTimeoutMs', 'maxOutputBytes', 'maxCommandBytes'])
           key: ?_nonNegativeInt(limits[key]),
@@ -131,6 +148,7 @@ class AndroidShellStatus {
   final bool approvalUntilRestart;
   final AndroidShellShizukuStatus shizuku;
   final AndroidShellAdbStatus adb;
+  final AndroidShellRootStatus root;
   final Map<String, int> limits;
 }
 

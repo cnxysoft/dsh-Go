@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import android.os.Bundle
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -83,6 +84,14 @@ internal class RootProcess private constructor(private val process: Process) : C
     }
 
     companion object {
+        /** Launches a fixed `su -c <command>` child via Java's fd-closing [ProcessBuilder]. */
+        fun startSu(command: List<String>): Process {
+            require(command.size == 3 && RootCommands.isAllowedSu(command[0]) && command[1] == "-c" && command[2].isNotBlank()) {
+                "Only fixed `su -c <command>` argv may launch through RootProcess"
+            }
+            return ProcessBuilder(command).directory(File("/")).start()
+        }
+
         fun launch(command: List<String>, spawn: (List<String>) -> Process = { ProcessBuilder(it).start() }): RootProcess =
             try { RootProcess(spawn(command)) } catch (_: Exception) { throw IOException("rootStartFailed") }
     }
