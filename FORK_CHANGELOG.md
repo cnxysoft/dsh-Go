@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v2.1.2`（`f5fd6e51f`，2026-12-20 合入）
+- **当前上游基线**：`v2.2.0`（`c6b58d342`，2026-12-21 合入）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -65,6 +65,10 @@
 ## 变更日志
 
 ### 2026-12-21
+- **`fff1f2522`** — **合并上游 `v2.2.0`（`c6b58d342`）**：
+  - 完整合入跨网自建加密盲中继与 WebRTC P2P 直连（`services/gateway-relay`）、桌面端内置 DSH Remote 与 SSH 蜂巢、NA v1.5 原生插件全接缝插槽/发送前钩子/KV/离线画布/主题包、多后端手机与插件 MCP 共享、上游 `root/` 插件门控通用 Root 基建，以及 `runtime/build-runtime.sh` Termux `libtalloc 2.6.0`。
+  - **Android Root Shell 与上游底座融合**：底盘对齐上游 `ShellRootBackend` / `ShellLink` / `ShellJobCore` / `AndroidShellProcess`（保留常驻 `uid=0` 长连接复用、`generation` 并发防护、`cwd` 与完成任务快照保留），同时无损保留 Fork 全部独有能力——免插件直连 Root（`RootCommands.findSu()` 兼容 KernelSU/Magisk/APatch 非 `PATH` 路径、`cd /` 与 `AndroidShellMain` UID-0 守卫、`inFlight` 取消防挂起泄漏）、4 档审批策略与按 `backend:uid` 隔离、可调命令/超时（10 分钟）/输出（512 KB）限额、锁屏执行开关、冷启重连、纯 `android_shell` 中断核销与本机 `rpcId` 关联、原生 Root `chroot` 后端及六语 Direct Root 文案。
+  - **125 个 Android 运行时补丁与依赖锁零改动保留**（DeepSeek Messages + OpenAI Responses 长会话缓存与 `beforeStringify` 钩子全数完好），通过 `flutter analyze`（0 issues）、六语与文档门禁、Flutter/Dart/Node/WSL 回归与独立对抗审计复审 `VERDICT: PASS`。
 - **`7e00d28d0`** — **修复混合模型长会话 `dsh-llm` 跨 adapter 重建与双遍全树 `deepFreeze`（合入既有 Android 补丁，零新增补丁文件）**：
   - [android-long-session-history-cache.diff](runtime/patches/android/android-long-session-history-cache.diff) 新增 `node_modules/@deepseek-ai/dsh-llm/lib/index.js` 优化（同时惠及 DeepSeek Messages 与 OpenAI Responses 等全部走 `LlmRuntime.adapterStream` 的协议）：
     - `LlmRuntime.forAdapter` 对深冻结的跨 adapter 历史 `assistant` 消息（含 `replayState`）通过 `WeakMap` 复用剥离 `replayState` 后的深冻结对象，消除每轮重建导致下游缓存全 miss 与 BC 增量指针在 `messages[1]` 失配的根因；改 copy-on-write 与可信数组快速冻结。
