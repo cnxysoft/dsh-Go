@@ -55,7 +55,7 @@ object ChrootLaunch {
     private const val UNSHARE_BIN = "/system/bin/unshare"
     private const val CHROOT_BIN = "/system/bin/chroot"
     private const val MOUNT_BIN = "/system/bin/mount"
-    private const val SH_BIN = "/system/bin/sh"
+    internal const val SH_BIN = "/system/bin/sh"
 
     private val SU_CANDIDATES = listOf(
         "/system/bin/su",
@@ -332,15 +332,7 @@ object ChrootLaunch {
         val canonical = runCatching { rootfs.canonicalPath }.getOrNull() ?: return false
         if (!absolutePath(su) || !absolutePath(canonical) || appUid < 0 || appGid < 0) return false
         return try {
-            val pb = ProcessBuilder(su, "-c", "cd / && exec $SH_BIN")
-            val devNull = File("/dev/null")
-            if (devNull.exists()) {
-                pb.redirectOutput(devNull)
-                pb.redirectError(devNull)
-            } else {
-                pb.redirectErrorStream(true)
-            }
-            val proc = pb.start()
+            val proc = startChrootCleanupProcess(su)
             proc.outputStream.use { out ->
                 out.write(cleanupScript(canonical, appUid, appGid, includeEnginePaths, fullRootfs).toByteArray(Charsets.UTF_8))
                 out.flush()

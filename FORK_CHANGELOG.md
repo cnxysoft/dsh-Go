@@ -65,6 +65,7 @@
 ## 变更日志
 
 ### 2026-12-25
+- **Android 原生 chroot**：清理子进程改由 `DshProcess` 统一启动，沿用固定系统 shell、原有超时和退出码处理。
 - 合并上游正式版 **v2.3.3**（`da15c4d81`），纳入 Skydive 实时控屏、蜂巢与伙伴小屋协作、启动检查等上游更新；保留 Fork 的 DSH `0.3.0-rc.2` 运行时兼容，以及 OpenAI Responses / DeepSeek Messages 发送前两个弱钩子。
 
 ### 2026-12-21

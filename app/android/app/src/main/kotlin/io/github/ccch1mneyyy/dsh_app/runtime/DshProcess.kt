@@ -634,6 +634,18 @@ class DshProcess(
     }
 }
 
+internal fun startChrootCleanupProcess(su: String): Process {
+    val builder = ProcessBuilder(su, "-c", "cd / && exec ${ChrootLaunch.SH_BIN}")
+    val devNull = File("/dev/null")
+    if (devNull.exists()) {
+        builder.redirectOutput(devNull)
+        builder.redirectError(devNull)
+    } else {
+        builder.redirectErrorStream(true)
+    }
+    return builder.start()
+}
+
 /** One sync(2): finished copies and renames are on disk before anything depends on them. */
 internal fun syncFilesystems() {
     val sync = ProcessBuilder("/system/bin/sync").redirectErrorStream(true).start()
