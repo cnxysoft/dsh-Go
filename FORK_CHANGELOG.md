@@ -2,7 +2,7 @@
 
 本文件记录 `cnxysoft/dsh-Go`（默认分支 `fork`）相对上游 [`ccch1mneyyy/dsh-Go`](https://github.com/ccch1mneyyy/dsh-Go) 新增与修改的全部内容。`main` 分支保持与上游纯净同步；上游不包含本文件，以保持后续同步上游时的零合并冲突。
 
-- **当前上游基线**：`v2.2.0`（`c6b58d342`，2026-12-21 合入）
+- **当前上游基线**：`v2.3.3`（`da15c4d81`，2026-12-25 合入）
 - **分支约定**：`main` 纯净跟踪上游 `upstream/main`；`fork` 为唯一长期维护的 Fork 默认分支
 - **并行测试包名**：`io.github.ccch1mneyyy.dsh_app.test`（桌面显示名 **`DSH Go+`**，可与官方 `DSH Go` 并存且覆盖升级零数据丢失）
 - **Fork 构建入口**：GitHub Actions → `Android fork APK`（`workflow_dispatch` 手动触发或推送 `apk-*` tag）
@@ -63,6 +63,9 @@
 ---
 
 ## 变更日志
+
+### 2026-12-25
+- 合并上游正式版 **v2.3.3**（`da15c4d81`），纳入 Skydive 实时控屏、蜂巢与伙伴小屋协作、启动检查等上游更新；保留 Fork 的 DSH `0.3.0-rc.2` 运行时兼容，以及 OpenAI Responses / DeepSeek Messages 发送前两个弱钩子。
 
 ### 2026-12-21
 - **`fff1f2522`** — **合并上游 `v2.2.0`（`c6b58d342`）**：
