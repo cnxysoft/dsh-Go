@@ -53,10 +53,15 @@ class CompanionVoiceEvent {
 
 /// The native side, as it is.
 class CompanionVoice {
-  CompanionVoice([MethodChannel? channel]) : _channel = channel ?? const MethodChannel('dsh/companion_voice') {
+  CompanionVoice([MethodChannel? channel]) : this._(Platform.operatingSystem, channel);
+
+  CompanionVoice._(this._os, [MethodChannel? channel])
+    : _channel = channel ?? const MethodChannel('dsh/companion_voice') {
     _channel.setMethodCallHandler(_heard);
   }
 
+  final String _os;
+  bool get _android => _os == 'android';
   final MethodChannel _channel;
   final _events = StreamController<CompanionVoiceEvent>.broadcast();
 
@@ -67,7 +72,7 @@ class CompanionVoice {
   Stream<CompanionVoiceEvent> get events => _events.stream;
 
   Future<void> _heard(MethodCall call) async {
-    if (call.method != 'event') return;
+    if (call.method != 'event' || _events.isClosed) return;
     final args = call.arguments;
     if (args is! Map) return;
     final type = CompanionVoiceEventType.values.asNameMap()[args['type']];
@@ -78,31 +83,40 @@ class CompanionVoice {
     );
   }
 
-  /// Whether the phone's engine can speak [language] (starting it the first time).
-  Future<bool> ready({String language = 'zh-CN'}) async {
+  // Keep the reason on this request: a concurrent warm-up shares the channel
+  // with the preview. Old Android engines can only say false, not why.
+  Future<String?> _system(String method, Map<String, Object> args, {required bool preview}) async {
+    final detailed = preview && _android;
+    if (detailed) args['reportFailure'] = true;
     try {
-      return await _channel.invokeMethod<bool>('ready', {'language': language}) ?? false;
+      if (await _channel.invokeMethod<bool>(method, args) == true) return null;
+    } on PlatformException catch (error) {
+      if (detailed && (error.code == 'tts-language-unavailable' || error.code == 'cancelled')) return error.code;
     } on Object {
-      return false;
+      // A missing channel is not evidence that a language pack is missing.
     }
+    return detailed ? 'tts-service-unavailable' : 'no-phone-voice';
   }
 
+  /// Whether the phone's engine can speak [language] (starting it the first time).
+  Future<bool> ready({String language = 'zh-CN'}) async => await _ready(language: language) == null;
+
+  Future<String?> _ready({String language = 'zh-CN', bool preview = false}) =>
+      _system('ready', {'language': language}, preview: preview);
+
   /// Queues [text] under [id] in the phone's voice, or replaces what it is saying with [flush].
-  Future<bool> speak(String id, String text, {bool flush = false, bool ohosCall = false}) async {
-    try {
-      return await _channel.invokeMethod<bool>('speak', {
-            'id': id,
-            'text': text,
-            'flush': flush,
-            'pitch': pitch,
-            'rate': rate,
-            if (Platform.operatingSystem == 'ohos' && ohosCall) 'call': true,
-          }) ??
-          false;
-    } on Object {
-      return false;
-    }
-  }
+  Future<bool> speak(String id, String text, {bool flush = false, bool ohosCall = false}) async =>
+      await _speak(id, text, flush: flush, ohosCall: ohosCall) == null;
+
+  Future<String?> _speak(String id, String text, {required bool flush, bool ohosCall = false, bool preview = false}) =>
+      _system('speak', {
+        'id': id,
+        'text': text,
+        'flush': flush,
+        'pitch': pitch,
+        'rate': rate,
+        if (_os == 'ohos' && ohosCall) 'call': true,
+      }, preview: preview);
 
   /// Plays one fetched sentence from [path] under [id].
   Future<bool> play(String id, String path) async {
@@ -125,7 +139,7 @@ class CompanionVoice {
 }
 
 final companionVoiceProvider = Provider<CompanionVoice>((ref) {
-  final voice = CompanionVoice();
+  final voice = CompanionVoice._(ref.watch(operatingSystemProvider));
   ref.onDispose(voice.dispose);
   return voice;
 });
@@ -254,8 +268,8 @@ class CompanionSpeaker {
   /// external one, that it is filled in (and the phone's voice warms up as its stand-in).
   Future<bool> ready(CompanionVoiceSettings next) async {
     settings = next;
-    if (next.source == CompanionVoiceSource.system) return _phoneReady = await _voice.ready();
-    unawaited(_voice.ready().then((ok) => _phoneReady = ok));
+    if (next.source == CompanionVoiceSource.system) return warmPhone();
+    unawaited(warmPhone());
     if (next.source == CompanionVoiceSource.deepseek) {
       final speech = await _deepseek?.call();
       speech?.close();
@@ -266,7 +280,12 @@ class CompanionSpeaker {
 
   /// Starts the phone's engine, leaving what is under way alone (a voice
   /// chosen while she reads: [ready] would cut her off).
-  Future<bool> warmPhone() async => _phoneReady = await _voice.ready();
+  Future<bool> warmPhone() async {
+    final generation = _generation;
+    final ready = await _voice.ready();
+    if (!_voice._android || generation == _generation) _phoneReady = ready;
+    return ready;
+  }
 
   /// Queues [text] under [id]; [flush] first drops whatever she is saying.
   void speak(String id, String text, {bool flush = false}) {
@@ -279,10 +298,11 @@ class CompanionSpeaker {
       final ohosOutput = _ohosOutput?.call();
       _phoneLines = _phoneLines.then((_) async {
         if (generation != _generation) return;
-        if (!_phoneReady) await warmPhone();
+        final ready = _phoneReady || await warmPhone();
         if (generation != _generation || (_ohosOutput != null && !identical(ohosOutput, _ohosOutput()))) return;
-        final accepted = await _voice.speak(id, text, flush: flush, ohosCall: ohosCall);
+        final accepted = (ready || !_voice._android) && await _voice.speak(id, text, flush: flush, ohosCall: ohosCall);
         if (!accepted && generation == _generation && !_events.isClosed) {
+          if (_voice._android) _phoneReady = false;
           _events.add(CompanionVoiceEvent(CompanionVoiceEventType.error, id));
         }
       });
@@ -320,12 +340,12 @@ class CompanionSpeaker {
     final generation = _generation;
     final id = 'preview-${++_previews}';
     if (next.source == CompanionVoiceSource.system) {
-      final ready = await _voice.ready();
+      final failure = await _voice._ready(preview: true);
       if (generation != _generation) return 'cancelled';
-      if (!ready) return 'no-phone-voice';
-      final accepted = await _voice.speak(id, text, flush: true);
+      if (failure != null) return failure;
+      final result = await _voice._speak(id, text, flush: true, preview: true);
       if (generation != _generation) return 'cancelled';
-      return accepted ? null : 'no-phone-voice';
+      return result;
     }
     if (!next.configured) return 'not-set-up';
     if (_ohos) return lastError = 'unsupported voice format';

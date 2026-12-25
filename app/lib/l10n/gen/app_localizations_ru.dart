@@ -8984,6 +8984,29 @@ class L10nRu extends L10n {
   }
 
   @override
+  String get companionContextRejected =>
+      'Движок отклонил контекст беседы в домике. Проверьте совместимость версий приложения и движка.';
+
+  @override
+  String get companionMemoryBindingFailed =>
+      'Не удалось проверить связь чата с памятью телефона. Проверьте чат, привязанный к домику.';
+
+  @override
+  String get companionMemoryPrepareFailed =>
+      'Не удалось подготовить память телефона для беседы. Сообщение не отправлено.';
+
+  @override
+  String get companionHistoryPrepareFailed => 'Не удалось синхронизировать историю домика. Сообщение не отправлено.';
+
+  @override
+  String get companionVoiceServiceUnavailable =>
+      'Системный синтез речи недоступен. Попробуйте позже или проверьте речевой движок в настройках системы.';
+
+  @override
+  String get companionVoiceLanguageUnavailable =>
+      'В этом движке нет доступного китайского голоса. Загрузите голос или выберите другой движок в настройках синтеза речи.';
+
+  @override
   String get companionPhoneConnectionReplaced =>
       'Другое подключение телефона перехватило эту сессию. Вернись в текущий чат с компаньоном и попробуй снова.';
 
@@ -17616,6 +17639,87 @@ class L10nRu extends L10n {
   @override
   String get hostDetailsSshNetworkHint =>
       'Подключение через SSH-туннель. Проверка маршрута LAN / P2P и замер задержки для этого подключения недоступны.';
+
+  @override
+  String get hubInstructions => 'Свои инструкции';
+
+  @override
+  String get hubInstructionsHint => 'Редактируйте общие и рабочие AGENTS.md и смотрите итоговые инструкции';
+
+  @override
+  String get hubInstructionsGlobal => 'Общие инструкции';
+
+  @override
+  String get hubInstructionsGlobalHint =>
+      'Общий файл с личными предпочтениями. Если сохранить его пустым, файл будет удалён.';
+
+  @override
+  String get hubInstructionsWorkspace => 'Инструкции рабочей области';
+
+  @override
+  String get hubInstructionsSelect => 'Выбрать рабочую область';
+
+  @override
+  String get hubInstructionsGlobalOnly => 'Только общие';
+
+  @override
+  String get hubInstructionsOffline =>
+      'Подключите локальный движок, чтобы править инструкции рабочей области и смотреть результат объединения.';
+
+  @override
+  String get hubInstructionsLocalOnly => 'Только для локального движка Android';
+
+  @override
+  String get hubInstructionsTiming =>
+      'После сохранения проверьте результат в новом чате. В старых чатах могут действовать прежние инструкции.';
+
+  @override
+  String get hubInstructionsRaw => 'Просмотр исходного текста';
+
+  @override
+  String get hubInstructionsRestore => 'Вернуть сохранённую версию';
+
+  @override
+  String get hubInstructionsMerged => 'Предпросмотр результата';
+
+  @override
+  String get hubInstructionsPreviewHint =>
+      'Инструкции с учётом черновиков и профиля по умолчанию для новых чатов. При просмотре изменения не сохраняются.';
+
+  @override
+  String get hubInstructionsSources => 'Источники инструкций';
+
+  @override
+  String get hubInstructionsOmitted => 'Пропущены';
+
+  @override
+  String get hubInstructionsTruncated => 'Сокращены';
+
+  @override
+  String get hubInstructionsFullText => 'Итоговый текст';
+
+  @override
+  String get hubInstructionsEmpty => 'Инструкций пока нет';
+
+  @override
+  String get hubInstructionsConflict =>
+      'Файл изменён в другом месте. Черновик не сохранён. Скопируйте нужный текст перед повторной загрузкой.';
+
+  @override
+  String get hubInstructionsReload => 'Загрузить заново';
+
+  @override
+  String get hubInstructionsUnsupported =>
+      'Движок или профиль по умолчанию не поддерживает эту операцию. Проверьте плагин инструкций или обновите локальный движок.';
+
+  @override
+  String get hubInstructionsTooLarge => 'Файл инструкций слишком большой';
+
+  @override
+  String get hubInstructionsUnavailable => 'Сейчас нет доступа к файлу инструкций';
+
+  @override
+  String get hubInstructionsPreviewFailed => 'Не удалось получить итоговые инструкции';
 
   @override
   String get hubSessionDetails => 'Детали чата';
@@ -29746,6 +29850,10 @@ class L10nRu extends L10n {
   String schemaDocumentationOption(int option) {
     return 'Вариант $option';
   }
+
+  @override
+  String get searchKwInstructions =>
+      'AGENTS.md,общие инструкции,инструкции рабочей области,предпросмотр инструкций,свой промпт';
 
   @override
   String get searchApiKey => 'API-ключ';

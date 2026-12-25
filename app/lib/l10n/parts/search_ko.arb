@@ -1,4 +1,5 @@
 {
+  "searchKwInstructions": "AGENTS.md,전체 지침,작업 공간 지침,지침 미리보기,사용자 지정 프롬프트",
   "searchApiKey": "API 키",
   "searchNeedsLocal": "로컬 엔진 연결 시 사용 가능",
   "searchNeedsPhoneControl": "휴대폰 제어를 켜면 사용 가능",

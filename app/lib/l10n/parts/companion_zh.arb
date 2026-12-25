@@ -1,4 +1,10 @@
 {
+  "companionContextRejected": "引擎未接受这次小屋的对话资料，请检查应用和引擎版本是否匹配。",
+  "companionMemoryBindingFailed": "当前会话和手机记忆的绑定未能确认，请检查小屋绑定的会话。",
+  "companionMemoryPrepareFailed": "没能准备好这次对话的手机记忆，消息还没发出。",
+  "companionHistoryPrepareFailed": "没能同步小屋的历史记录，消息还没发出。",
+  "companionVoiceServiceUnavailable": "暂时无法使用系统的文字转语音服务。请稍后重试，或到系统设置里检查语音引擎。",
+  "companionVoiceLanguageUnavailable": "当前语音引擎没有可用的中文语音。请到系统设置里的「文字转语音」下载中文语音或切换引擎。",
   "companionPhoneConnectionReplaced": "另一个手机连接接手了这个会话，请回到当前伙伴会话再试。",
   "companionPhoneSessionUnavailable": "主机找不到当前伙伴会话（或预设已变），请重新打开伙伴小屋。",
   "companionPhoneToolsConflict": "这一轮没接上手机工具，请重进当前伙伴会话再试。",

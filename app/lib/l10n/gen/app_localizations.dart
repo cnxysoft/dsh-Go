@@ -14869,6 +14869,42 @@ abstract class L10n {
   /// **'{month}月{day}日'**
   String commonMonthDay(String month, int day);
 
+  /// No description provided for @companionContextRejected.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎未接受这次小屋的对话资料，请检查应用和引擎版本是否匹配。'**
+  String get companionContextRejected;
+
+  /// No description provided for @companionMemoryBindingFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前会话和手机记忆的绑定未能确认，请检查小屋绑定的会话。'**
+  String get companionMemoryBindingFailed;
+
+  /// No description provided for @companionMemoryPrepareFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能准备好这次对话的手机记忆，消息还没发出。'**
+  String get companionMemoryPrepareFailed;
+
+  /// No description provided for @companionHistoryPrepareFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能同步小屋的历史记录，消息还没发出。'**
+  String get companionHistoryPrepareFailed;
+
+  /// No description provided for @companionVoiceServiceUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时无法使用系统的文字转语音服务。请稍后重试，或到系统设置里检查语音引擎。'**
+  String get companionVoiceServiceUnavailable;
+
+  /// No description provided for @companionVoiceLanguageUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前语音引擎没有可用的中文语音。请到系统设置里的「文字转语音」下载中文语音或切换引擎。'**
+  String get companionVoiceLanguageUnavailable;
+
   /// No description provided for @companionPhoneConnectionReplaced.
   ///
   /// In zh, this message translates to:
@@ -29626,6 +29662,156 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'通过 SSH 隧道连接。此连接不提供 LAN / P2P 路径检测或延迟测量。'**
   String get hostDetailsSshNetworkHint;
+
+  /// No description provided for @hubInstructions.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义指令'**
+  String get hubInstructions;
+
+  /// No description provided for @hubInstructionsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑全局和工作区的 AGENTS.md，预览合并结果'**
+  String get hubInstructionsHint;
+
+  /// No description provided for @hubInstructionsGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局指令'**
+  String get hubInstructionsGlobal;
+
+  /// No description provided for @hubInstructionsGlobalHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'与「个人偏好」共用同一文件。清空并保存会删除这个文件。'**
+  String get hubInstructionsGlobalHint;
+
+  /// No description provided for @hubInstructionsWorkspace.
+  ///
+  /// In zh, this message translates to:
+  /// **'工作区指令'**
+  String get hubInstructionsWorkspace;
+
+  /// No description provided for @hubInstructionsSelect.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择工作区'**
+  String get hubInstructionsSelect;
+
+  /// No description provided for @hubInstructionsGlobalOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅全局'**
+  String get hubInstructionsGlobalOnly;
+
+  /// No description provided for @hubInstructionsOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接本机引擎后，才能编辑工作区指令和预览合并结果。'**
+  String get hubInstructionsOffline;
+
+  /// No description provided for @hubInstructionsLocalOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅支持 Android 本机引擎'**
+  String get hubInstructionsLocalOnly;
+
+  /// No description provided for @hubInstructionsTiming.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存后请新建对话验证，已有对话可能仍使用原来的指令。'**
+  String get hubInstructionsTiming;
+
+  /// No description provided for @hubInstructionsRaw.
+  ///
+  /// In zh, this message translates to:
+  /// **'原文预览'**
+  String get hubInstructionsRaw;
+
+  /// No description provided for @hubInstructionsRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复上次保存'**
+  String get hubInstructionsRestore;
+
+  /// No description provided for @hubInstructionsMerged.
+  ///
+  /// In zh, this message translates to:
+  /// **'合并预览'**
+  String get hubInstructionsMerged;
+
+  /// No description provided for @hubInstructionsPreviewHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'以下是本机引擎按新会话默认预设合并的指令，包含未保存的草稿。预览不会保存更改。'**
+  String get hubInstructionsPreviewHint;
+
+  /// No description provided for @hubInstructionsSources.
+  ///
+  /// In zh, this message translates to:
+  /// **'指令来源'**
+  String get hubInstructionsSources;
+
+  /// No description provided for @hubInstructionsOmitted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已省略'**
+  String get hubInstructionsOmitted;
+
+  /// No description provided for @hubInstructionsTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已截断'**
+  String get hubInstructionsTruncated;
+
+  /// No description provided for @hubInstructionsFullText.
+  ///
+  /// In zh, this message translates to:
+  /// **'合并全文'**
+  String get hubInstructionsFullText;
+
+  /// No description provided for @hubInstructionsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无指令'**
+  String get hubInstructionsEmpty;
+
+  /// No description provided for @hubInstructionsConflict.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件已在别处更改，草稿未保存。请先复制要保留的内容，再重新读取。'**
+  String get hubInstructionsConflict;
+
+  /// No description provided for @hubInstructionsReload.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新读取'**
+  String get hubInstructionsReload;
+
+  /// No description provided for @hubInstructionsUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前引擎或默认预设不支持此操作。请检查预设是否启用指令插件，或更新本机引擎。'**
+  String get hubInstructionsUnsupported;
+
+  /// No description provided for @hubInstructionsTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'指令文件过大'**
+  String get hubInstructionsTooLarge;
+
+  /// No description provided for @hubInstructionsUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无法访问指令文件'**
+  String get hubInstructionsUnavailable;
+
+  /// No description provided for @hubInstructionsPreviewFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能生成合并预览'**
+  String get hubInstructionsPreviewFailed;
 
   /// No description provided for @hubSessionDetails.
   ///
@@ -49870,6 +50056,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'选项 {option}'**
   String schemaDocumentationOption(int option);
+
+  /// No description provided for @searchKwInstructions.
+  ///
+  /// In zh, this message translates to:
+  /// **'AGENTS.md,全局指令,工作区指令,指令预览,自定义提示词'**
+  String get searchKwInstructions;
 
   /// No description provided for @searchApiKey.
   ///

@@ -156,6 +156,7 @@ List<SearchHit> searchSettings(
 }
 
 const _desktopHiddenPages = <SettingsPageId>{
+  SettingsPageId.customInstructions,
   SettingsPageId.phone,
   SettingsPageId.phoneAppRules,
   SettingsPageId.phoneAlwaysAllow,

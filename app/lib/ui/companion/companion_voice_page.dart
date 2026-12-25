@@ -89,6 +89,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
 
   /// 试听: null idle, '' requesting, 'ok', or why it failed.
   String? _preview;
+  VoidCallback? _cancelPhonePreview;
 
   // The recording to clone from: what it is, picking one, why that failed.
   String? _recording;
@@ -112,6 +113,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
 
   @override
   void dispose() {
+    _cancelPhonePreview?.call();
     _saveTimer?.cancel();
     // Providers can't change while the tree is being torn down: right after.
     final pending = _pending();
@@ -259,28 +261,49 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
       return;
     }
     // On only with a voice that can be heard: she says hello in it.
-    final next = _fromFields(s).copyWith(on: true);
-    setState(() => _preview = '');
-    widget.beforePreview?.call();
-    final why = await _speaker.preview(_speaking(next), context.l10n.companionVoiceHello);
-    if (!mounted) return;
-    setState(() => _preview = why ?? 'ok');
-    if (why == null) await _set(next);
+    await _previewLine(_fromFields(s).copyWith(on: true), context.l10n.companionVoiceHello, enable: true);
   }
 
-  Future<void> _try(CompanionVoiceSettings s) async {
+  Future<void> _try(CompanionVoiceSettings s) {
     _flush();
-    setState(() => _preview = '');
     final hello = widget.shared ? context.l10n.speechVoiceHello : context.l10n.companionVoiceHello;
+    return _previewLine(_fromFields(s), hello);
+  }
+
+  Future<void> _previewLine(CompanionVoiceSettings next, String hello, {bool enable = false}) async {
+    setState(() => _preview = '');
     widget.beforePreview?.call();
-    final why = await _speaker.preview(_speaking(_fromFields(s)), hello);
-    if (mounted) setState(() => _preview = why ?? 'ok');
+    final speaker = _speaker;
+    final voice = _speaking(next);
+    final phone = voice.source == CompanionVoiceSource.system && ref.read(operatingSystemProvider) == 'android';
+    var retired = false;
+    if (phone) {
+      // Rebinding can outlive the page or the source selection that requested it.
+      _cancelPhonePreview = () {
+        retired = true;
+        speaker.stop();
+      };
+    }
+    final why = await speaker.preview(voice, hello);
+    if (!mounted || retired) return;
+    if (phone) _cancelPhonePreview = null;
+    setState(() => _preview = phone && why == 'cancelled' ? null : why ?? 'ok');
+    if (enable && why == null) await _set(next);
+  }
+
+  void _selectSource(CompanionVoiceSettings next) {
+    _cancelPhonePreview?.call();
+    _cancelPhonePreview = null;
+    setState(() => _preview = null);
+    unawaited(_set(next));
   }
 
   String _why(String reason) {
     final l10n = context.l10n;
     return switch (reason) {
       'no-phone-voice' => l10n.companionVoiceUnavailable,
+      'tts-service-unavailable' => l10n.companionVoiceServiceUnavailable,
+      'tts-language-unavailable' => l10n.companionVoiceLanguageUnavailable,
       'not-set-up' => l10n.companionVoiceNotSetUp,
       'no-deepseek' => ref.read(accountProvider).signedIn ? l10n.speechAccountUnusable : l10n.speechNoCredential,
       _ when reason.startsWith('deepseek ') => switch (reason.split(' ')[1]) {
@@ -387,10 +410,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
                 subtitle: l10n.speechVoiceFollowHint,
                 chevron: false,
                 trailing: following ? const Icon(AppIcons.selected, size: 20) : null,
-                onTap: () {
-                  setState(() => _preview = null);
-                  unawaited(_set(s.copyWith(follow: true)));
-                },
+                onTap: () => _selectSource(s.copyWith(follow: true)),
               ),
             for (final (source, title, hint) in [
               if (!room) (CompanionVoiceSource.deepseek, l10n.speechVoiceDeepseek, l10n.speechVoiceDeepseekHint),
@@ -407,10 +427,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
                 chevron: false,
                 key: ValueKey('voice-source-${source.name}'),
                 trailing: !following && chosen == source ? const Icon(AppIcons.selected, size: 20) : null,
-                onTap: () {
-                  setState(() => _preview = null);
-                  unawaited(_set(s.copyWith(source: source, follow: false)));
-                },
+                onTap: () => _selectSource(s.copyWith(source: source, follow: false)),
               ),
           ],
         ),

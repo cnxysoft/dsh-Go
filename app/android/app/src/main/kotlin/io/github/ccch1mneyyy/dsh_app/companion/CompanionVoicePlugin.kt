@@ -36,17 +36,10 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var methods: MethodChannel
     private lateinit var context: Context
     private val main = Handler(Looper.getMainLooper())
-    private var tts: TextToSpeech? = null
-
-    /** The engine's init result; null while it starts. */
-    private var status: Int? = null
-    private val waiting = mutableListOf<Pair<String, MethodChannel.Result>>()
+    private val tts = CompanionTts({ AndroidEngine(it) }) { type, id -> emit(type, id) }
 
     private val audio by lazy { context.getSystemService(AudioManager::class.java) }
     private var focus: AudioFocusRequest? = null
-
-    /** Lines handed to the engine and not yet ended: focus is held while there are some. */
-    private val speaking = HashSet<String>()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -55,11 +48,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methods.setMethodCallHandler(null)
-        tts?.stop()
-        speaking.clear()
-        abandonFocus()
-        tts?.shutdown()
-        tts = null
+        tts.detach()
         playing = null
         player?.release()
         player = null
@@ -67,13 +56,20 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "ready" -> ready(call.argument<String>("language") ?: "zh-CN", result)
-            "speak" -> result.success(speak(call))
+            "ready" -> tts.ready(call.argument<String>("language") ?: "zh-CN", reply(call, result))
+            "speak" -> {
+                val line = CompanionTts.Line(
+                    id = call.argument<String>("id") ?: return result.success(false),
+                    text = call.argument<String>("text") ?: return result.success(false),
+                    flush = call.argument<Boolean>("flush") == true,
+                    rate = (call.argument<Double>("rate") ?: 1.0).toFloat(),
+                    pitch = (call.argument<Double>("pitch") ?: 1.0).toFloat(),
+                )
+                tts.speak(line, reply(call, result))
+            }
             "play" -> result.success(play(call))
             "stop" -> {
-                tts?.stop()
-                speaking.clear()
-                abandonFocus()
+                tts.stop()
                 playing = null
                 player?.release()
                 result.success(null)
@@ -82,64 +78,72 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun ready(language: String, result: MethodChannel.Result) {
-        if (status == TextToSpeech.ERROR) {
-            tts?.shutdown()
-            tts = null
-            status = null
+    // Older clients expect a boolean, including on failure.
+    private fun reply(call: MethodCall, result: MethodChannel.Result): (TtsFailure?) -> Unit = { failure ->
+        if (failure != null && call.argument<Boolean>("reportFailure") == true) {
+            result.error(failure.code, null, null)
+        } else {
+            result.success(failure == null)
         }
-        val engine = tts
-        if (engine != null && status != null) {
-            result.success(use(engine, language))
-            return
-        }
-        waiting.add(language to result)
-        if (engine != null) return
-        tts = TextToSpeech(context) { code ->
+    }
+
+    private inner class AndroidEngine(initialized: (Boolean) -> Unit) : CompanionTts.Engine {
+        // A service killed during binding may never call onInit.
+        private val timeout = Runnable { initialized(false) }
+        private val engine = TextToSpeech(context) { code ->
             main.post {
-                status = code
-                val started = tts
-                started?.setOnUtteranceProgressListener(progress)
-                started?.setAudioAttributes(SPEECH)
-                val answers = waiting.toList()
-                waiting.clear()
-                for ((lang, answer) in answers) answer.success(started != null && use(started, lang))
+                main.removeCallbacks(timeout)
+                initialized(code == TextToSpeech.SUCCESS)
             }
         }
-    }
 
-    private fun use(engine: TextToSpeech, language: String): Boolean {
-        if (status != TextToSpeech.SUCCESS) return false
-        return runCatching {
-            val locale = Locale.forLanguageTag(language)
-            val ok = engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
-            ok && engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE
-        }.getOrDefault(false)
-    }
-
-    private fun speak(call: MethodCall): Boolean {
-        val engine = tts ?: return false
-        if (status != TextToSpeech.SUCCESS) return false
-        val id = call.argument<String>("id") ?: return false
-        val text = call.argument<String>("text") ?: return false
-        engine.setSpeechRate((call.argument<Double>("rate") ?: 1.0).toFloat())
-        engine.setPitch((call.argument<Double>("pitch") ?: 1.0).toFloat())
-        val queue = if (call.argument<Boolean>("flush") == true) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        if (queue == TextToSpeech.QUEUE_FLUSH) speaking.clear()
-        // Others duck before her first word.
-        requestFocus()
-        if (engine.speak(text, queue, Bundle(), id) != TextToSpeech.SUCCESS) {
-            if (speaking.isEmpty()) abandonFocus()
-            return false
+        init {
+            engine.setOnUtteranceProgressListener(progress)
+            engine.setAudioAttributes(SPEECH)
+            main.postDelayed(timeout, 10_000)
         }
-        speaking += id
-        return true
+
+        override fun select(language: String): Boolean {
+            val locale = Locale.forLanguageTag(language)
+            return engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE &&
+                engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE
+        }
+
+        override fun confirmsMissing(language: String): Boolean {
+            // A null/empty catalog doesn't prove that the service is reachable.
+            val voices = engine.voices ?: return false
+            val code = Locale.forLanguageTag(language).language
+            return voices.isNotEmpty() && voices.none {
+                it.locale.language == code && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
+            }
+        }
+
+        override fun speak(line: CompanionTts.Line, receipt: String): Boolean {
+            engine.setSpeechRate(line.rate)
+            engine.setPitch(line.pitch)
+            val queue = if (line.flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            requestFocus()
+            return engine.speak(line.text, queue, Bundle(), receipt) == TextToSpeech.SUCCESS
+        }
+
+        override fun stop() {
+            runCatching { engine.stop() }
+            abandonFocus()
+        }
+
+        override fun shutdown() {
+            main.removeCallbacks(timeout)
+            stop()
+            runCatching { engine.shutdown() }
+        }
     }
 
-    private fun ended(type: String, id: String?) {
-        send(type, id)
+    private fun heard(type: String, receipt: String?, start: Int? = null, end: Int? = null) {
         main.post {
-            if (speaking.remove(id) && speaking.isEmpty()) {
+            val terminal = type != "start" && type != "range"
+            val id = tts.progress(receipt, terminal) ?: return@post
+            emit(type, id, start, end)
+            if (terminal && tts.idle) {
                 // Her next line often follows within a moment: others don't bob back up in between.
                 main.removeCallbacks(release)
                 main.postDelayed(release, 1_000)
@@ -147,7 +151,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private val release = Runnable { if (speaking.isEmpty()) abandonFocus() }
+    private val release = Runnable { if (tts.idle) abandonFocus() }
 
     private fun requestFocus() {
         if (focus != null) return
@@ -159,11 +163,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                     // A late event for an already-abandoned request leaves a newer line alone.
                     main.post {
-                        if (focus === request) {
-                            tts?.stop()
-                            speaking.clear()
-                            abandonFocus()
-                        }
+                        if (focus === request) tts.stop()
                     }
                 }
             }
@@ -209,27 +209,29 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return clips.play(file).also { if (!it) playing = null }
     }
 
-    private fun send(type: String, id: String?, start: Int? = null, end: Int? = null) {
-        main.post {
-            methods.invokeMethod("event", mapOf("type" to type, "id" to id, "start" to start, "end" to end))
-        }
+    private fun send(type: String, id: String?) {
+        main.post { emit(type, id) }
+    }
+
+    private fun emit(type: String, id: String?, start: Int? = null, end: Int? = null) {
+        methods.invokeMethod("event", mapOf("type" to type, "id" to id, "start" to start, "end" to end))
     }
 
     private val progress =
         object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = send("start", utteranceId)
+            override fun onStart(utteranceId: String?) = heard("start", utteranceId)
 
-            override fun onDone(utteranceId: String?) = ended("done", utteranceId)
+            override fun onDone(utteranceId: String?) = heard("done", utteranceId)
 
-            override fun onStop(utteranceId: String?, interrupted: Boolean) = ended("stopped", utteranceId)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = heard("stopped", utteranceId)
 
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = ended("error", utteranceId)
+            override fun onError(utteranceId: String?) = heard("error", utteranceId)
 
-            override fun onError(utteranceId: String?, errorCode: Int) = ended("error", utteranceId)
+            override fun onError(utteranceId: String?, errorCode: Int) = heard("error", utteranceId)
 
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) =
-                send("range", utteranceId, start, end)
+                heard("range", utteranceId, start, end)
         }
 
     companion object {

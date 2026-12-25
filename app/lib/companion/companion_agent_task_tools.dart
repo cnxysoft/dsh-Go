@@ -264,7 +264,21 @@ class CompanionAgentTaskTools {
         itemNo: itemNo,
       );
     } else {
-      final spec = await _reminderSpec(input, previous);
+      final text = _optionalText(input, 'text') ?? previous?['reminder_text'] as String?;
+      final words = source['text']! as String;
+      CompanionReminderFollowup? followup;
+      if (previous != null && previous['cancel_requested'] == 1) {
+        throw const _TaskFailure('reminder_cancelled');
+      }
+      if (text != null && text != previous?['reminder_text'] && !words.contains(text)) {
+        if (previous == null) {
+          followup = _store.reminderFollowup(messageId: _sourceId, expectedSourceRev: _sourceRevision, text: text);
+        }
+        if (followup == null) throw const _TaskFailure('reminder_text_not_grounded');
+      } else if (previous == null && companionReminderReplyOnly(words)) {
+        throw const _TaskFailure('reminder_text_not_grounded');
+      }
+      final spec = await _reminderSpec(input, previous, text, followup);
       _requireCurrent();
       task = previous == null
           ? _store.createReminderFromMessage(
@@ -274,6 +288,7 @@ class CompanionAgentTaskTools {
               roomMode: 'light',
               executorId: executor,
               reminder: spec,
+              followup: followup,
             )
           : _store.amendReminder(
               taskId: previous['task_id']! as String,
@@ -293,11 +308,29 @@ class CompanionAgentTaskTools {
     return _store.task(task['task_id']! as String)!;
   }
 
-  Future<CompanionReminderSpec> _reminderSpec(MemoryRow input, MemoryRow? previous) async {
-    final text = _optionalText(input, 'text') ?? previous?['reminder_text'] as String?;
-    final date = _optionalText(input, 'localDate') ?? previous?['local_date'] as String?;
-    final time = _optionalText(input, 'localTime') ?? previous?['local_time'] as String?;
+  Future<CompanionReminderSpec> _reminderSpec(
+    MemoryRow input,
+    MemoryRow? previous,
+    String? text,
+    CompanionReminderFollowup? followup,
+  ) async {
+    var date = _optionalText(input, 'localDate') ?? previous?['local_date'] as String?;
+    var time = _optionalText(input, 'localTime') ?? previous?['local_time'] as String?;
     final zone = _optionalText(input, 'zoneId') ?? previous?['zone_id'] as String? ?? source['zone_id'] as String?;
+    if (date != null) _date(date);
+    if (time != null) _time(time);
+    if (zone != null && zone.trim() != zone) throw const _TaskFailure('invalid_zoneId');
+    final offset = input['selectedOffsetSeconds'];
+    if (offset != null && offset is! int) throw const _TaskFailure('invalid_offset');
+    if (followup != null) {
+      final agreed = companionReminderFollowupTime(followup, source);
+      if (agreed == null) throw const _TaskFailure('reminder_needs_clarification');
+      if (zone != agreed.zone) throw const _TaskFailure('reminder_zone_mismatch');
+      if (date != null && date != agreed.date) throw const _TaskFailure('reminder_date_mismatch');
+      if (time != null && time != agreed.time) throw const _TaskFailure('reminder_time_mismatch');
+      date = agreed.date;
+      time = agreed.time;
+    }
     final missing = text == null
         ? 'text_missing'
         : date == null
@@ -310,10 +343,6 @@ class CompanionAgentTaskTools {
     if (missing != null) {
       return CompanionReminderSpec(text: text, localDate: date, localTime: time, zoneId: zone, waitReason: missing);
     }
-    _date(date!);
-    _time(time!);
-    final offset = input['selectedOffsetSeconds'];
-    if (offset != null && offset is! int) throw const _TaskFailure('invalid_offset');
     if (previous != null &&
         date == previous['local_date'] &&
         time == previous['local_time'] &&
@@ -331,7 +360,13 @@ class CompanionAgentTaskTools {
         offsetSeconds: previous['offset_seconds']! as int,
       );
     }
-    final resolved = await reminders.resolve(date, time, zone!, selectedOffsetSeconds: offset as int?);
+    final resolved = await reminders.resolve(
+      date!,
+      time!,
+      zone!,
+      // An ordinary "yes" did not select either occurrence of an overlap.
+      selectedOffsetSeconds: followup == null ? offset as int? : null,
+    );
     if (resolved['kind'] != 'unique') {
       return CompanionReminderSpec(
         text: text,
@@ -342,6 +377,9 @@ class CompanionAgentTaskTools {
       );
     }
     final moment = (resolved['moments']! as List).single as Map;
+    if (followup != null && (moment['epochMs']! as int) <= (source['said_at_utc']! as int)) {
+      throw const _TaskFailure('reminder_time_passed');
+    }
     return CompanionReminderSpec(
       text: text,
       localDate: date,
@@ -1015,7 +1053,25 @@ class CompanionAgentTaskTools {
     content: jsonEncode({
       'accepted': false,
       'code': code,
-      'message': 'This tool request was not accepted. Explain the missing information or failure; do not claim it ran.',
+      'message': switch (code) {
+        'reminder_text_not_grounded' => 'Use a literal text excerpt from this user message. Only an immediate confirmation or time answer to a single explicit request may reuse its subject. Otherwise ask the user to restate the reminder and time together.',
+        'task.reminder_already_requested' => 'Do not create another reminder. Read task_status; amend the exact waiting task if the user supplied its missing detail.',
+        'reminder_cancelled' => 'This reminder was cancelled. Do not revive it. Ask for a new explicit request.',
+        'reminder_date_mismatch' => 'Resolve localDate on the date the user actually spoke the relative day, not the confirmation date. Ask if unclear.',
+        'reminder_time_mismatch' => 'Use only the localTime explicitly requested by the user. Ask if unclear.',
+        'reminder_zone_mismatch' => 'Use the original phone zoneId. Ask for the date and zone if they changed.',
+        'reminder_time_passed' => 'That time has passed. Ask for a new date and time; do not roll it forward.',
+        'reminder_needs_clarification' =>
+          'Ask the user to state one reminder with its date and time in a single message.',
+        'invalid_date' || 'invalid_localDate' => 'Supply a valid calendar date as YYYY-MM-DD.',
+        'invalid_time' || 'invalid_localTime' => 'Supply a valid local time as HH:mm.',
+        'invalid_zoneId' => 'Use the phone time zone or an explicit IANA zoneId.',
+        'invalid_offset' =>
+          'Supply selectedOffsetSeconds only for an explicitly chosen occurrence, as integer seconds.',
+        'reminder_platform' => 'The phone could not process the request. Check the date, time, zoneId and any chosen offset; do not claim success.',
+        'invalid_text' => 'Use nonempty literal user wording for text.',
+        _ => 'This tool request was not accepted. Explain the missing information or failure; do not claim it ran.',
+      },
     }),
     isError: true,
   );
@@ -1070,7 +1126,7 @@ class CompanionAgentTaskTools {
     ),
     CompanionAgentTool(
       name: 'reminder',
-      description: 'Create, amend or cancel a real phone reminder. Text must be a literal excerpt of the user\'s original message (or unchanged original reminder). Dates are YYYY-MM-DD, time HH:mm; resolve relative language using the original message time. Missing or ambiguous time stays waiting, never guessed.',
+      description: 'Create once for an explicit phone reminder, including a request to wake the user. Use literal user text, not a paraphrase. An immediate confirmation or time answer may reuse the single preceding request’s subject; never quote the assistant or the confirmation as text. Resolve YYYY-MM-DD and HH:mm from when the user said each detail, even across midnight. Leave missing or ambiguous time waiting. For an existing reminder, read task_status and amend or cancel its exact revision; omit unchanged text. Never recreate a waiting reminder.',
       inputSchema: {
         'type': 'object',
         'properties': {

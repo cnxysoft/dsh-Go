@@ -1,6 +1,4 @@
-// 个性化: what AI should know about you (个人偏好), how it answers (可视化回复)
-// and how it works (Agent 预设). The first two live in this phone's engine,
-// so a remote host shows only the presets.
+// A remote host shows only the presets: the other choices belong to this phone.
 
 import 'dart:async';
 
@@ -17,6 +15,7 @@ import '../../state/hosts_state.dart';
 import '../../state/settings_state.dart';
 import '../features/agent_presets_page.dart';
 import '../shell/page_frame.dart';
+import 'instructions_page.dart';
 import 'reply_prefs_page.dart';
 import 'settings_widgets.dart';
 
@@ -110,6 +109,12 @@ class PersonalizationPage extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubPersonalizationWorkStyle,
           children: [
+            if (ref.watch(canEditInstructionsProvider))
+              SettingsTile(
+                spot: SettingsIndex.entry(SettingsPageId.customInstructions),
+                subtitle: l10n.hubInstructionsHint,
+                onTap: () => _push(context, const InstructionsPage()),
+              ),
             SettingsTile(
               spot: SettingsIndex.entry(SettingsPageId.agentPresets),
               onTap: () => _push(context, const AgentPresetsPage()),

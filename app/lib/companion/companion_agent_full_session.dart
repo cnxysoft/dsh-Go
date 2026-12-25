@@ -1,5 +1,33 @@
 part of 'companion_agent.dart';
 
+enum CompanionPreparationStage { binding, context, memory, history, tools }
+
+/// Only fixed diagnostic codes cross into the room. A Host error message or
+/// an arbitrary remote code can contain the person's words or device data.
+final class CompanionPreparationError extends CompanionHostError {
+  CompanionPreparationError._(this.stage, Object error)
+    : super(CompanionHostFailure.requestFailed, switch (error) {
+        DshRemoteException(:final code) when const {
+          'companion/invalid-request', 'companion/too-large', 'companion/conflict',
+          'companion/profile-conflict', 'companion/request-conflict', 'companion/request-expired',
+          'companion/context-restarted', 'companion/limit-reached', 'companion/wrong-session',
+          'companion/session-unavailable', 'companion/memory-context-stale', 'companion/memory-mode-conflict',
+          'companion/phone-memory-unsupported', 'companion/phone-memory-unavailable',
+          'companion/device-context-unsupported',
+        }.contains(code) => code,
+        DshRemoteException(details: {'status': final int status}) || DshHttpException(statusCode: final int status) =>
+          'HTTP $status',
+        SqliteException(:final resultCode) => 'SQLite $resultCode',
+        DshProtocolException() => 'protocol',
+        DshTransportException() || DshCarrierLostException() || DshClosedException() => 'connection',
+        TimeoutException() => 'timeout',
+        FormatException() => 'format',
+        _ => null,
+      });
+
+  final CompanionPreparationStage stage;
+}
+
 extension on _CompanionAgentVisit {
   Future<void> sendInSession(_CompanionAgentRun run, Object scope) async {
     final connection = ref.read(activeConnectionProvider).value;
@@ -68,13 +96,20 @@ extension on _CompanionAgentVisit {
           firstScreenLines: firstScreenLines,
         );
         return;
+      } on DshProtocolException catch (error) {
+        throw CompanionPreparationError._(CompanionPreparationStage.context, error);
       } on DshRemoteException catch (error) {
-        if (error.code != 'companion/memory-context-stale' ||
-            retry != null ||
+        if (error.code != 'companion/memory-context-stale') {
+          if (error.details['route'] == '$dshGoCompanionPath/prompt-context') {
+            throw CompanionPreparationError._(CompanionPreparationStage.context, error);
+          }
+          rethrow;
+        }
+        if (retry != null ||
             hostAttempt?.sourceId == sourceId ||
             replaceId != null ||
             !current()) {
-          rethrow;
+          throw CompanionPreparationError._(CompanionPreparationStage.binding, error);
         }
         // A pre-1.7.0 bound companion session has no persisted phone-ownership
         // record yet. When the phone archive and control revision have not
@@ -101,7 +136,11 @@ extension on _CompanionAgentVisit {
               continue;
             }
           } on DshRemoteException catch (rebindError) {
-            if (rebindError.code != 'companion/memory-context-stale') rethrow;
+            if (rebindError.code != 'companion/memory-context-stale') {
+              throw CompanionPreparationError._(CompanionPreparationStage.binding, rebindError);
+            }
+          } on DshProtocolException catch (error) {
+            throw CompanionPreparationError._(CompanionPreparationStage.binding, error);
           }
           if (!current()) return;
         }
@@ -595,63 +634,78 @@ class _CompanionFullSession {
           try {
             if (cap != null) await prepare(run, cap, req, current);
           } on Object catch (error) {
-            prepareError = error;
+            prepareError = switch (error) {
+              DshRemoteException(code: 'companion/conflict') =>
+                CompanionPreparationError._(CompanionPreparationStage.memory, error),
+              DshException() || CompanionLightError() => error,
+              _ => CompanionPreparationError._(CompanionPreparationStage.memory, error),
+            };
             return false;
           }
           if (!current()) return false;
-          // Prepare phone memory first, then recover this session's missing
-          // spoken lines before the user's turn. Existing ids stay idempotent.
-          final prefix = 'screen:$id:';
-          final lines = [
-            ...firstScreenLines,
-            for (final row in run.memory.store.modelMessages(
-              characterId: run.source['character_id'] as String?,
-              idPrefix: prefix,
-            ))
-              if (row['role'] == 'assistant' && !(row['id']! as String).substring(prefix.length).contains(':')) row,
-          ];
-          final snapshot = controller.followSnapshot;
-          if (snapshot == null) return false;
-          bool historyCurrent() => current() && identical(snapshot, controller.followSnapshot);
-          final bindings = visit.ref.read(companionSessionsProvider.notifier);
-          bindings.screenOrigins.prune(run.memory.store);
-          final allowed = bindings.screenSourcesForRoom(
-            host: visit.boundHost, sourceKey: visit.characterSourceKey, store: run.memory.store,
-            role: run.source['character_id'] as String?, session: id, rows: lines,
-          );
-          await visit._appendScreenLines(
-            allowed, client, visit.boundHost, id, historyCurrent,
-            () => _receivedScreenLines(controller, allowed, historyCurrent),
-          );
-          if (!current()) return false;
-          devices = await CompanionSessionTools.open(
-            client,
-            sessionId: id,
-            requestId: req,
-            tools: [
-              for (final binding in visit.agent._bindings(run))
-                if (companionHiveToolAllowedForBridge(
-                  binding.definition.name,
-                  hive: cap?.hive == true,
-                  hiveAdmin: cap?.hiveAdmin == true,
-                ))
-                  (
-                    definition: binding.definition,
-                    execute: (call) {
-                      run.toolDispatchStarted = true;
-                      return binding.execute(call);
-                    },
-                  ),
-            ],
-            local: visit.boundHost == HostRef.local,
-            stopPhone: run.onStop,
-            isCurrent: current,
-            onCancelCall: (callId) => visit.agent._cancelToolCall(run, callId),
-          ).onError<CompanionHostError>((error, stack) {
-            prepareError = error;
-            Error.throwWithStackTrace(error, stack); // Let ChatController reconcile an already delivered retry.
-          });
-          return current();
+          var stage = CompanionPreparationStage.history;
+          try {
+            // Prepare phone memory first, then recover this session's missing
+            // spoken lines before the user's turn. Existing ids stay idempotent.
+            final prefix = 'screen:$id:';
+            final lines = [
+              ...firstScreenLines,
+              for (final row in run.memory.store.modelMessages(
+                characterId: run.source['character_id'] as String?,
+                idPrefix: prefix,
+              ))
+                if (row['role'] == 'assistant' && !(row['id']! as String).substring(prefix.length).contains(':')) row,
+            ];
+            final snapshot = controller.followSnapshot;
+            if (snapshot == null) {
+              prepareError = CompanionPreparationError._(stage, const DshClosedException());
+              return false;
+            }
+            bool historyCurrent() => current() && identical(snapshot, controller.followSnapshot);
+            final bindings = visit.ref.read(companionSessionsProvider.notifier);
+            bindings.screenOrigins.prune(run.memory.store);
+            final allowed = bindings.screenSourcesForRoom(
+              host: visit.boundHost, sourceKey: visit.characterSourceKey, store: run.memory.store,
+              role: run.source['character_id'] as String?, session: id, rows: lines,
+            );
+            await visit._appendScreenLines(
+              allowed, client, visit.boundHost, id, historyCurrent,
+              () => _receivedScreenLines(controller, allowed, historyCurrent),
+            );
+            if (!current()) return false;
+            stage = CompanionPreparationStage.tools;
+            devices = await CompanionSessionTools.open(
+              client,
+              sessionId: id,
+              requestId: req,
+              tools: [
+                for (final binding in visit.agent._bindings(run))
+                  if (companionHiveToolAllowedForBridge(
+                    binding.definition.name,
+                    hive: cap?.hive == true,
+                    hiveAdmin: cap?.hiveAdmin == true,
+                  ))
+                    (
+                      definition: binding.definition,
+                      execute: (call) {
+                        run.toolDispatchStarted = true;
+                        return binding.execute(call);
+                      },
+                    ),
+              ],
+              local: visit.boundHost == HostRef.local,
+              stopPhone: run.onStop,
+              isCurrent: current,
+              onCancelCall: (callId) => visit.agent._cancelToolCall(run, callId),
+            );
+            return current();
+          } on Object catch (error, stack) {
+            // Let ChatController reconcile an already delivered retry before reporting this failure.
+            final failure = error is CompanionHostError ? error : CompanionPreparationError._(stage, error);
+            prepareError = failure;
+            if (error is DshTransportException || error is DshCarrierLostException) rethrow;
+            Error.throwWithStackTrace(failure, stack);
+          }
         },
       );
       if (!accepted && requestId != null && !controller.awaitingPromptOutcome(requestId!)) clearStop?.call();

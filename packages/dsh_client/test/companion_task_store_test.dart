@@ -47,6 +47,8 @@ void main() {
     String session = 'room:original',
     String role = 'user',
     String scope = 'real',
+    String? character,
+    String? host,
     String? zone = 'Asia/Shanghai',
     int? offsetSeconds = 28800,
     int offsetMinutes = 480,
@@ -56,6 +58,8 @@ void main() {
     text: text,
     role: role,
     scope: scope,
+    characterId: character,
+    sourceHostKey: host,
     saidAtUtc: now,
     offsetMinutes: offsetMinutes,
     zoneId: zone,
@@ -71,6 +75,7 @@ void main() {
     String? hostSessionId,
     String executor = 'installation-one',
     CompanionReminderSpec reminder = _eight,
+    CompanionReminderFollowup? followup,
   }) => store.createReminderFromMessage(
     messageId: id,
     expectedSourceRev: sourceRev,
@@ -80,6 +85,7 @@ void main() {
     hostSessionId: hostSessionId,
     executorId: executor,
     reminder: reminder,
+    followup: followup,
   );
 
   MemoryRow amend(String taskId, String command, {int revision = 1, CompanionReminderSpec reminder = _eightThirty}) =>
@@ -211,6 +217,102 @@ void main() {
     expect(() => create('source', sourceRev: 2), error('companion/task-invalid-request'));
     expect(() => create('missing'), error('companion/conflict'));
     expect(store.tasks(), isEmpty);
+  });
+
+  group('reminder followup', () {
+    const original = 'user::request';
+    const reply = 'reply:$original:question';
+    const answer = 'user::answer';
+    const question = '明早八点提醒你带证件，对吗？';
+
+    CompanionReminderFollowup? proof([String id = answer, String text = '带证件']) =>
+        store.reminderFollowup(messageId: id, expectedSourceRev: 1, text: text);
+
+    void exchange() {
+      say(original);
+      say(reply, role: 'assistant', text: question);
+      now += const Duration(minutes: 6).inMilliseconds;
+      say(answer, text: '对喔');
+    }
+
+    test('head belongs to the explicit request; command and replay belong to the confirming turn', () {
+      exchange();
+      expect(() => create(answer), error('companion/task-invalid-request'));
+      final linked = proof()!;
+      expect(linked.when, '明早八点');
+      expect(linked.supplement, isNull);
+      expect(linked.request['said_at_utc'], now - 360000);
+      final saved = create(answer, itemNo: 2, followup: linked);
+      expect(saved['source_message_id'], original);
+      expect(saved['command_message_id'], answer);
+      expect(store.taskForCommand(answer, 2), saved);
+      expect(store.taskForCommand(original, 2), isNull);
+      expect(() => create(answer, itemNo: 3, followup: linked), error('task.reminder_already_requested'));
+      reopen();
+      expect(create(answer, itemNo: 2, followup: linked), saved);
+      expect(store.tasks(), hasLength(1));
+    });
+
+    for (final change in ['edit', 'withdraw', 'edit reply', 'new user', 'already accepted']) {
+      test('rechecks $change between the original read and the write', () {
+        exchange();
+        final linked = proof()!;
+        switch (change) {
+          case 'edit':
+            store.editMessage(id: original, expectedSourceRev: 1, text: '明早九点提醒我带证件');
+          case 'withdraw':
+            store.deleteMessage(id: original, expectedSourceRev: 1);
+          case 'edit reply':
+            store.editMessage(id: reply, expectedSourceRev: 1, text: '不提醒你带证件了？');
+          case 'new user':
+            say('user::later', text: '不用了');
+          case 'already accepted':
+            create(original);
+        }
+        expect(
+          () => create(answer, followup: linked),
+          error(change == 'already accepted' ? 'task.reminder_already_requested' : 'companion/task-invalid-request'),
+        );
+        expect(store.taskForCommand(answer, 0), isNull);
+      });
+    }
+
+    for (final boundary in ['character', 'room', 'host', 'host session', 'story', 'unrelated reply', 'stale', 'gap']) {
+      test('will not borrow literal words across $boundary', () {
+        final character = store.ensureCompanionCharacter(sourceKey: 'first')['id']! as String;
+        final other = store.ensureCompanionCharacter(sourceKey: 'other')['id']! as String;
+        const first = 'user:room-a:request';
+        final latest = boundary == 'host session' ? 'user:room-b:answer' : 'user:room-a:answer';
+        say(first, character: character, host: 'a', scope: boundary == 'story' ? 'story' : 'real');
+        say(
+          boundary == 'unrelated reply' ? 'reply:user:room-a:other:question' : 'reply:$first:question',
+          role: 'assistant',
+          text: question,
+          character: character,
+        );
+        if (boundary == 'stale') now += const Duration(days: 1).inMilliseconds;
+        if (boundary == 'gap') say('user::else', text: '取消吧');
+        say(
+          latest,
+          text: '对喔',
+          character: boundary == 'character' ? other : character,
+          session: boundary == 'room' ? 'room:other' : 'room:original',
+          host: boundary == 'host' ? 'b' : 'a',
+        );
+        expect(proof(latest), isNull);
+      });
+    }
+
+    test('cancellation cannot be bypassed by treating the next answer as another create', () {
+      say(original);
+      final saved = create(original);
+      say(answer, text: '取消提醒');
+      cancel(saved['task_id']! as String, answer);
+      say(reply, role: 'assistant', text: question);
+      say('user::new', text: '好的。');
+      expect(proof('user::new'), isNull);
+      expect(store.tasks().single['cancel_requested'], 1);
+    });
   });
 
   test('light has no host and full needs an explicit original host', () {

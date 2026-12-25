@@ -2529,6 +2529,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// Everyone on this phone: her in the room first, then the others. Read
   /// once her page or panel is open, not before: reading holds the pack store.
   List<CompanionRosterEntry> _roster = const [];
+  Map<String, String> _shelvedNames = const {};
+  int _rosterLoad = 0;
   bool _rosterWanted = false;
   // The menu is its own route: refresh it on roster loads and when a fitting ends.
   final _panelUpdates = ValueNotifier<int>(0);
@@ -2536,22 +2538,29 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   Future<void> _loadRoster() async {
     final store = _store;
     if (store == null) return;
+    final load = ++_rosterLoad;
     try {
       final roster = await store.roster();
+      final names = await companionShelvedNames(roster.where((entry) => !entry.active).map((entry) => entry.key));
+      if (!mounted || load != _rosterLoad) return;
       // A cover's path stays the same when another moves in or she's updated,
       // so each roster decodes its covers afresh, in rows made anew.
       for (final CompanionRosterEntry(:cover) in roster) {
         if (cover != null) unawaited(companionRosterCover(cover).evict());
       }
-      if (mounted) {
-        setState(() {
-          _roster = roster;
-          _panelUpdates.value++;
-        });
-      }
+      setState(() {
+        _roster = roster;
+        _shelvedNames = names;
+        _panelUpdates.value++;
+      });
     } on Object {
       // Shown again on the next change.
     }
+  }
+
+  String _rosterName(CompanionRosterEntry entry, L10n l10n) {
+    if (entry.active && entry.key == _characterSourceKey) return _name(l10n);
+    return _shelvedNames[entry.key] ?? entry.character.name ?? l10n.companionDefaultName;
   }
 
   /// Brings [entry] into the room; whoever was here goes on the shelf.
@@ -2593,7 +2602,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// One of the others, off the phone (asked first: her files go with her).
   Future<void> _removeShelved(CompanionRosterEntry entry) async {
     final l10n = context.l10n;
-    final name = entry.character.name ?? l10n.companionDefaultName;
+    final name = _rosterName(entry, l10n);
     final ok = await _confirm(l10n.companionRosterRemove, l10n.companionRosterRemoveConfirm(name));
     if (!ok || !mounted) return;
     Feel.thud();
@@ -3128,6 +3137,16 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   String _failureText(Object error) {
     final l10n = context.l10n;
     final local = ref.read(activeHostProvider).isLocal;
+    if (error case CompanionPreparationError(:final stage, :final detail)) {
+      final message = switch (stage) {
+        CompanionPreparationStage.binding => l10n.companionMemoryBindingFailed,
+        CompanionPreparationStage.context => l10n.companionContextRejected,
+        CompanionPreparationStage.memory => l10n.companionMemoryPrepareFailed,
+        CompanionPreparationStage.history => l10n.companionHistoryPrepareFailed,
+        CompanionPreparationStage.tools => l10n.companionPhoneToolsConflict,
+      };
+      return detail == null ? message : '$message ($detail)';
+    }
     return switch (error) {
       CompanionHostError(
         hostFailure: CompanionHostFailure.deviceConflict,
@@ -4498,7 +4517,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           for (final entry in _roster)
             CompanionRosterRow(
               key: ValueKey('roster-${entry.key}-${_panelUpdates.value}'),
-              name: entry.active ? _name(l10n) : entry.character.name ?? l10n.companionDefaultName,
+              name: _rosterName(entry, l10n),
               active: entry.active,
               cover: entry.cover,
               subtitle: entry.active ? l10n.companionRosterHere : entry.character.author,

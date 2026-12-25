@@ -196,6 +196,22 @@ ACP 重新检测期间可能暂时没有 catalog。此时 cached 请求仍回同
 
 客户端拿到真正恢复出来的历史后，整体替换预览，不做合并。
 
+## Android 本机工作区指令
+
+仅 Android App profile（`appExecHosts: true`）的回环 HTTP owner 可用。下面三个端点均为 `POST /dsh-go/v1/instructions/{操作}`，请求体为 JSON。不接受客户端指定的路径或主机，不注册 Remote 端点，也不使用外部 Agent 的指令文件授权。
+
+| 操作 | 请求 | 成功响应 |
+|---|---|---|
+| `read` | `{workspaceId}` | `{text,version}`，缺失时为 `{text:"",version:null}` |
+| `write` | `{workspaceId,text,version}` | `{text,version}`，返回新版本；`null` 仅创建，字符串必须匹配当前版本 |
+| `preview` | `{workspaceId?,globalDraft?,workspaceDraft?}` | `{text,sources,omitted,truncated}`，合并后的完整 baseline、本机来源路径及引擎标出的省略和截断路径 |
+
+读写以当前 Host 的 `workspaceRegistry` 为准，只操作登记目录根下的普通文件 `AGENTS.md`，不跟随指令文件链接。文件和单份草稿上限为 1 MiB（UTF-8）。全局读写仍由 App 负责。预览沿用当前 `dsh-agent-instructions` 配置和 `loadBaselineInstructions`，不落盘、不更改会话。省略工作区时仅预览两份全局来源；保留 `$DSH_HOME/AGENTS.md`，空白 `globalDraft` 模拟删除 `$DSH_AGENTS_HOME/AGENTS.md`，空字符串 `workspaceDraft` 则模拟空文件且必须指定工作区。不传草稿时读取现有文件。
+
+预览针对新会话的当前默认预设，而非某个已打开的会话。桥通过 `agentPresets.acquireScope()` 取得该预设当前版本的作用域，只读取同一作用域中已激活指令插件的生效配置。预设没有启用该插件时返回 `instructions/unsupported`，默认预设无法取得时返回 `instructions/unavailable`；不借用其他预设或写死预算。只有未安装预设注册表的引擎才使用顶层已激活的指令插件。
+
+路由错误返回 `{error:{code,message}}`，代码前缀为 `instructions/`：400/405/415 `invalid-request`，403 `forbidden`，404 `workspace-not-found` 或 `unsupported`，409 `conflict`，413 `too-large`，503 `unavailable`。旧桥的普通 404 也按不支持处理。冲突后应重新读取，不能自动覆盖。
+
 ## App 执行主机通道
 
 本机 profile 启用上游 `@deepseek-ai/dsh-client-ui-exec-host` 套件，并将桥配置 `appExecHosts` 设为 `true`，才会把 App 保存的 SSH 电脑登记进上游 `execHosts`。桥默认不开启此通道；远程 DSH 仍沿用上游 SSH config provider。App 使用 `localConnectionProvider` 的 HTTP carrier，目标必须是 loopback；不会随当前选中的远程 DSH 连接发送手机主机列表。Android 与 OHOS 由 `app/lib/app.dart` 自动订阅 `app/lib/state/exec_host_bridge_state.dart` 的通道，iOS 不自动启用。通道随前台生命周期工作：进入 hidden/paused/detached 时关闭 WS 并收尾 App 持有的 SSH 作业，回前台重新握手、同步主机清单，不重放旧命令。OHOS 既有远程连接后台服务不为该通道保活；关闭 SSH 通道不证明远端进程已经退出。

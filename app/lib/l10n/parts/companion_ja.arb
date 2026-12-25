@@ -1,4 +1,10 @@
 {
+  "companionContextRejected": "エンジンが小屋の会話情報を受け付けませんでした。アプリとエンジンのバージョンの互換性を確認してください。",
+  "companionMemoryBindingFailed": "チャットと端末の記憶の関連付けを確認できません。小屋に紐づくチャットを確認してください。",
+  "companionMemoryPrepareFailed": "会話に使う端末の記憶を準備できませんでした。メッセージは未送信です。",
+  "companionHistoryPrepareFailed": "小屋の会話履歴を同期できませんでした。メッセージは未送信です。",
+  "companionVoiceServiceUnavailable": "システムの読み上げサービスを利用できません。後でもう一度試すか、システム設定で音声エンジンを確認してください。",
+  "companionVoiceLanguageUnavailable": "現在の音声エンジンには中国語の音声がありません。システム設定の「テキスト読み上げ」で音声をダウンロードするかエンジンを切り替えてください。",
   "companionPhoneConnectionReplaced": "別のスマートフォン接続がこのセッションを引き継ぎました。現在のコンパニオンセッションに戻ってから再試行してください。",
   "companionPhoneSessionUnavailable": "ホスト上で現在のコンパニオンセッションが見つかりません（またはプリセットが変更されました）。コンパニオンルームを開き直してください。",
   "companionPhoneToolsConflict": "このターンではスマホツールに接続できませんでした。現在のコンパニオンセッションに入り直して再試行してください。",

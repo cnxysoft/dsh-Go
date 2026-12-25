@@ -36,6 +36,33 @@ Future<String?> currentCompanionSourceKey() async {
   return (await SharedPreferences.getInstance()).getString(_ownerKey);
 }
 
+Map<Object?, Object?>? _savedIdentity(Object? raw) {
+  if (raw is! String) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    return decoded is Map ? decoded : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// The outgoing nickname is saved during the handoff, not by the pack store.
+Future<Map<String, String>> companionShelvedNames(Iterable<String> sourceKeys) async {
+  await _queue;
+  final SharedPreferences prefs;
+  try {
+    prefs = await SharedPreferences.getInstance();
+  } on Object {
+    return const {};
+  }
+  final names = <String, String>{};
+  for (final key in sourceKeys) {
+    final name = _savedIdentity(prefs.get('$_identityPrefix$key'))?['name'];
+    if (name is String && name.trim().isNotEmpty) names[key] = name.trim();
+  }
+  return names;
+}
+
 /// Read a settled durable owner, including on restart after a handoff.
 Future<String?> currentSocialRosterOwner() async {
   await _queue;
@@ -129,13 +156,7 @@ Future<bool> _adopt(WidgetRef ref, String key) async {
   // distinct from owner until both settings have been restored.
   final restoringOwner = owner == key;
   if (!restoringOwner && !await _beginHandoff(prefs, key)) return false;
-  Map<Object?, Object?>? saved;
-  try {
-    final decoded = jsonDecode(prefs.getString('$_identityPrefix$key') ?? 'null');
-    if (decoded is Map) saved = decoded;
-  } on FormatException {
-    // Unreadable: she starts as her pack has her.
-  }
+  final saved = _savedIdentity(prefs.getString('$_identityPrefix$key'));
   if (!await names.setWithResult(saved?['name'] as String?)) return false;
   final nextPersona = CompanionPersonaSettings(custom: saved?['custom'] as String? ?? '', callMe: persona.callMe);
   if (!await personas.setWithResult(nextPersona)) return false;

@@ -71,6 +71,7 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const int = (v) => Math.round(num(v));
 
 const PLUGIN_CONFIG_BASE = `${PREFIX}/v1/plugin-config`;
+const INSTRUCTIONS_PREFIX = `${PREFIX}/v1/instructions/`;
 const SESSIONS_ROOT = `${PREFIX}/v1/sessions`;
 const SPEECH_ROOT = `${PREFIX}/v1/speech`;
 const COMPANION_ROOT = `${PREFIX}/v1/companion`;
@@ -602,6 +603,12 @@ export function apply(ctx, config) {
       if (rejection !== undefined) return send(res, rejection, rejection === 503 && (sessionDeletionUnavailable(req) || pluginConfigUnavailable(req)) || STATUS_CODES[rejection]);
       const url = new URL(req.url ?? "/", "http://dsh-go.invalid");
       const path = url.pathname;
+      if (path.startsWith(INSTRUCTIONS_PREFIX)) {
+        const { handleInstructions } = await import("./instructions.js");
+        return handleInstructions(webCtx, req, res, path.slice(INSTRUCTIONS_PREFIX.length), {
+          readBody, send, app: options.appExecHosts === true, signal: peer?.signal,
+        });
+      }
       if (execHostRoutes.handle(req, res, path)) return;
       if ((path === AGENTS_ROOT || path.startsWith(`${AGENTS_ROOT}/`)) && await agentRoutes.handle(req, res, path, url)) return;
       if (path === `${PREFIX}/v1/usage/collect`) {

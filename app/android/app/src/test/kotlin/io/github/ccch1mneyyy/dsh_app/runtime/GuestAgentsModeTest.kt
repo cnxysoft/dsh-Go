@@ -20,26 +20,83 @@ class GuestAgentsModeTest {
             GuestSetup.writeAgentsMd(root, phoneStorage = true, phoneControl = true, nativeLocale = "en")
             val english = file.readText()
             assertTrue(english.contains("# Runtime environment (DSH mobile app)"))
-            assertTrue(english.contains("Use `Current working directory` from the latest runtime context"))
+            assertTrue(english.contains("`Current working directory`"))
             assertFalse(english.contains("Take the working directory from the system prompt"))
             assertTrue(english.contains("## Interface and skills"))
             assertTrue(english.contains("## Visual replies (dsh-ui)"))
             assertTrue(english.contains("## Phone control"))
             assertTrue(english.contains("## Local diagnostics"))
-            assertTrue(english.contains("Ubuntu 24.04 environment (proot, no root required)"))
+            assertTrue(english.contains("PRoot or tawcroot"))
             assertTrue(english.contains("`/sdcard/Download/DSH-Go/`"))
             assertFalse(english.contains("# 运行环境（DSH 手机版）"))
 
             GuestSetup.writeAgentsMd(root, phoneStorage = true, phoneControl = true, directEngine = true, nativeLocale = "en")
             val direct = file.readText()
-            assertTrue(direct.contains("the engine starts directly; bash/git/python/apt tools still run through proot"))
-            assertTrue(direct.contains("Use `Current working directory` from the latest runtime context"))
+            assertTrue(direct.contains("The engine starts directly;"))
+            assertTrue(direct.contains("Shell output is not rewritten"))
             assertFalse(direct.contains("`/root/workspace`"))
             assertTrue(direct.contains("`${root.canonicalPath}/root/.dsh/dsh-app/diagnostics.md`"))
 
             GuestSetup.writeAgentsMd(root, phoneStorage = true, phoneControl = true, nativeLocale = "zh-CN")
             assertArrayEquals(original, file.readBytes())
         } finally { root.deleteRecursively() }
+    }
+
+    private fun snapshot(write: (File) -> Unit): String {
+        val root = kotlin.io.path.createTempDirectory("agents-environment").toFile()
+        try {
+            write(root)
+            return File(root, "root/.dsh/AGENTS.md").readText()
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun environmentStatesCapabilitiesWithoutSettingAssistantBehavior() {
+        for (locale in listOf("zh-CN", "en")) {
+            fun render(direct: Boolean = false, chroot: Boolean = false) = snapshot { root ->
+                GuestSetup.writeAgentsMd(
+                    root, phoneStorage = true, visualReplies = false, nativeLocale = locale,
+                    directEngine = direct, chrootEngine = chroot,
+                )
+            }
+            val compatible = render()
+            val direct = render(direct = true)
+            val chroot = render(chroot = true)
+            assertTrue("PRoot" in compatible && "tawcroot" in compatible)
+            assertTrue("PRoot" in direct && "tawcroot" !in direct)
+            assertTrue("Root chroot" in chroot && "PRoot" !in chroot)
+            assertTrue("`\$DSH_HOME/dsh-app/diagnostics.md`" in chroot)
+            for (text in listOf(compatible, direct, chroot)) {
+                for (fact in listOf(
+                    "Ubuntu 24.04", "`Current working directory`", "`/root/.dsh`", "python3",
+                    "workspace-write", "Landlock", "`\$DSH_HOME/dsh-go/plugins/`",
+                    "`diagnostics-manual.md`", "`mcp__phone__diagnostics`",
+                )) assertTrue("$locale: missing $fact", fact in text)
+                for (rule in listOf(
+                    "sandbox_permissions", "danger-full-access", "`/root/workspace`",
+                    "回复尽量简洁", "用用户使用的语言", "keep replies", "reply in the language",
+                    "默认目标", "default target", "报障时加载", "load the `dsh-go-support`",
+                    "读取前不用另问", "no need to ask", "不要删除路径", "do not remove path",
+                    "给用户的产出文件放到", "put files produced", "```dsh-ui", "mcp__phone__android_shell",
+                )) assertFalse("$locale: unexpected $rule", rule in text)
+            }
+        }
+    }
+
+    @Test fun visualAndPhoneContractsFollowIndependentSwitches() {
+        for (locale in listOf("zh-CN", "en")) {
+            val visual = snapshot { root ->
+                GuestSetup.writeAgentsMd(root, phoneStorage = false, visualReplies = true, nativeLocale = locale)
+            }
+            assertTrue("```dsh-ui" in visual)
+            assertFalse("mcp__phone__android_shell" in visual)
+            val phone = snapshot { root ->
+                GuestSetup.writeAgentsMd(
+                    root, phoneStorage = false, phoneControl = true, visualReplies = false, nativeLocale = locale,
+                )
+            }
+            assertTrue("mcp__phone__android_shell" in phone)
+            assertFalse("```dsh-ui" in phone)
+        }
     }
 
     @Test fun identicalEnglishInstructionsAreNotRewritten() {
@@ -307,41 +364,52 @@ class GuestAgentsModeTest {
             GuestSetup.writeAgentsMd(root, phoneStorage = false)
             val original = file.readBytes()
             val chinese = original.decodeToString()
-            assertTrue(chinese.contains("工作目录以最新 runtime context 中的 `Current working directory` 为准"))
+            assertTrue(chinese.contains("`Current working directory`"))
             assertFalse(chinese.contains("工作目录以系统提示里的 working directory 为准"))
             GuestSetup.writeAgentsMd(root, phoneStorage = false, directEngine = true)
             val direct = file.readText()
             assertTrue(direct.contains("引擎直接启动"))
-            assertTrue(direct.contains("工作目录以最新 runtime context 中的 `Current working directory` 为准"))
+            assertTrue(direct.contains("`Current working directory`"))
             assertFalse(original.contentEquals(file.readBytes()))
             GuestSetup.writeAgentsMd(root, phoneStorage = false, directEngine = false)
             assertArrayEquals(original, file.readBytes())
         } finally { root.deleteRecursively() }
     }
 
-    @Test fun aUserOwnedFileIsUnchangedAcrossBothLaunchModes() {
+    @Test fun aUserOwnedFileIsUnchangedAcrossLaunchModes() {
         val root = kotlin.io.path.createTempDirectory("agents-user").toFile()
         try {
             val file = File(root, "root/.dsh/AGENTS.md")
             file.parentFile.mkdirs()
             val original = "# My own workspace instructions\nKeep my paths and examples.\n".toByteArray()
             file.writeBytes(original)
-            for (direct in listOf(true, false)) {
-                GuestSetup.writeAgentsMd(root, phoneStorage = true, phoneControl = true, directEngine = direct)
+            for ((direct, chroot) in listOf(false to false, true to false, false to true)) {
+                GuestSetup.writeAgentsMd(
+                    root, phoneStorage = true, phoneControl = true, directEngine = direct, chrootEngine = chroot,
+                )
                 assertArrayEquals(original, file.readBytes())
             }
         } finally { root.deleteRecursively() }
     }
 
-    @Test fun phoneStorageSendsOutputsToTheDshGoFolder() {
-        val root = kotlin.io.path.createTempDirectory("agents-storage").toFile()
-        try {
-            GuestSetup.writeAgentsMd(root, phoneStorage = true)
-            val text = File(root, "root/.dsh/AGENTS.md").readText()
-            // The folder FilesPlugin saves into and lists, with no space to quote in shell commands.
-            assertTrue(text.contains("给用户的产出文件放到 `/sdcard/Download/DSH-Go/`。"))
-            assertFalse(text.contains("/sdcard/Download/DSH/"))
-        } finally { root.deleteRecursively() }
+    @Test fun storageAndHostMountsReflectTheActiveBindingsIndependently() {
+        val mounts = listOf(HostMounts.Entry("docs", "/storage/emulated/0/My Documents"))
+        for (locale in listOf("zh-CN", "en")) {
+            val hostOnly = snapshot { root ->
+                GuestSetup.writeAgentsMd(root, phoneStorage = false, nativeLocale = locale, hostMounts = mounts)
+            }
+            assertTrue("`/mnt/host/docs` → `/storage/emulated/0/My Documents`" in hostOnly)
+            assertFalse("/sdcard/Download" in hostOnly)
+            assertFalse("请用户" in hostOnly || "ask the user to turn on" in hostOnly)
+
+            val storage = snapshot { root ->
+                GuestSetup.writeAgentsMd(root, phoneStorage = true, nativeLocale = locale)
+            }
+            assertTrue("`/sdcard`" in storage && "`/root/手机存储`" in storage)
+            assertTrue("`/sdcard/Download/DSH-Go/`" in storage)
+            assertFalse("/sdcard/Download/DSH/" in storage)
+            assertFalse("/mnt/host/docs" in storage)
+        }
     }
 
     @Test fun diagnosticsSectionNamesThePathForEachLaunchMode() {

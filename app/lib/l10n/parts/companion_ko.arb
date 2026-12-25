@@ -1,4 +1,10 @@
 {
+  "companionContextRejected": "엔진이 오두막 대화 정보를 거부했습니다. 앱과 엔진 버전이 호환되는지 확인하세요.",
+  "companionMemoryBindingFailed": "채팅과 휴대폰 기억의 연결을 확인하지 못했습니다. 오두막에 연결된 채팅을 확인하세요.",
+  "companionMemoryPrepareFailed": "대화에 사용할 휴대폰 기억을 준비하지 못했습니다. 메시지가 전송되지 않았습니다.",
+  "companionHistoryPrepareFailed": "오두막 대화 기록을 동기화하지 못했습니다. 메시지가 전송되지 않았습니다.",
+  "companionVoiceServiceUnavailable": "시스템 음성 합성 서비스를 사용할 수 없습니다. 나중에 다시 시도하거나 시스템 설정에서 음성 엔진을 확인하세요.",
+  "companionVoiceLanguageUnavailable": "현재 엔진에 중국어 음성이 없습니다. 시스템 설정의 텍스트 음성 변환에서 중국어 음성을 다운로드하거나 엔진을 변경하세요.",
   "companionPhoneConnectionReplaced": "다른 휴대폰 연결이 이 세션을 이어받았어요. 현재 컴패니언 세션으로 돌아가 다시 시도해 주세요.",
   "companionPhoneSessionUnavailable": "호스트에서 현재 컴패니언 세션을 찾을 수 없거나 프리셋이 변경되었어요. 컴패니언 하우스를 다시 열어 주세요.",
   "companionPhoneToolsConflict": "이번 차례에 휴대폰 도구를 연결하지 못했어요. 현재 컴패니언 세션에 다시 들어와 시도해 주세요.",

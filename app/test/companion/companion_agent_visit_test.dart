@@ -395,6 +395,7 @@ class _FirstScreenVisit {
     int Function()? historyStatus,
     bool hive = false,
     bool hiveAdmin = false,
+    int? toolsStatus,
     void Function(Set<String>)? offered,
     Future<void> Function(HttpResponse response)? onSessionToolsStream,
     List<Map<String, Object?>>? sessionToolResults,
@@ -451,8 +452,14 @@ class _FirstScreenVisit {
           if (status != 200) {
             request.response
               ..statusCode = status
-              ..write(jsonEncode({'error': {'code': status == 409
-                  ? 'companion/memory-context-stale' : 'companion/unavailable'}}));
+              ..write(jsonEncode({'error': {
+                'code': switch (status) {
+                  400 => 'companion/invalid-request',
+                  409 => 'companion/memory-context-stale',
+                  _ => 'untrusted diagnostic text',
+                },
+                'message': 'untrusted response body',
+              }}));
             await request.response.close();
             return;
           }
@@ -485,7 +492,10 @@ class _FirstScreenVisit {
       } else if (request.uri.path == '$dshGoCompanionPath/session-tools/open') {
         final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
         offered?.call({for (final tool in body['tools']! as List) (tool as Map)['name']! as String});
-        if (onSessionToolsStream != null) {
+        if (toolsStatus != null) {
+          request.response.statusCode = toolsStatus;
+          request.response.write('untrusted response body');
+        } else if (onSessionToolsStream != null) {
           request.response.headers.contentType = ContentType('application', 'x-ndjson');
           request.response.bufferOutput = false;
           request.response.write('${jsonEncode({'type': 'ready', 'token': 'tok-full'})}\n');
@@ -11937,6 +11947,87 @@ void main() {
   }
 
   test(
+    'full room sends the exact private social visit projection for A, never B, without leaking a visit receipt',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      var attempts = 0;
+      var toolsOpened = 0;
+      final fixture = await _FirstScreenVisit.open(
+        prepareReceipt: () async => ++attempts == 1 ? 400 : 200,
+        offered: (_) => toolsOpened++,
+      );
+      final visit = fixture.visit;
+      final store = visit.memory.store;
+      void select(String role) {
+        fixture.bindings.binding = CompanionBinding('room-$role');
+        visit.attachment.updateCharacter(
+          CompanionCharacter(name: role), const CompanionMoves(), sourceKey: 'local:$role',
+        );
+      }
+
+      select('A');
+      const story = '邻居送我一枚贝壳';
+      final card = store.rememberSocialVisit(
+        eventId: 'local-only-receipt',
+        characterId: visit.attachment.characterId!,
+        text: story,
+        observedAtMs: _now,
+        expectedArchiveId: store.archiveId,
+        expectedControlRevision: store.archive['control_revision']! as int,
+      )!;
+      const question = '还记得「$story」吗？';
+      await visit.attachment.submit(question);
+      final failed = visit.ui.failures.single;
+      expect(failed.error, isA<CompanionPreparationError>()
+          .having((e) => e.stage, 'stage', CompanionPreparationStage.context)
+          .having((e) => e.detail, 'reason', 'companion/invalid-request'));
+      expect(failed.retry, question);
+      expect(visit.userSource['text'], question);
+      expect(fixture.peer.prompts, isEmpty);
+      expect(fixture.rebinds, isEmpty);
+      expect(toolsOpened, 0);
+      expect(visit.ui.fallbacks, isEmpty);
+      expect(visit.requests, isEmpty);
+
+      for (final role in ['B', 'A']) {
+        select(role);
+        await visit.attachment.submit(question);
+      }
+      expect(fixture.preparations.map((p) => p['sessionId']), ['room-A', 'room-B', 'room-A']);
+      for (final update in fixture.preparations) {
+        final phone = update['phoneMemory']! as Map;
+        expect(jsonDecode(phone['block']! as String), {
+          'type': 'companion_memory', 'version': 3, 'scope': 'real',
+          'items': [
+            if (update['sessionId'] == 'room-A')
+              {
+                'id': card['id'], 'kind': 'episode', 'layer': 'card', 'collection': 'our_story',
+                'text': story, 'source': {'kind': 'social_visit'},
+              },
+          ],
+        });
+        expect(jsonEncode(update), isNot(contains('local-only-receipt')));
+      }
+      expect(fixture.peer.prompts.map((p) => p.session), ['room-B', 'room-A']);
+      expect(fixture.peer.prompts.map((p) => p.requestId), fixture.preparations.skip(1).map((p) => p['requestId']));
+      expect(visit.ui.failures, hasLength(1));
+    }, _Loopback()),
+  );
+
+  test(
+    'full room distinguishes the phone tools handshake from a prompt context refusal',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      final fixture = await _FirstScreenVisit.open(toolsStatus: 400);
+      await fixture.visit.attachment.submit('问个问题。');
+      expect(fixture.visit.ui.failures.single.error, isA<CompanionPreparationError>()
+          .having((e) => e.stage, 'stage', CompanionPreparationStage.tools)
+          .having((e) => e.detail, 'reason', 'HTTP 400'));
+      expect(fixture.preparations, hasLength(1));
+      expect(fixture.peer.prompts, isEmpty);
+      expect(fixture.visit.requests, isEmpty);
+    }, _Loopback()),
+  );
+
+  test(
     'a stale first preparation replaces the session and still brings the first-binding screen history',
     () => HttpOverrides.runWithHttpOverrides(() async {
       var preparations = 0;
@@ -11966,6 +12057,9 @@ void main() {
       expect(fixture.writes, isEmpty);
       expect(fixture.peer.prompts, isEmpty);
       expect(fixture.visit.ui.failures.single.retry, '刚才那个结尾。');
+      expect(fixture.visit.ui.failures.single.error, isA<CompanionPreparationError>()
+          .having((e) => e.stage, 'stage', CompanionPreparationStage.context)
+          .having((e) => e.detail, 'untrusted remote code and message are not shown', 'HTTP 503'));
       await fixture.visit.attachment.submit('刚才那个结尾。');
       expect(fixture.visit.userSource['id'], source['id']);
       expect(fixture.writes, isEmpty, reason: 'a later retry does not replay an abandoned first-binding batch');

@@ -1,4 +1,10 @@
 {
+  "companionContextRejected": "El motor rechazó el contexto de la conversación de la casa. Comprueba que las versiones de la app y del motor sean compatibles.",
+  "companionMemoryBindingFailed": "No se pudo confirmar el vínculo entre el chat y la memoria del teléfono. Comprueba el chat vinculado a la casa.",
+  "companionMemoryPrepareFailed": "No se pudo preparar la memoria del teléfono para esta conversación. No se ha enviado el mensaje.",
+  "companionHistoryPrepareFailed": "No se pudo sincronizar el historial de la casa. No se ha enviado el mensaje.",
+  "companionVoiceServiceUnavailable": "El servicio de síntesis de voz del sistema no está disponible. Vuelve a intentarlo más tarde o revisa el motor de voz en los ajustes del sistema.",
+  "companionVoiceLanguageUnavailable": "Este motor no tiene voces en chino disponibles. Descarga una o cambia de motor en los ajustes de síntesis de voz del sistema.",
   "companionPhoneConnectionReplaced": "Otra conexión de teléfono tomó esta sesión. Vuelve al chat actual del compañero e inténtalo de nuevo.",
   "companionPhoneSessionUnavailable": "El host no encuentra esta sesión del compañero (o cambió su ajuste). Vuelve a abrir la Sala del compañero.",
   "companionPhoneToolsConflict": "Las herramientas del teléfono no se conectaron en este turno. Vuelve a entrar al chat actual del compañero e inténtalo de nuevo.",

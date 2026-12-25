@@ -30,8 +30,12 @@ function layeredItem(item) {
   const layer = ['impression', 'diary'].includes(item.collection) ? item.collection : 'card';
   if (item.layer !== layer || (layer === 'diary' ? typeof item.local_day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(item.local_day) :
     Object.hasOwn(item, 'local_day'))) return false;
-  if (item.collection !== 'recent') return !Object.hasOwn(item, 'source');
   const source = item.source;
+  if (item.collection !== 'recent') {
+    // A visit belongs to this character's story; its local event receipt stays on the phone.
+    return !Object.hasOwn(item, 'source') ||
+      (item.collection === 'our_story' && fields(source, ['kind']) && source.kind === 'social_visit');
+  }
   return fields(source, ['kind', 'package', 'app', 'observed_at_ms', 'user_confirmed']) &&
     source.kind === 'notice' && source.user_confirmed === false && nonempty(source.package) &&
     nonempty(source.app) && time(source.observed_at_ms);

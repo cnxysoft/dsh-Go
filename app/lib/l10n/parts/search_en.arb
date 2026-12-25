@@ -1,4 +1,5 @@
 {
+  "searchKwInstructions": "AGENTS.md,global instructions,workspace instructions,instruction preview,custom prompt",
   "searchApiKey": "API Key",
   "searchNeedsLocal": "Available on this phone's engine",
   "searchNeedsPhoneControl": "Available once phone control is on",

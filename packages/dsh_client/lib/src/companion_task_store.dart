@@ -81,9 +81,143 @@ const _taskInvalid = DshRemoteException('companion/task-invalid-request', 'Inval
   'status': 400,
 });
 
+/// Only the phone can pair an adjacent reply with an original request. There
+/// is no history selector or source ID in the model-facing reminder schema.
+final class CompanionReminderFollowup {
+  CompanionReminderFollowup._(Row request, this.when, this.supplement, this.text, this.echoedDay)
+    : request = Map<String, Object?>.unmodifiable({
+        for (final key in ['id', 'said_at_utc', 'zone_id', 'offset_seconds']) key: request[key],
+      });
+
+  final MemoryRow request;
+  final String when;
+  final String? supplement;
+  final String text;
+  final String? echoedDay;
+
+  static String _words(String raw) => raw.trim().replaceFirst(RegExp(r'[。.!！]+$'), '').trim();
+
+  static bool isConfirmation(String raw) => RegExp(
+    r'^(?:对(?:的|了|对)?|没错|是的?|嗯嗯?|好(?:的|呀)?|可以|确认|就这样|没问题|yes|ok(?:ay)?)[啊呀哦喔噢呢啦吧～~]*$',
+    caseSensitive: false,
+  ).hasMatch(_words(raw));
+
+  static CompanionReminderFollowup? _match(Row request, String question, String answer, String text) {
+    final words = _words(request['text']! as String);
+    if (!words.contains(text)) return null;
+    final ask = RegExp(r'^(?:请帮我|麻烦你|帮我|请|记得|你能|能不能)?(.*?)[，,]?\s*(?:记得要?|帮我|请)?(提醒我|叫我|喊我)(.+)$').firstMatch(words);
+    if (ask == null || RegExp(r'[；;、。\n]|取消|不用|不要|算了|或|还是|以及|还有|然后|和').hasMatch(words)) {
+      return null;
+    }
+    final subject = ask[3]!.trim().replaceFirst(RegExp(r'(?:好吗|可以吗|好不好|吗)[?？]?$'), '');
+    if (RegExp(r'[，,]|提醒我|叫我|喊我').hasMatch(subject)) return null;
+    var when = ask[1]!.trim();
+    if (subject != text && '${ask[2]}$subject' != text && subject.replaceFirst(RegExp(r'[哦喔呀啊吧]$'), '') != text) {
+      // “提醒我明早八点带证件” puts its clock after the invitation.
+      if (when.isNotEmpty || !subject.endsWith(text)) return null;
+      when = subject.substring(0, subject.length - text.length).trim();
+    }
+    if (RegExp(r'取消|不再|不用|不要|算了|还是|或者|已[经设]|设好了|[；;、]|以及|还有|和').hasMatch(question)) {
+      return null;
+    }
+    final prompt = _words(question);
+    final generic = RegExp(r'^(?:请问|你|要我|需要我)?(?:确认|确定|几点|什么时候|哪天|设提醒|设闹钟)(?:吗|呢|一下)?[?？]?$');
+    // An assistant may repeat just the time, spelling out the calendar day
+    // between “tomorrow” and the clock. This is evidence, never a date source.
+    final compact = prompt.replaceAll(RegExp(r'[\s，,]'), '');
+    final day = RegExp(r'(?:也就是)?(\d{1,2})月(\d{1,2})日').firstMatch(compact);
+    final echo = (day == null ? compact : compact.replaceRange(day.start, day.end, '')).replaceFirst(
+      RegExp(r'(?:对吗|吗|对吧|没错吧)?[?？]$'),
+      '',
+    );
+    final repeatsTime =
+        when.isNotEmpty &&
+        (echo == when || echo == '是$when' || (prompt.contains('提醒') && prompt.contains('时间') && echo.endsWith(when)));
+    final timing = RegExp(r'几点|什么时候|哪天').hasMatch(question);
+    final aboutTask = RegExp(r'提醒|叫你|喊你|叫醒|闹钟').hasMatch(question);
+    final specific =
+        (question.contains(text) || question.contains(subject)) &&
+        (aboutTask || timing || (when.isNotEmpty && question.contains(when))) &&
+        (timing || RegExp(r'[?？]|吗|对吧|确认|确定').hasMatch(question));
+    if (!generic.hasMatch(prompt) && !repeatsTime && !specific) {
+      return null;
+    }
+    final supplement = isConfirmation(answer)
+        ? null
+        : _words(answer).replaceFirst(RegExp(r'^(?:那就|就|是)'), '').replaceFirst(RegExp(r'[吧哦喔]$'), '');
+    // Only clock words can fill a missing slot. The phone's reminder parser
+    // still has to resolve them against the clock of the user who said them.
+    final clockWords = RegExp(r'^[今天明后早晚上下午中凌晨点分半零一二两三四五六七八九十\d:：\s-]+$');
+    if ((when.isNotEmpty && !clockWords.hasMatch(when)) || (supplement != null && !clockWords.hasMatch(supplement))) {
+      return null;
+    }
+    final echoedDay = day == null ? null : "${day[1]!.padLeft(2, '0')}-${day[2]!.padLeft(2, '0')}";
+    return CompanionReminderFollowup._(request, when, supplement, text, echoedDay);
+  }
+}
+
+const _reminderExists = DshRemoteException('task.reminder_already_requested', 'Read the existing reminder first');
+
 /// User agreements use the existing phone database and owning isolate.
 /// Native execution in its separate process writes receipts, never these heads.
 extension CompanionTaskStore on CompanionMemoryStore {
+  /// Read exactly user → that user's assistant reply → current user. Never
+  /// skip a deleted, edited or intervening line to find a plausible request.
+  CompanionReminderFollowup? reminderFollowup({
+    required String messageId,
+    required int expectedSourceRev,
+    required String text,
+  }) {
+    final current = _taskSource(messageId, expectedSourceRev);
+    final seq = current['first_seq']! as int;
+    final rows = _db.select(
+      '''
+      SELECT m.*,h.host_key FROM memory_messages m
+      LEFT JOIN memory_message_hosts h ON h.message_id=m.id
+      WHERE m.first_seq BETWEEN ? AND ? AND m.first_seq>? AND m.source_rev=1 AND m.scope='real'
+        AND m.session_id=? AND m.character_id IS ?
+        AND NOT EXISTS (SELECT 1 FROM memory_messages WHERE first_seq>? AND role='user')
+      ORDER BY m.first_seq
+    ''',
+      [seq - 2, seq, archive['history_after_seq'], current['session_id'], current['character_id'], seq],
+    );
+    if (rows.length != 3) return null;
+    final request = rows.first;
+    final reply = rows[1];
+    final start = request['said_at_utc']! as int;
+    final end = current['said_at_utc']! as int;
+    final session = _screenSourceHost(messageId, 'user:');
+    if (request['role'] != 'user' ||
+        reply['role'] != 'assistant' ||
+        !(reply['id']! as String).startsWith('reply:${request['id']}:') ||
+        session == null ||
+        session != _screenSourceHost(request['id']! as String, 'user:') ||
+        request['host_key'] != rows.last['host_key'] ||
+        (reply['said_at_utc']! as int) < start ||
+        (reply['said_at_utc']! as int) > end ||
+        end - start > const Duration(minutes: 30).inMilliseconds) {
+      return null;
+    }
+    final match = CompanionReminderFollowup._match(request, reply['text']! as String, current['text']! as String, text);
+    if (match == null) return null;
+    // Only borrowing the earlier request consumes this opportunity. Direct
+    // requests keep the existing independent (message ID, item no.) protocol.
+    if (_db
+        .select(
+          '''
+      SELECT 1 FROM companion_tasks WHERE source_message_id=? AND kind='phone.reminder'
+      UNION ALL
+      SELECT 1 FROM companion_task_revisions r JOIN companion_tasks t ON t.task_id=r.task_id
+      WHERE r.command_message_id IN (?,?) AND t.kind='phone.reminder' LIMIT 1
+    ''',
+          [request['id'], request['id'], messageId],
+        )
+        .isNotEmpty) {
+      throw _reminderExists;
+    }
+    return match;
+  }
+
   MemoryRow createReminderFromMessage({
     required String messageId,
     required int expectedSourceRev,
@@ -93,6 +227,7 @@ extension CompanionTaskStore on CompanionMemoryStore {
     String? hostSessionId,
     required String executorId,
     required CompanionReminderSpec reminder,
+    CompanionReminderFollowup? followup,
   }) {
     if (itemNo < 0 ||
         expectedSourceRev < 1 ||
@@ -113,6 +248,7 @@ extension CompanionTaskStore on CompanionMemoryStore {
       hostSessionId,
       executorId,
       ...reminder._values,
+      if (followup != null) followup.request['id'],
     ]);
     return _transaction(() {
       final repeated = _repeatTaskCommand(messageId, itemNo, fingerprint);
@@ -121,9 +257,21 @@ extension CompanionTaskStore on CompanionMemoryStore {
       }
       reminder._validate();
       final source = _taskSource(messageId, expectedSourceRev);
-      if (reminder.text != null && !(source['text'] as String).contains(reminder.text!)) {
+      if (followup != null) {
+        // Native time resolution yielded. Recheck provenance and consumption
+        // under the same write lock as the head, keeping the live call ordinal.
+        final checked = reminderFollowup(
+          messageId: messageId,
+          expectedSourceRev: expectedSourceRev,
+          text: followup.text,
+        );
+        if (checked == null || checked.request['id'] != followup.request['id'] || reminder.text != checked.text) {
+          throw _taskInvalid;
+        }
+      } else if (reminder.text != null && !(source['text'] as String).contains(reminder.text!)) {
         throw _taskInvalid;
       }
+      final original = followup?.request['id'] ?? messageId;
       final at = _checkedNow();
       final id = _createId();
       _db.execute(
@@ -132,7 +280,7 @@ extension CompanionTaskStore on CompanionMemoryStore {
           room_mode,host_key,host_session_id,current_rev,created_at_ms,updated_at_ms)
         VALUES(?,?,?,?,?,'phone.reminder',?,?,?,1,?,?)
       ''',
-        [id, archive['id'], messageId, source['session_id'], itemNo, roomMode, hostKey, hostSessionId, at, at],
+        [id, archive['id'], original, source['session_id'], itemNo, roomMode, hostKey, hostSessionId, at, at],
       );
       _insertReminderRevision(id, 1, 'create', source, itemNo, fingerprint, executorId, reminder, at: at);
       return task(id)!;

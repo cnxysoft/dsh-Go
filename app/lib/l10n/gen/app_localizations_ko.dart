@@ -8148,6 +8148,24 @@ class L10nKo extends L10n {
   }
 
   @override
+  String get companionContextRejected => '엔진이 오두막 대화 정보를 거부했습니다. 앱과 엔진 버전이 호환되는지 확인하세요.';
+
+  @override
+  String get companionMemoryBindingFailed => '채팅과 휴대폰 기억의 연결을 확인하지 못했습니다. 오두막에 연결된 채팅을 확인하세요.';
+
+  @override
+  String get companionMemoryPrepareFailed => '대화에 사용할 휴대폰 기억을 준비하지 못했습니다. 메시지가 전송되지 않았습니다.';
+
+  @override
+  String get companionHistoryPrepareFailed => '오두막 대화 기록을 동기화하지 못했습니다. 메시지가 전송되지 않았습니다.';
+
+  @override
+  String get companionVoiceServiceUnavailable => '시스템 음성 합성 서비스를 사용할 수 없습니다. 나중에 다시 시도하거나 시스템 설정에서 음성 엔진을 확인하세요.';
+
+  @override
+  String get companionVoiceLanguageUnavailable => '현재 엔진에 중국어 음성이 없습니다. 시스템 설정의 텍스트 음성 변환에서 중국어 음성을 다운로드하거나 엔진을 변경하세요.';
+
+  @override
   String get companionPhoneConnectionReplaced => '다른 휴대폰 연결이 이 세션을 이어받았어요. 현재 컴패니언 세션으로 돌아가 다시 시도해 주세요.';
 
   @override
@@ -16238,6 +16256,81 @@ class L10nKo extends L10n {
 
   @override
   String get hostDetailsSshNetworkHint => 'SSH 터널을 통해 연결해요. 이 연결에서는 LAN / P2P 경로 검사나 지연 시간 측정을 지원하지 않아요.';
+
+  @override
+  String get hubInstructions => '사용자 지정 지침';
+
+  @override
+  String get hubInstructionsHint => '전체 및 작업 공간의 AGENTS.md를 편집하고 합친 결과를 미리 봅니다';
+
+  @override
+  String get hubInstructionsGlobal => '전체 지침';
+
+  @override
+  String get hubInstructionsGlobalHint => '개인 설정과 같은 파일을 사용합니다. 내용을 비우고 저장하면 파일이 삭제됩니다.';
+
+  @override
+  String get hubInstructionsWorkspace => '작업 공간 지침';
+
+  @override
+  String get hubInstructionsSelect => '작업 공간 선택';
+
+  @override
+  String get hubInstructionsGlobalOnly => '전체 지침만';
+
+  @override
+  String get hubInstructionsOffline => '작업 공간 지침을 편집하거나 합친 결과를 보려면 로컬 엔진에 연결하세요.';
+
+  @override
+  String get hubInstructionsLocalOnly => 'Android 로컬 엔진에서만 사용 가능';
+
+  @override
+  String get hubInstructionsTiming => '저장한 후 새 채팅에서 확인하세요. 기존 채팅에는 이전 지침이 계속 적용될 수 있습니다.';
+
+  @override
+  String get hubInstructionsRaw => '원문 미리보기';
+
+  @override
+  String get hubInstructionsRestore => '마지막 저장 내용으로 복원';
+
+  @override
+  String get hubInstructionsMerged => '통합 미리보기';
+
+  @override
+  String get hubInstructionsPreviewHint => '로컬 엔진이 새 채팅의 기본 프리셋에 따라 초안을 합친 결과입니다. 미리 볼 때 변경 사항이 저장되지 않습니다.';
+
+  @override
+  String get hubInstructionsSources => '지침 출처';
+
+  @override
+  String get hubInstructionsOmitted => '생략됨';
+
+  @override
+  String get hubInstructionsTruncated => '일부 잘림';
+
+  @override
+  String get hubInstructionsFullText => '통합 전문';
+
+  @override
+  String get hubInstructionsEmpty => '아직 지침이 없습니다';
+
+  @override
+  String get hubInstructionsConflict => '다른 곳에서 파일이 변경되어 초안이 저장되지 않았습니다. 보관할 내용을 복사한 뒤 다시 불러오세요.';
+
+  @override
+  String get hubInstructionsReload => '다시 불러오기';
+
+  @override
+  String get hubInstructionsUnsupported => '현재 엔진 또는 기본 프리셋에서 지원하지 않는 작업입니다. 지침 플러그인을 확인하거나 로컬 엔진을 업데이트하세요.';
+
+  @override
+  String get hubInstructionsTooLarge => '지침 파일이 너무 큽니다';
+
+  @override
+  String get hubInstructionsUnavailable => '지금은 지침 파일에 접근할 수 없습니다';
+
+  @override
+  String get hubInstructionsPreviewFailed => '통합 미리보기를 만들지 못했습니다';
 
   @override
   String get hubSessionDetails => '채팅 상세';
@@ -27418,6 +27511,9 @@ class L10nKo extends L10n {
   String schemaDocumentationOption(int option) {
     return '옵션 $option';
   }
+
+  @override
+  String get searchKwInstructions => 'AGENTS.md,전체 지침,작업 공간 지침,지침 미리보기,사용자 지정 프롬프트';
 
   @override
   String get searchApiKey => 'API 키';

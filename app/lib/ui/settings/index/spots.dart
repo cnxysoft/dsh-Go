@@ -74,6 +74,7 @@ enum SettingsPageId {
   permission,
   personalization,
   replyPrefs,
+  customInstructions,
   agentPresets,
   phone,
   phoneAppRules,
@@ -428,6 +429,14 @@ final _pages = <SettingsPageMeta>[
     parent: SettingsPageId.personalization,
     keywords: (l) => l.searchKwReplyPrefs,
     condition: SpotCondition.localHost,
+  ),
+  SettingsPageMeta(
+    SettingsPageId.customInstructions,
+    title: (l) => l.hubInstructions,
+    parent: SettingsPageId.personalization,
+    keywords: (l) => l.searchKwInstructions,
+    condition: SpotCondition.localHost,
+    androidOnly: true,
   ),
   SettingsPageMeta(
     SettingsPageId.agentPresets,

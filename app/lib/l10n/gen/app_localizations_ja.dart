@@ -8131,6 +8131,25 @@ class L10nJa extends L10n {
   }
 
   @override
+  String get companionContextRejected => 'エンジンが小屋の会話情報を受け付けませんでした。アプリとエンジンのバージョンの互換性を確認してください。';
+
+  @override
+  String get companionMemoryBindingFailed => 'チャットと端末の記憶の関連付けを確認できません。小屋に紐づくチャットを確認してください。';
+
+  @override
+  String get companionMemoryPrepareFailed => '会話に使う端末の記憶を準備できませんでした。メッセージは未送信です。';
+
+  @override
+  String get companionHistoryPrepareFailed => '小屋の会話履歴を同期できませんでした。メッセージは未送信です。';
+
+  @override
+  String get companionVoiceServiceUnavailable => 'システムの読み上げサービスを利用できません。後でもう一度試すか、システム設定で音声エンジンを確認してください。';
+
+  @override
+  String get companionVoiceLanguageUnavailable =>
+      '現在の音声エンジンには中国語の音声がありません。システム設定の「テキスト読み上げ」で音声をダウンロードするかエンジンを切り替えてください。';
+
+  @override
   String get companionPhoneConnectionReplaced => '別のスマートフォン接続がこのセッションを引き継ぎました。現在のコンパニオンセッションに戻ってから再試行してください。';
 
   @override
@@ -16211,6 +16230,81 @@ class L10nJa extends L10n {
 
   @override
   String get hostDetailsSshNetworkHint => 'SSHトンネル経由で接続しています。この接続ではLAN / P2Pの経路診断や遅延計測は利用できません。';
+
+  @override
+  String get hubInstructions => 'カスタム指示';
+
+  @override
+  String get hubInstructionsHint => '全体とワークスペースの AGENTS.md を編集し、結合した内容を確認します';
+
+  @override
+  String get hubInstructionsGlobal => '全体の指示';
+
+  @override
+  String get hubInstructionsGlobalHint => '「個人設定」と同じファイルを使用します。空のまま保存するとファイルが削除されます。';
+
+  @override
+  String get hubInstructionsWorkspace => 'ワークスペースの指示';
+
+  @override
+  String get hubInstructionsSelect => 'ワークスペースを選択';
+
+  @override
+  String get hubInstructionsGlobalOnly => '全体のみ';
+
+  @override
+  String get hubInstructionsOffline => 'ワークスペースの指示を編集したり結合結果を確認したりするには、ローカルエンジンに接続してください。';
+
+  @override
+  String get hubInstructionsLocalOnly => 'Android のローカルエンジンのみ対応';
+
+  @override
+  String get hubInstructionsTiming => '保存後、新しいチャットで確認してください。既存のチャットには以前の指示が残る場合があります。';
+
+  @override
+  String get hubInstructionsRaw => '原文のプレビュー';
+
+  @override
+  String get hubInstructionsRestore => '前回保存した内容に戻す';
+
+  @override
+  String get hubInstructionsMerged => '結合プレビュー';
+
+  @override
+  String get hubInstructionsPreviewHint => '新規チャットの既定のプリセットに従って下書きを結合した結果です。プレビューでは変更は保存されません。';
+
+  @override
+  String get hubInstructionsSources => '指示の出典';
+
+  @override
+  String get hubInstructionsOmitted => '省略';
+
+  @override
+  String get hubInstructionsTruncated => '一部省略';
+
+  @override
+  String get hubInstructionsFullText => '結合後の全文';
+
+  @override
+  String get hubInstructionsEmpty => '指示はありません';
+
+  @override
+  String get hubInstructionsConflict => 'ファイルが別の場所で変更されたため、下書きは保存されませんでした。残したい内容をコピーしてから再読み込みしてください。';
+
+  @override
+  String get hubInstructionsReload => '再読み込み';
+
+  @override
+  String get hubInstructionsUnsupported => '現在のエンジンまたは既定のプリセットはこの操作に対応していません。指示プラグインの設定を確認するか、ローカルエンジンを更新してください。';
+
+  @override
+  String get hubInstructionsTooLarge => '指示ファイルが大きすぎます';
+
+  @override
+  String get hubInstructionsUnavailable => '現在、指示ファイルにアクセスできません';
+
+  @override
+  String get hubInstructionsPreviewFailed => '結合プレビューを作成できませんでした';
 
   @override
   String get hubSessionDetails => 'チャット詳細';
@@ -27378,6 +27472,9 @@ class L10nJa extends L10n {
   String schemaDocumentationOption(int option) {
     return '選択肢 $option';
   }
+
+  @override
+  String get searchKwInstructions => 'AGENTS.md,全体の指示,ワークスペースの指示,指示のプレビュー,カスタムプロンプト';
 
   @override
   String get searchApiKey => 'APIキー';

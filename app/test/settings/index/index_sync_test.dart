@@ -9,6 +9,7 @@ import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/account_state.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/balance_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -238,7 +239,10 @@ void main() {
     await _check(
       tester,
       SettingsPageId.personalization,
-      () => _app(tester, const PersonalizationPage(), _running()),
+      () => _app(tester, const PersonalizationPage(), [
+        ..._running(),
+        operatingSystemProvider.overrideWithValue('android'),
+      ]),
       // Only with this phone's engine files at hand.
       absent: {'page:replyPrefs'},
     );

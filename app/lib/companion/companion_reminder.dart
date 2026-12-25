@@ -211,6 +211,45 @@ String? _reminderDate(String? word, MemoryRow source) {
   return date != null && date.toIso8601String().startsWith(word) ? word : null;
 }
 
+/// A model must not use an acknowledgement, bare clock or cancellation
+/// itself as the literal subject of a new reminder.
+bool companionReminderReplyOnly(String raw) {
+  final words = raw.trim().replaceFirst(RegExp(r'[。.!！]+$'), '');
+  // “分别叫我” assigns multiple times; only a standalone “别” negates the request.
+  return CompanionReminderFollowup.isConfirmation(words) ||
+      _reminderTime(words) != null ||
+      RegExp(r'^(?:算了|取消|撤销|撤回)|(?:不用|不要|(?<!分)别|不必)(?:再)?(?:叫我|喊我|提醒我|设闹钟)').hasMatch(words);
+}
+
+/// A second turn may fill a blank, not replace an agreed date or time.
+/// Resolve "tomorrow" on the line which actually said it, even over midnight.
+({String? date, String? time, String? zone})? companionReminderFollowupTime(
+  CompanionReminderFollowup followup,
+  MemoryRow answer,
+) {
+  final original = followup.request;
+  final first = _reminderTime(followup.when);
+  final supplement = followup.supplement;
+  final extra = _reminderTime(supplement ?? '');
+  if (first == null || extra == null || original['zone_id'] != answer['zone_id']) return null;
+  var time = extra.time;
+  if (supplement != null && first.time == null && extra.date == null && first.date != null) {
+    // “明天下午” + “三点” must not turn into 03:00.
+    time = _reminderTime('${followup.when}$supplement')?.time;
+    if (time == null) return null;
+  }
+  final date = _reminderDate(first.date, original);
+  final addedDate = _reminderDate(extra.date, answer);
+  if ((first.date != null && date == null) ||
+      (extra.date != null && addedDate == null) ||
+      (followup.echoedDay != null && (date ?? addedDate)?.substring(5) != followup.echoedDay) ||
+      (date != null && addedDate != null && date != addedDate) ||
+      (first.time != null && extra.time != null && first.time != extra.time)) {
+    return null;
+  }
+  return (date: date ?? addedDate, time: first.time ?? time, zone: original['zone_id'] as String?);
+}
+
 /// The phone stores the contract first. Only the private native executor may
 /// register/cancel an alarm and write its receipt; a wake acknowledgement is
 /// never a receipt for the action itself.

@@ -61,6 +61,22 @@ ProviderContainer _container(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
 
 void main() {
+  test('custom instructions are discoverable only on Android', () {
+    bool found({bool android = true, bool desktop = false}) => searchSettings(
+      'AGENTS.md',
+      spots: SettingsIndex.spots,
+      features: featureSections,
+      zh: _zh,
+      en: _en,
+      androidFeatures: android,
+      desktop: desktop,
+    ).any((hit) => hit.spot?.opens == SettingsPageId.customInstructions);
+
+    expect(found(), isTrue);
+    expect(found(android: false), isFalse);
+    expect(found(desktop: true), isFalse);
+  });
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('matching', () {

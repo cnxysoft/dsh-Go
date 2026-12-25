@@ -8113,6 +8113,24 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get companionContextRejected => '引擎未接受这次小屋的对话资料，请检查应用和引擎版本是否匹配。';
+
+  @override
+  String get companionMemoryBindingFailed => '当前会话和手机记忆的绑定未能确认，请检查小屋绑定的会话。';
+
+  @override
+  String get companionMemoryPrepareFailed => '没能准备好这次对话的手机记忆，消息还没发出。';
+
+  @override
+  String get companionHistoryPrepareFailed => '没能同步小屋的历史记录，消息还没发出。';
+
+  @override
+  String get companionVoiceServiceUnavailable => '暂时无法使用系统的文字转语音服务。请稍后重试，或到系统设置里检查语音引擎。';
+
+  @override
+  String get companionVoiceLanguageUnavailable => '当前语音引擎没有可用的中文语音。请到系统设置里的「文字转语音」下载中文语音或切换引擎。';
+
+  @override
   String get companionPhoneConnectionReplaced => '另一个手机连接接手了这个会话，请回到当前伙伴会话再试。';
 
   @override
@@ -16168,6 +16186,81 @@ class L10nZh extends L10n {
 
   @override
   String get hostDetailsSshNetworkHint => '通过 SSH 隧道连接。此连接不提供 LAN / P2P 路径检测或延迟测量。';
+
+  @override
+  String get hubInstructions => '自定义指令';
+
+  @override
+  String get hubInstructionsHint => '编辑全局和工作区的 AGENTS.md，预览合并结果';
+
+  @override
+  String get hubInstructionsGlobal => '全局指令';
+
+  @override
+  String get hubInstructionsGlobalHint => '与「个人偏好」共用同一文件。清空并保存会删除这个文件。';
+
+  @override
+  String get hubInstructionsWorkspace => '工作区指令';
+
+  @override
+  String get hubInstructionsSelect => '选择工作区';
+
+  @override
+  String get hubInstructionsGlobalOnly => '仅全局';
+
+  @override
+  String get hubInstructionsOffline => '连接本机引擎后，才能编辑工作区指令和预览合并结果。';
+
+  @override
+  String get hubInstructionsLocalOnly => '仅支持 Android 本机引擎';
+
+  @override
+  String get hubInstructionsTiming => '保存后请新建对话验证，已有对话可能仍使用原来的指令。';
+
+  @override
+  String get hubInstructionsRaw => '原文预览';
+
+  @override
+  String get hubInstructionsRestore => '恢复上次保存';
+
+  @override
+  String get hubInstructionsMerged => '合并预览';
+
+  @override
+  String get hubInstructionsPreviewHint => '以下是本机引擎按新会话默认预设合并的指令，包含未保存的草稿。预览不会保存更改。';
+
+  @override
+  String get hubInstructionsSources => '指令来源';
+
+  @override
+  String get hubInstructionsOmitted => '已省略';
+
+  @override
+  String get hubInstructionsTruncated => '已截断';
+
+  @override
+  String get hubInstructionsFullText => '合并全文';
+
+  @override
+  String get hubInstructionsEmpty => '暂无指令';
+
+  @override
+  String get hubInstructionsConflict => '文件已在别处更改，草稿未保存。请先复制要保留的内容，再重新读取。';
+
+  @override
+  String get hubInstructionsReload => '重新读取';
+
+  @override
+  String get hubInstructionsUnsupported => '当前引擎或默认预设不支持此操作。请检查预设是否启用指令插件，或更新本机引擎。';
+
+  @override
+  String get hubInstructionsTooLarge => '指令文件过大';
+
+  @override
+  String get hubInstructionsUnavailable => '当前无法访问指令文件';
+
+  @override
+  String get hubInstructionsPreviewFailed => '没能生成合并预览';
 
   @override
   String get hubSessionDetails => '对话详情';
@@ -27275,6 +27368,9 @@ class L10nZh extends L10n {
   String schemaDocumentationOption(int option) {
     return '选项 $option';
   }
+
+  @override
+  String get searchKwInstructions => 'AGENTS.md,全局指令,工作区指令,指令预览,自定义提示词';
 
   @override
   String get searchApiKey => 'API Key';

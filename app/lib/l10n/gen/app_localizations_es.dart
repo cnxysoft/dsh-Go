@@ -8627,6 +8627,30 @@ class L10nEs extends L10n {
   }
 
   @override
+  String get companionContextRejected =>
+      'El motor rechazó el contexto de la conversación de la casa. Comprueba que las versiones de la app y del motor sean compatibles.';
+
+  @override
+  String get companionMemoryBindingFailed =>
+      'No se pudo confirmar el vínculo entre el chat y la memoria del teléfono. Comprueba el chat vinculado a la casa.';
+
+  @override
+  String get companionMemoryPrepareFailed =>
+      'No se pudo preparar la memoria del teléfono para esta conversación. No se ha enviado el mensaje.';
+
+  @override
+  String get companionHistoryPrepareFailed =>
+      'No se pudo sincronizar el historial de la casa. No se ha enviado el mensaje.';
+
+  @override
+  String get companionVoiceServiceUnavailable =>
+      'El servicio de síntesis de voz del sistema no está disponible. Vuelve a intentarlo más tarde o revisa el motor de voz en los ajustes del sistema.';
+
+  @override
+  String get companionVoiceLanguageUnavailable =>
+      'Este motor no tiene voces en chino disponibles. Descarga una o cambia de motor en los ajustes de síntesis de voz del sistema.';
+
+  @override
   String get companionPhoneConnectionReplaced =>
       'Otra conexión de teléfono tomó esta sesión. Vuelve al chat actual del compañero e inténtalo de nuevo.';
 
@@ -17118,6 +17142,88 @@ class L10nEs extends L10n {
   @override
   String get hostDetailsSshNetworkHint =>
       'Usa un túnel SSH. Esta conexión no ofrece inspección de ruta LAN / P2P ni medición de latencia.';
+
+  @override
+  String get hubInstructions => 'Instrucciones personalizadas';
+
+  @override
+  String get hubInstructionsHint =>
+      'Edita los archivos AGENTS.md globales y del espacio de trabajo y consulta el resultado combinado';
+
+  @override
+  String get hubInstructionsGlobal => 'Instrucciones globales';
+
+  @override
+  String get hubInstructionsGlobalHint =>
+      'Usan el mismo archivo que las preferencias personales. Si lo guardas vacío, se eliminará.';
+
+  @override
+  String get hubInstructionsWorkspace => 'Instrucciones del espacio de trabajo';
+
+  @override
+  String get hubInstructionsSelect => 'Elegir espacio de trabajo';
+
+  @override
+  String get hubInstructionsGlobalOnly => 'Solo globales';
+
+  @override
+  String get hubInstructionsOffline =>
+      'Conecta el motor local para editar las instrucciones del espacio de trabajo y ver el resultado combinado.';
+
+  @override
+  String get hubInstructionsLocalOnly => 'Solo disponible con el motor local de Android';
+
+  @override
+  String get hubInstructionsTiming =>
+      'Tras guardar, abre un chat nuevo para comprobar el resultado. Los chats anteriores podrían seguir usando las instrucciones antiguas.';
+
+  @override
+  String get hubInstructionsRaw => 'Ver texto original';
+
+  @override
+  String get hubInstructionsRestore => 'Restaurar la última versión guardada';
+
+  @override
+  String get hubInstructionsMerged => 'Vista combinada';
+
+  @override
+  String get hubInstructionsPreviewHint =>
+      'Se incluyen los borradores según el ajuste predeterminado del motor local para nuevos chats. La vista previa no guarda los cambios.';
+
+  @override
+  String get hubInstructionsSources => 'Origen de las instrucciones';
+
+  @override
+  String get hubInstructionsOmitted => 'Omitidas';
+
+  @override
+  String get hubInstructionsTruncated => 'Recortadas';
+
+  @override
+  String get hubInstructionsFullText => 'Texto combinado';
+
+  @override
+  String get hubInstructionsEmpty => 'Aún no hay instrucciones';
+
+  @override
+  String get hubInstructionsConflict =>
+      'El archivo cambió en otro lugar. No se guardó el borrador. Copia lo que quieras conservar antes de volver a cargarlo.';
+
+  @override
+  String get hubInstructionsReload => 'Volver a cargar';
+
+  @override
+  String get hubInstructionsUnsupported =>
+      'El motor o el ajuste predeterminado no admite esta operación. Comprueba el complemento de instrucciones o actualiza el motor local.';
+
+  @override
+  String get hubInstructionsTooLarge => 'El archivo de instrucciones es demasiado grande';
+
+  @override
+  String get hubInstructionsUnavailable => 'Ahora no se puede acceder al archivo de instrucciones';
+
+  @override
+  String get hubInstructionsPreviewFailed => 'No se pudo generar la vista combinada';
 
   @override
   String get hubSessionDetails => 'Detalles del chat';
@@ -28937,6 +29043,10 @@ class L10nEs extends L10n {
   String schemaDocumentationOption(int option) {
     return 'Opción $option';
   }
+
+  @override
+  String get searchKwInstructions =>
+      'AGENTS.md,instrucciones globales,instrucciones del espacio de trabajo,vista previa,instrucciones personalizadas';
 
   @override
   String get searchApiKey => 'Clave API';

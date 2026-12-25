@@ -8526,6 +8526,29 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get companionContextRejected =>
+      'The engine didn’t accept the room’s conversation context. Check that the app and engine versions are compatible.';
+
+  @override
+  String get companionMemoryBindingFailed =>
+      'Couldn’t verify the link between this chat and the phone’s memory. Check the chat linked to the room.';
+
+  @override
+  String get companionMemoryPrepareFailed =>
+      'Couldn’t prepare phone memory for this conversation. Your message hasn’t been sent.';
+
+  @override
+  String get companionHistoryPrepareFailed => 'Couldn’t sync the room’s chat history. Your message hasn’t been sent.';
+
+  @override
+  String get companionVoiceServiceUnavailable =>
+      'The system text-to-speech service is unavailable. Try again later or check the speech engine in system settings.';
+
+  @override
+  String get companionVoiceLanguageUnavailable =>
+      'This speech engine has no Chinese voice available. Download one or switch engines under Text-to-speech in system settings.';
+
+  @override
   String get companionPhoneConnectionReplaced =>
       'Another phone connection took over. Return to the current companion chat and retry.';
 
@@ -16916,6 +16939,87 @@ class L10nEn extends L10n {
   @override
   String get hostDetailsSshNetworkHint =>
       'Uses an SSH tunnel. LAN / P2P route inspection and latency measurements are not available for this connection.';
+
+  @override
+  String get hubInstructions => 'Custom instructions';
+
+  @override
+  String get hubInstructionsHint => 'Edit global and workspace AGENTS.md files and preview the combined instructions';
+
+  @override
+  String get hubInstructionsGlobal => 'Global instructions';
+
+  @override
+  String get hubInstructionsGlobalHint =>
+      'Shares a file with Personal preferences. Saving an empty field deletes that file.';
+
+  @override
+  String get hubInstructionsWorkspace => 'Workspace instructions';
+
+  @override
+  String get hubInstructionsSelect => 'Choose a workspace';
+
+  @override
+  String get hubInstructionsGlobalOnly => 'Global only';
+
+  @override
+  String get hubInstructionsOffline =>
+      'Connect to the local engine to edit workspace instructions and preview the combined result.';
+
+  @override
+  String get hubInstructionsLocalOnly => 'Available only with the local Android engine';
+
+  @override
+  String get hubInstructionsTiming =>
+      'Start a new chat after saving to check the result. Existing chats may still use earlier instructions.';
+
+  @override
+  String get hubInstructionsRaw => 'Preview source';
+
+  @override
+  String get hubInstructionsRestore => 'Restore last saved version';
+
+  @override
+  String get hubInstructionsMerged => 'Combined preview';
+
+  @override
+  String get hubInstructionsPreviewHint =>
+      'These instructions include your drafts and use the local engine’s default preset for new chats. Previewing does not save changes.';
+
+  @override
+  String get hubInstructionsSources => 'Instruction sources';
+
+  @override
+  String get hubInstructionsOmitted => 'Omitted';
+
+  @override
+  String get hubInstructionsTruncated => 'Truncated';
+
+  @override
+  String get hubInstructionsFullText => 'Combined text';
+
+  @override
+  String get hubInstructionsEmpty => 'No instructions yet';
+
+  @override
+  String get hubInstructionsConflict =>
+      'The file changed elsewhere. Your draft was not saved. Copy anything you want to keep before reloading.';
+
+  @override
+  String get hubInstructionsReload => 'Reload';
+
+  @override
+  String get hubInstructionsUnsupported =>
+      'The engine or default preset does not support this action. Check the preset’s instructions plugin or update the local engine.';
+
+  @override
+  String get hubInstructionsTooLarge => 'Instruction file too large';
+
+  @override
+  String get hubInstructionsUnavailable => 'Can’t access the instruction file right now';
+
+  @override
+  String get hubInstructionsPreviewFailed => 'Couldn’t generate the combined preview';
 
   @override
   String get hubSessionDetails => 'Chat details';
@@ -28583,6 +28687,10 @@ class L10nEn extends L10n {
   String schemaDocumentationOption(int option) {
     return 'Option $option';
   }
+
+  @override
+  String get searchKwInstructions =>
+      'AGENTS.md,global instructions,workspace instructions,instruction preview,custom prompt';
 
   @override
   String get searchApiKey => 'API Key';

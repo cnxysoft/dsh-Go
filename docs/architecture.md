@@ -206,6 +206,8 @@ OpenAI 官方登录（`openai-siwc`）由 `app/assets/engine/auth/siwc/provider.
 
 ## 3. 按功能找文件 & 改法速查矩阵
 
+**Android 本机自定义指令**：`app/lib/ui/settings/instructions_page.dart` / `instructions_preview.dart` → `packages/dsh_client/lib/src/instructions_api.dart` → `runtime/bridge/dsh-go-bridge/lib/instructions.js`。全局编辑复用 `app/lib/share_code/guest_fs.dart` 的个人偏好文件，`GuestSetup.kt` 另管带标记的环境说明；工作区只按已登记 ID 解析，预览使用引擎指令插件。参见[指令桥契约](design/bridge-contract.md#android-本机工作区指令)。验证：`app/test/settings/instructions_page_test.dart`、`packages/dsh_client/test/instructions_api_test.dart`、`runtime/tests/bridge-instructions.test.mjs`（设置 `DSH_PREFIX` 指向已打补丁的引擎）。
+
 | 功能垂线 | UI 入口 | State / 核心逻辑 | Client / Bridge / 原生 / 云端 | 关键契约 / 生成脚本 | 最小验证命令 |
 |---|---|---|---|---|---|
 | **外壳、三模式与深链** | `app/lib/ui/shell/root_gate.dart`、`app/lib/ui/shell/home_shell.dart`、`app/lib/ui/modes/mode_switch.dart`、`app/lib/ui/features/feature_catalog.dart`、`app/lib/ui/settings/slim_mode_section.dart`、`app/lib/ui/onboarding/slim_step.dart` | `app/lib/main.dart`、`app/lib/app.dart`、`app/lib/state/app_mode_state.dart`、`app/lib/state/ui_mode_state.dart`、`app/lib/state/slim_mode_state.dart`、`app/lib/links/page_links.dart`、`app/lib/ui_config/` | `dsh/app`、`dsh/links`、`dsh/shortcuts` | 新页用 `AppPage`；守 `app/test/arch/import_direction_test.dart` 与 `app/test/ui_config/schema_sync_test.dart` | `(cd app && flutter test test/arch/ test/ui_config/schema_sync_test.dart)` |

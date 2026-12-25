@@ -20,7 +20,7 @@ whenToUse: The user wants to add something of their own to the dsh-go phone app 
 | Harness Web UI / 桌面端插件、装饰、槽位、页面，以及 MCP 等引擎扩展 | 官方 `cordis-plugin-development` | 工作区建包 + `plugin_manager` → `install_bundle` |
 | Agent 预设、Cordis 组合 | 官方组合类技能 | 官方流程 |
 
-- 用户没点名界面载体时：在本 App 里默认目标是 dsh-go 手机原生界面（`AGENTS.md` 也这么写）；但如果用户明确要网页版 / 桌面端，就按官方技能走。
+- 用户没点名界面载体时，在本 App 里默认目标是 dsh-go 手机原生界面；如果用户明确要网页版 / 桌面端，就按官方技能走。
 - 本技能把原生插件放在 `$DSH_HOME/dsh-go/plugins/` 下，保留模板的 `dsh.bundle.patch` 和包内 `cordis.patch.yml`，用 `dsh plugin --profile web add` 安装；不要手写 profile 的 package.json / cordis.patch.yml。网页插件按官方技能在工作区建包并走 `install_bundle`；不要混用这两种开发流程的目录和安装方式。
 - 同一个「加个按钮」两边都能做时：在 dsh-go 里先做原生版本；用户还要网页版，再让官方技能另做一份。
 

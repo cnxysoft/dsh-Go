@@ -288,6 +288,25 @@ test('phone v3 keeps layer order, long impression and notice provenance, with pr
   assert.deepEqual(f.service.forRequest(a, original).messages, original.messages);
 });
 
+test('v3 accepts a character’s social visit only as a labelled our_story card on this request', () => {
+  const f = fixture(), a = f.agent();
+  const visit = { id: '11111111-1111-4111-8111-111111111111', kind: 'episode', layer: 'card', collection: 'our_story',
+    text: '邻居送我一枚贝壳', source: { kind: 'social_visit' } };
+  const selection = item => JSON.stringify({ type: 'companion_memory', version: 3, scope: 'real', items: [item] });
+  const input = item => body('s', 'r', { phoneMemory: phone({ block: selection(item) }) });
+  for (const change of [
+    { collection: 'about_you' }, { collection: 'recent' }, { source: noticeSource },
+    { source: { kind: 'social_visit', extra: true } }, { source: { kind: 'unknown' } },
+  ]) fail(() => validatePromptContext(input({ ...visit, ...change })), 'invalid-request');
+  const seeded = f.agent('seeded', [{ type: 'session/end-seed' }]);
+  seeded.session.header.isSeeded = true;
+  fail(() => f.service.prepare(seeded, { ...input(visit), sessionId: seeded.id }), 'memory-context-stale');
+  const output = claim(f, a, input(visit));
+  assert.equal(output.messages[0].content.at(-1).text, selection(visit));
+  assert.equal(f.service.render(a), '');
+  assert.equal(f.service.forRequest(a, request('s', [human('other')])).messages[0].content.length, 1);
+});
+
 test('query sessions can attach request-only phone clock and notice without acquiring the phone archive', () => {
   const f = fixture(), a = f.agent();
   const input = body('s', 'r', { deviceContext: device }); delete input.phoneMemory;

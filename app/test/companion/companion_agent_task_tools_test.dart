@@ -173,18 +173,12 @@ class _Archive {
       zoneId: 'Asia/Shanghai',
       offsetSeconds: 28800,
     );
-    memoryTools = CompanionAgentMemoryTools(
-      memory: memory,
-      source: source,
-      isCurrent: () => current,
-      forgottenNotice: '已忘记。',
-      onCommitted: ({required memory, required sourceId, required beforeRevision, required revision}) {},
-    );
+    memoryTools = _turn();
   }
   final Directory root;
   late final CompanionMemoryOwner memory;
-  late final MemoryRow source;
-  late final CompanionAgentMemoryTools memoryTools;
+  late MemoryRow source;
+  late CompanionAgentMemoryTools memoryTools;
   final _Ui ui = _Ui();
   final reminders = const CompanionReminders();
   final maps = const CompanionMaps();
@@ -193,7 +187,25 @@ class _Archive {
   int sequence = 0;
   final tools = <CompanionAgentTaskTools>[];
   String nextId() => '00000000-0000-4000-8000-${(++sequence).toString().padLeft(12, '0')}';
-  CompanionAgentTaskTools bind({String mode = 'full', CompanionAgentTaskHost? host, http.Client Function()? client}) {
+  CompanionAgentMemoryTools _turn() => CompanionAgentMemoryTools(
+    memory: memory,
+    source: source,
+    isCurrent: () => current,
+    forgottenNotice: '已忘记。',
+    onCommitted: ({required memory, required sourceId, required beforeRevision, required revision}) {},
+  );
+
+  CompanionAgentTaskTools bind({
+    String mode = 'full',
+    CompanionAgentTaskHost? host,
+    http.Client Function()? client,
+    MemoryRow? next,
+  }) {
+    if (next != null) {
+      memoryTools.close();
+      source = next;
+      memoryTools = _turn();
+    }
     final bound = CompanionAgentTaskTools(
       memoryTools: memoryTools,
       source: source,
@@ -405,6 +417,188 @@ void main() {
       }
     },
   );
+
+  group('reminder confirmation', () {
+    const request = 'user::original';
+    const reply = 'reply:$request:question';
+    const answer = 'user::followup';
+    const wakeUp = '明天凌晨三点半记得叫我起床';
+    const question = '明天凌晨三点半叫你起床，对吗？';
+    const timeCheck = '这个提醒我能帮你设，就是时间得再确认一下。你说的是明天，也就是 12 月 26 日，凌晨三点半，对吗？';
+    const create = CompanionAgentToolCall(
+      id: 'create',
+      name: 'reminder',
+      input: {
+        'operation': 'create',
+        'text': '起床',
+        'localDate': '2026-12-26',
+        'localTime': '03:30',
+        'zoneId': 'Asia/Shanghai',
+      },
+    );
+
+    MemoryRow line(String id, String text, {int minutes = 0}) => archive.memory.store.submitMessage(
+      id: id,
+      sessionId: archive.memory.store.lightSessionId,
+      role: id == reply ? 'assistant' : 'user',
+      text: text,
+      saidAtUtc: DateTime.utc(2026, 12, 25, 15, 59 + minutes).millisecondsSinceEpoch,
+      offsetMinutes: 480,
+      zoneId: 'Asia/Shanghai',
+      offsetSeconds: 28800,
+    );
+
+    CompanionAgentTaskTools exchange({
+      String original = wakeUp,
+      String ask = question,
+      String response = '对喔',
+      String mode = 'full',
+    }) {
+      line(request, original);
+      line(reply, ask);
+      return archive.bind(next: line(answer, response, minutes: 2), mode: mode);
+    }
+
+    for (final mode in ['light', 'full']) {
+      test('$mode immediate oral yes keeps the original local date across midnight and one wake', () async {
+        final tools = exchange(mode: mode, ask: timeCheck);
+        final literal = mode == 'light' ? '起床' : '叫我起床';
+        final call = CompanionAgentToolCall(
+          id: create.id,
+          name: create.name,
+          input: {...create.input, 'text': literal},
+        );
+        final accepted = await tools.execute(call);
+        expect(_body(accepted)['accepted'], isTrue);
+        final saved = archive.memory.store.tasks().single;
+        expect(saved['source_message_id'], request);
+        expect(saved['command_message_id'], answer);
+        expect(saved['reminder_text'], literal);
+        expect(saved['epoch_ms'], DateTime.utc(2026, 12, 25, 19, 30).millisecondsSinceEpoch);
+        expect(_body(await tools.execute(call))['replayed'], isTrue);
+        final duplicate = await tools.execute(
+          CompanionAgentToolCall(id: 'retry-new-id', name: create.name, input: create.input),
+        );
+        expect(_body(duplicate)['code'], 'task.reminder_already_requested');
+        expect(duplicate.content, contains('task_status'));
+        expect(archive.memory.store.tasks(), hasLength(1));
+        expect(nativeCalls.where((call) => call.method == 'wake'), hasLength(1));
+      });
+    }
+
+    test('a contradictory calendar day in the confirmation cannot replace the original date', () async {
+      final tools = exchange(ask: timeCheck.replaceFirst('26 日', '27 日'));
+      final rejected = await tools.execute(create);
+      expect(_body(rejected)['code'], 'reminder_needs_clarification');
+      expect(rejected.content, isNot(contains('起床')));
+      expect(archive.memory.store.tasks(), isEmpty);
+      expect(nativeCalls.where((call) => call.method == 'resolve'), isEmpty);
+    });
+
+    test('a time-only answer fills the missing detail even after midnight', () async {
+      final tools = exchange(original: '明天提醒我起床。', ask: '几点提醒你起床？', response: '凌晨三点半。');
+      final result = await tools.execute(create);
+      expect(_body(result)['accepted'], isTrue);
+      expect(archive.memory.store.tasks().single['local_date'], '2026-12-26');
+    });
+
+    test('a bare time keeps the day period in the request and never takes it from the model', () async {
+      final tools = exchange(original: '明天下午提醒我起床。', ask: '几点？', response: '就三点半吧。');
+      final result = await tools.execute(
+        const CompanionAgentToolCall(id: 'clock', name: 'reminder', input: {'operation': 'create', 'text': '起床'}),
+      );
+      expect(_body(result)['accepted'], isTrue);
+      expect(archive.memory.store.tasks().single['local_time'], '15:30');
+    });
+
+    test('two explicit direct reminders with one literal subject keep independent ordinals', () async {
+      final tools = archive.bind(next: line(request, '明天凌晨三点半和四点分别叫我起床'));
+      expect(_body(await tools.execute(create))['accepted'], isTrue);
+      final second = await tools.execute(
+        CompanionAgentToolCall(id: 'second-create', name: create.name, input: {...create.input, 'localTime': '04:00'}),
+      );
+      expect(_body(second)['accepted'], isTrue);
+      expect(archive.memory.store.tasks().map((task) => task['local_time']), unorderedEquals(['03:30', '04:00']));
+      expect(nativeCalls.where((call) => call.method == 'wake'), hasLength(2));
+    });
+
+    test('an incomplete request stays waiting; read and amend it rather than creating again', () async {
+      final first = archive.bind(next: line(request, '明天提醒我起床'));
+      final waiting = await first.execute(
+        const CompanionAgentToolCall(
+          id: 'waiting',
+          name: 'reminder',
+          input: {'operation': 'create', 'text': '起床', 'localDate': '2026-12-26'},
+        ),
+      );
+      final task = _body(waiting)['task']! as Map;
+      expect(task['wait_reason'], 'time_missing');
+      expect(nativeCalls.where((call) => call.method == 'wake'), isEmpty);
+      line(reply, '几点提醒你起床？');
+      final second = archive.bind(next: line(answer, '凌晨三点半', minutes: 2));
+      expect(_body(await second.execute(create))['code'], 'task.reminder_already_requested');
+      await second.execute(CompanionAgentToolCall(id: 'read', name: 'task_status', input: {'taskId': task['task_id']}));
+      final amended = await second.execute(
+        CompanionAgentToolCall(
+          id: 'amend',
+          name: 'reminder',
+          input: {'operation': 'amend', 'taskId': task['task_id'], 'expectedTaskRev': 1, 'localTime': '03:30'},
+        ),
+      );
+      expect(_body(amended)['accepted'], isTrue);
+      final updated = archive.memory.store.tasks().single;
+      expect(updated['task_rev'], 2);
+      expect(updated['reminder_text'], '起床');
+      expect(nativeCalls.where((call) => call.method == 'wake'), hasLength(1));
+    });
+
+    for (final (original, ask, response) in [
+      (wakeUp, question, '算了，取消吧。'),
+      (wakeUp, question, '不用叫我起床了。'),
+      (wakeUp, question, '明天凌晨三点半别叫我起床。'),
+      (wakeUp, question, '别再叫我起床了。'),
+      (wakeUp, question, '好的，聊点别的吧'),
+      (wakeUp, '要不要一起看电影？', '对喔'),
+      (wakeUp, '起床以后吃什么？', '对喔'),
+      (wakeUp, '需要提醒你喝水吗？', '对喔'),
+      (wakeUp, '取消叫你起床的提醒吗？', '对喔'),
+      ('明早我要起床', question, '好的'),
+      ('明天凌晨三点半不要叫我起床', question, '对喔'),
+      ('明天凌晨三点半叫我起床；四点提醒我喝水', question, '对喔'),
+      ('明天凌晨三点半记得叫我洗漱', question, '对喔'),
+    ]) {
+      test('no reminder for $original / $ask / $response', () async {
+        final tools = exchange(original: original, ask: ask, response: response);
+        final result = await tools.execute(create);
+        expect(_body(result)['code'], 'reminder_text_not_grounded');
+        expect(result.content, isNot(contains('起床')));
+        expect(result.content, isNot(contains(response)));
+        expect(archive.memory.store.tasks(), isEmpty);
+        expect(nativeCalls.where((call) => call.method == 'wake'), isEmpty);
+      });
+    }
+
+    test('field errors do not echo content or authorize a rollover, a new clock or an invented zone', () async {
+      final tools = exchange();
+      for (final (field, value, code) in [
+        ('text', '不存在的原文', 'reminder_text_not_grounded'),
+        ('localDate', '2026-12-27', 'reminder_date_mismatch'),
+        ('localDate', '2026-02-30', 'invalid_date'),
+        ('localTime', '03:31', 'reminder_time_mismatch'),
+        ('localTime', '27:00', 'invalid_time'),
+        ('zoneId', 'America/New_York', 'reminder_zone_mismatch'),
+      ]) {
+        final result = await tools.execute(
+          CompanionAgentToolCall(id: code, name: create.name, input: {...create.input, field: value}),
+        );
+        expect(_body(result)['code'], code);
+        expect(result.content, isNot(contains(value)));
+        expect(result.content, isNot(contains('起床')));
+      }
+      expect(archive.memory.store.tasks(), isEmpty);
+      expect(nativeCalls.where((call) => call.method == 'resolve'), isEmpty);
+    });
+  });
 
   test('a reminder wording amendment preserves its selected repeated-time occurrence', () async {
     messenger.setMockMethodCallHandler(reminderChannel, (call) async {

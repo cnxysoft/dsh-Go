@@ -119,8 +119,11 @@ class CompanionSessionTools {
           }
         }
       }
-      if (response.statusCode != 200 || response.contentType != 'application/x-ndjson') {
-        throw DshProtocolException('Companion device stream returned HTTP ${response.statusCode}');
+      if (response.statusCode != 200) {
+        throw DshHttpException(response.statusCode, 'Companion device stream refused');
+      }
+      if (response.contentType != 'application/x-ndjson') {
+        throw const DshProtocolException('Unexpected companion device stream content type');
       }
       final ready = Completer<void>();
       unawaited(owner._listen(response, ready));

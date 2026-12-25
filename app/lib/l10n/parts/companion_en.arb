@@ -1,4 +1,10 @@
 {
+  "companionContextRejected": "The engine didn’t accept the room’s conversation context. Check that the app and engine versions are compatible.",
+  "companionMemoryBindingFailed": "Couldn’t verify the link between this chat and the phone’s memory. Check the chat linked to the room.",
+  "companionMemoryPrepareFailed": "Couldn’t prepare phone memory for this conversation. Your message hasn’t been sent.",
+  "companionHistoryPrepareFailed": "Couldn’t sync the room’s chat history. Your message hasn’t been sent.",
+  "companionVoiceServiceUnavailable": "The system text-to-speech service is unavailable. Try again later or check the speech engine in system settings.",
+  "companionVoiceLanguageUnavailable": "This speech engine has no Chinese voice available. Download one or switch engines under Text-to-speech in system settings.",
   "companionPhoneConnectionReplaced": "Another phone connection took over. Return to the current companion chat and retry.",
   "@companionPhoneConnectionReplaced": {
     "description": "A newer callback owner replaced this pending phone connection."

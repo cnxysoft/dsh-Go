@@ -1,4 +1,5 @@
 {
+  "searchKwInstructions": "AGENTS.md,全体の指示,ワークスペースの指示,指示のプレビュー,カスタムプロンプト",
   "searchApiKey": "APIキー",
   "searchNeedsLocal": "ローカルエンジン接続時に利用可能",
   "searchNeedsPhoneControl": "スマホ操作をオンにすると利用可能",

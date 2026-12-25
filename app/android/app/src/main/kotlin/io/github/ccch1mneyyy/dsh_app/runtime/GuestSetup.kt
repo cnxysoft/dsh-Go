@@ -27,42 +27,36 @@ object GuestSetup {
     private const val MAX_LINKS = 40
 
     // l10n:keep agent prompt
-    private val AGENTS_MD = ("""
+    private val AGENTS_MD = """
         |<!-- dsh-app:managed — 删除这一行后，DSH App 不再覆盖本文件 -->
         |# 运行环境（DSH 手机版）
         |
-        |- 你运行在 Android 手机上的 Ubuntu 24.04 环境里（proot，免 Root）。这里没有可用的沙箱后端（bubblewrap / Landlock 都不可用），`workspace-write` 沙箱模式一定会被拒绝。
-""" +
-        // l10n:keep agent prompt
-        """        |- 需要执行 bash 命令时，直接用 `sandbox_permissions: "danger-full-access"` 申请运行，并用一句话写明理由；不要先试沙箱模式。
-        |- 工作目录以最新 runtime context 中的 `Current working directory` 为准，不要假设固定路径。{STORAGE_LINE}
-        |- 已预装 node / npm / pnpm、python3 / pip、git；npm 和 pnpm 默认用国内镜像 registry.npmmirror.com。缺别的工具可以 `apt-get update && apt-get install -y <包名>`（需要联网）。
-        |- 手机屏幕小：回复尽量简洁，代码块不要太宽；用用户使用的语言回答。
+        |- Android 上的 Ubuntu 24.04。{LAUNCH}
+        |- 最新运行时上下文的 `Current working directory` 字段记录当前工作目录。客体内的用户目录是 `/root`，DSH 数据目录是 `/root/.dsh`。
+        |- 预装 bash、git、node、npm、pnpm、python3 和 pip。npm 和 pnpm 的预设镜像是 `registry.npmmirror.com`。apt 从软件源下载软件包需要联网。
+        |- 没有可用的 bubblewrap 或 Landlock 后端时，`workspace-write` 命令沙箱不可用。
+        |- {STORAGE_LINE}
         |
         |## 界面与技能
         |
-        |- 这个 App 的对话界面是 Flutter 原生界面，不是 Harness Web Client。改 App 自己的样子用 dsh-go-ui（ui.json）；给 App 加胶囊、菜单项、状态条、原生面板、工具卡这类功能用 dsh-go-plugin；只有用户明确要做 Cordis 插件、或要改 Harness 网页版 / 桌面端时，才用官方 cordis-plugin-development 等技能。
-        |- 没点名界面载体时，手机上的默认目标是 dsh-go 原生界面；先确定载体再选技能，不要按加载顺序决定。
-        |- dsh-go 原生插件不是 Cordis bundle：目录在 `${'$'}DSH_HOME/dsh-go/plugins/`，安装用 `dsh plugin --profile web add`；官方技能里的「工作区建包 + plugin_manager install_bundle」只用于 Cordis 插件，两套不要混用。
-        |- 用户报障、排查问题、写 bug 反馈时加载 `dsh-go-support` 技能：它教你怎么读本机诊断、按症状定位、生成脱敏的 issue 草稿。
-        |""").trimMargin()
+        |- 本应用的聊天界面由 Flutter 渲染，不是 Harness Web Client。`dsh-go-ui` 介绍界面配置文件 `${'$'}DSH_HOME/dsh-go/ui.json`。
+        |- `dsh-go-plugin` 介绍原生插件。原生插件的开发目录是 `${'$'}DSH_HOME/dsh-go/plugins/`，安装方式与 Harness Web 的 Cordis bundle 不同。
+        |""".trimMargin()
 
     private val AGENTS_MD_EN = """
-        |<!-- dsh-app:managed — Remove this line to prevent DSH App from overwriting this file -->
+        |<!-- dsh-app:managed — DSH App stops updating this file if this line is removed -->
         |# Runtime environment (DSH mobile app)
         |
-        |- You are running in an Ubuntu 24.04 environment (proot, no root required) on an Android phone. There is no usable sandbox backend here (neither bubblewrap nor Landlock is available), and the `workspace-write` sandbox mode will always be rejected.
-        |- When you need to run a bash command, request execution directly with `sandbox_permissions: "danger-full-access"` and give a one-sentence reason; do not try sandbox mode first.
-        |- Use `Current working directory` from the latest runtime context; do not assume a fixed path. {STORAGE_LINE}
-        |- node / npm / pnpm, python3 / pip, and git are preinstalled; npm and pnpm use the Chinese mirror registry.npmmirror.com by default. If other tools are missing, you can use `apt-get update && apt-get install -y <package-name>` (requires network access).
-        |- Phone screens are small: keep replies as concise as possible and avoid overly wide code blocks; reply in the language the user uses.
+        |- Ubuntu 24.04 on Android. {LAUNCH}
+        |- The latest runtime context reports the current working directory in `Current working directory`. The guest home is `/root` and the guest DSH data directory is `/root/.dsh`.
+        |- Preinstalled tools include bash, git, node, npm, pnpm, python3 and pip. The preset npm and pnpm registry is `registry.npmmirror.com`. Downloading packages from apt repositories requires network access.
+        |- The `workspace-write` command sandbox is unavailable without a working bubblewrap or Landlock backend.
+        |- {STORAGE_LINE}
         |
         |## Interface and skills
         |
-        |- This App's chat interface is a native Flutter interface, not Harness Web Client. Use dsh-go-ui (ui.json) to change the App's appearance; use dsh-go-plugin to add features such as capsules, menu items, status bars, native panels, and tool cards. Use official skills such as cordis-plugin-development only when the user explicitly asks to create a Cordis plugin or change the Harness web or desktop interface.
-        |- If the user does not specify an interface, the default target on the phone is the dsh-go native interface. Identify the interface first, then choose a skill; do not choose based on loading order.
-        |- dsh-go native plugins are not Cordis bundles: their directory is `${'$'}DSH_HOME/dsh-go/plugins/`, and they are installed with `dsh plugin --profile web add`. The official skills' "create a package in the workspace + plugin_manager install_bundle" workflow is only for Cordis plugins; do not mix the two.
-        |- When the user reports an issue, when troubleshooting, or when writing a bug report, load the `dsh-go-support` skill: it explains how to read local diagnostics, investigate by symptom, and generate a redacted issue draft.
+        |- Flutter renders the app's chat interface, not Harness Web Client. `dsh-go-ui` documents the interface configuration file `${'$'}DSH_HOME/dsh-go/ui.json`.
+        |- `dsh-go-plugin` covers native plugins. The development directory is `${'$'}DSH_HOME/dsh-go/plugins/`. Installation differs from that of Cordis bundles for Harness Web.
         |""".trimMargin()
 
     /**
@@ -116,32 +110,19 @@ object GuestSetup {
         |
         |## 本机诊断
         |
-        |- 用户报障（卡顿、发热、连不上、更新失败、闪退、插件不生效、手机操控失败）时，读取可用诊断：用户刚主动发布时优先读同目录的 `diagnostics-manual.md`，否则先读自动快照 `{PATH}`。核对报告时间、版本和设备，再分析引擎状态、连接方式、性能与有限日志；有一份可用就不要因另一份缺失反复要求刷新，读取前不用另问。
-        |- 用户点过「让 AI 看诊断」后，同目录的 `diagnostics-manual.md` 保留最近一次手动报告（可能含本次同意采集的输入法证据）；存在时也读它并核对采集时间。后续自动快照不会覆盖它；下一次手动发布才替换，清除 App 内存证据不会撤回已发布文件。
-        |- 新版本提供 `mcp__phone__diagnostics` 时，报障后先自行刷新并按 summary/evidence/appErrors/voice/engine/failure 段读取，无需先读屏、开启手机操控或授予高权限。核对采集时间、refreshed 和错误码；不支持时读已有快照。工具不采系统输入法证据，不替用户外发报告。
-        |- 需要更多细节时，再让用户在 设置 → 诊断 里导出诊断包（zip）；它仍受日志数量和大小限制。数据不足就直说，不要凭猜测下结论。
-        |- 报告会尝试脱敏，但不能保证没有遗漏。外发前人工检查凭据、路径和设备信息，不把完整报告或秘密原样贴到聊天或 issue 里。
-        |- 完整的排查流程（症状清单、issue 模板、隐私红线）在 `dsh-go-support` 技能里；用户报障时加载它再动手。
+        |- 自动快照路径：`{PATH}`。同目录的 `diagnostics-manual.md` 保存用户最近一次手动发布的报告，可能包含用户同意采集的输入法证据。后续自动快照不会覆盖它，清除 App 内存证据不会撤回已发布文件。
+        |- `mcp__phone__diagnostics` 可用时支持刷新和分段读取自动报告（summary、evidence、appErrors、voice、engine、failure），不依赖手机操控开关，不采集系统输入法证据，也不外发报告。
+        |- `dsh-go-support` 介绍本机诊断。日志数量和大小有限，脱敏后的报告仍可能包含凭据、路径和设备信息。
         |""".trimMargin()
 
     private val DIAGNOSTICS_SECTION_EN = """
         |
         |## Local diagnostics
         |
-        |- When the user reports a problem (slowdowns, overheating, connection failures, failed updates, crashes, plugins not working, or phone-control failures), read the available diagnostics: if the user has just chosen to publish a report, prefer `diagnostics-manual.md` in the same directory; otherwise, read the automatic snapshot at `{PATH}` first. Check the report time, version, and device, then analyze engine status, connection mode, performance, and the limited logs. If one report is available, do not repeatedly request a refresh just because the other is missing; there is no need to ask separately before reading.
-        |- After the user taps "Let the AI read diagnostics", `diagnostics-manual.md` in the same directory keeps the most recent manual report (which may include input-method evidence the user consented to collect this time). If it exists, also read it and check its collection time. Later automatic snapshots do not overwrite it; only the next manual publication replaces it. Clearing the App's in-memory evidence does not retract files that have already been published.
-        |- When a newer version provides `mcp__phone__diagnostics`, refresh the diagnostics yourself after a problem is reported, then read the summary/evidence/appErrors/voice/engine/failure sections, without first reading the screen, enabling phone control, or obtaining elevated permissions. Check the collection time, refreshed, and error codes; if the tool is not supported, read the existing snapshots. The tool does not collect system input-method evidence or send reports externally on the user's behalf.
-        |- If more detail is needed, ask the user to export a diagnostic bundle (zip) from Settings → Diagnostics; it is still subject to limits on log count and size. Say explicitly when the data is insufficient; do not draw conclusions from guesses.
-        |- Reports attempt to redact sensitive data, but omissions are still possible. Before sharing externally, have a person check credentials, paths, and device information; do not paste complete reports or secrets verbatim into chat or issues.
-        |- The complete troubleshooting workflow (symptom checklist, issue template, and privacy boundaries) is in the `dsh-go-support` skill; load it before starting when the user reports a problem.
+        |- Automatic snapshot: `{PATH}`. The adjacent `diagnostics-manual.md` holds the most recent report published manually by the user, which may include input-method evidence collected with consent. Automatic snapshots do not overwrite it. Clearing in-memory evidence does not retract published files.
+        |- When available, `mcp__phone__diagnostics` can refresh the automatic report and read it by section (summary, evidence, appErrors, voice, engine, failure). It works independently of the phone control switch and neither collects system input-method evidence nor sends reports externally.
+        |- `dsh-go-support` covers local diagnostics. Log count and size are limited. Redacted reports may still contain credentials, paths and device information.
         |""".trimMargin()
-
-    // l10n:keep guest path
-    private const val STORAGE_GRANTED_EN = "The user has authorized access to phone storage: internal phone storage is mounted at `/sdcard` (`/root/手机存储` is a shortcut to it; photos are in `/sdcard/DCIM`, and downloads are in `/sdcard/Download`). Before modifying or deleting user files, explain the change and obtain confirmation; put files produced for the user in `/sdcard/Download/DSH-Go/`."
-    private const val STORAGE_UNAVAILABLE_EN = "User files such as phone photos and downloads are not in this environment and cannot be seen here; if access is needed, ask the user to turn on \"Access phone files\" in the App's settings."
-    private const val DIRECT_ENVIRONMENT_FROM_EN = "Ubuntu 24.04 environment (proot, no root required)"
-    private const val DIRECT_ENVIRONMENT_TO_EN = "Ubuntu 24.04 runtime environment (the engine starts directly; bash/git/python/apt tools still run through proot)"
-    private const val DIRECT_PATH_NOTE_EN = "\n- File tools, session directories, @ references, AGENTS, and skills use the same full absolute path; that path is also visible under the same name in the shell. Legacy `/root` paths remain available to file tools. Shell output is not rewritten; do not remove path prefixes.\n"
 
     /** Where the engine's agent finds that snapshot, inside the guest. */
     private const val DIAGNOSTICS_FILE = "root/.dsh/dsh-app/diagnostics.md"
@@ -190,49 +171,39 @@ object GuestSetup {
             if (Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS) &&
                 existing?.startsWith(AGENTS_MARKER) != true) return
             val english = nativeLocale == "en"
-            val instructions = if (english) AGENTS_MD_EN else AGENTS_MD
-            val environment = if (chrootEngine) {
-                if (english) {
-                    instructions.replace(DIRECT_ENVIRONMENT_FROM_EN, "Ubuntu 24.04 environment (native Root chroot)")
+            // PRoot and tawcroot share the same guest paths and launch flags here.
+            val launch = when {
+                chrootEngine -> if (english) "Native Root chroot." else "原生 Root chroot。" // l10n:keep agent prompt
+                directEngine -> if (english) {
+                    "The engine starts directly; bash, git, python and apt run through PRoot. " +
+                        "File tools, session directories, @ references, AGENTS and skills use full paths also visible in the shell. " +
+                        "File tools also accept legacy `/root` paths. Shell output is not rewritten."
                 } else {
                     // l10n:keep agent prompt
-                    instructions.replace("Ubuntu 24.04 环境里（proot，免 Root）", "Ubuntu 24.04 环境里（原生 Root chroot）")
+                    "引擎直接启动，bash、git、python 和 apt 经 PRoot 运行。文件工具、会话目录、@ 引用、AGENTS 和技能使用的完整绝对路径在 shell 中也同名可见。文件工具也兼容旧的 `/root` 路径。shell 输出不改写。"
                 }
-            } else if (directEngine) {
-                val directInstructions = if (english) {
-                    instructions.replace(DIRECT_ENVIRONMENT_FROM_EN, DIRECT_ENVIRONMENT_TO_EN)
-                } else {
-                    // l10n:keep agent prompt
-                    instructions.replace("Ubuntu 24.04 环境里（proot，免 Root）", "Ubuntu 24.04 运行环境里（引擎直接启动，bash/git/python/apt 工具仍经 proot）")
-                }
-                val pathNote = if (english) DIRECT_PATH_NOTE_EN else {
-                    // l10n:keep agent prompt
-                    "\n- 文件工具、会话目录、@ 引用、AGENTS 和 skills 使用同一个完整绝对路径；该路径在 shell 内也同名可见。旧的 `/root` 路径仍可用于文件工具。shell 的输出不改写，不要删除路径的前缀。\n"
-                }
-                directInstructions + pathNote
-            } else instructions
-            val mountsNote = if (hostMounts.isEmpty()) "" else {
-                val list = hostMounts.joinToString(", ") { "`${it.guestPath}` (${it.hostPath})" }
-                if (english) " Additional host folders are mounted at: $list."
-                else {
-                    // l10n:keep agent prompt
-                    " 用户还挂载了宿主机目录：$list。"
-                }
+                else -> if (english) "Rootless guest (PRoot or tawcroot)." else "免 Root 环境（PRoot 或 tawcroot）。" // l10n:keep agent prompt
             }
-            val text = environment.replace(
-                "{STORAGE_LINE}",
-                (if (phoneStorage) {
-                    if (english) STORAGE_GRANTED_EN else {
-                        // l10n:keep agent prompt
-                        "用户已授权访问手机存储：手机内部存储挂载在 `/sdcard`（`/root/手机存储` 是它的快捷方式；相册在 `/sdcard/DCIM`，下载在 `/sdcard/Download`）。改动或删除用户文件前先说明并确认；给用户的产出文件放到 `/sdcard/Download/DSH-Go/`。"
-                    }
+            val storage = if (phoneStorage) {
+                if (english) {
+                    "Shared phone storage is mounted at `/sdcard` (shortcut: `/root/手机存储`). " + // l10n:keep guest path
+                        "Camera files: `/sdcard/DCIM`. Downloads: `/sdcard/Download`. The app saves downloads in `/sdcard/Download/DSH-Go/`."
                 } else {
-                    if (english) STORAGE_UNAVAILABLE_EN else {
-                        // l10n:keep agent prompt
-                        "手机相册、下载等用户文件不在这个环境里，看不到；如需访问，请用户在 App 设置里打开「访问手机文件」。"
-                    }
-                }) + mountsNote,
-            ) + (if (visualReplies) {
+                    // l10n:keep agent prompt
+                    "手机共享存储挂载在 `/sdcard`（快捷方式：`/root/手机存储`）。相机目录：`/sdcard/DCIM`。下载目录：`/sdcard/Download`。App 的下载保存目录是 `/sdcard/Download/DSH-Go/`。"
+                }
+            } else {
+                if (english) "The phone's shared storage root is not mounted." else "未挂载手机共享存储根目录。" // l10n:keep agent prompt
+            }
+            val mountsNote = if (hostMounts.isEmpty()) "" else {
+                val list = hostMounts.joinToString(", ") { "`${it.guestPath}` → `${it.hostPath}`" }
+                if (english) "\n- Host mounts (guest → Android): $list."
+                else "\n- 宿主机目录挂载（客体 → Android）：$list。" // l10n:keep agent prompt
+            }
+            val environment = (if (english) AGENTS_MD_EN else AGENTS_MD)
+                .replace("{LAUNCH}", launch)
+                .replace("{STORAGE_LINE}", storage + mountsNote)
+            val text = environment + (if (visualReplies) {
                 if (english) DSH_UI_SECTION_EN else DSH_UI_SECTION
             } else "") + (if (phoneControl) {
                 if (english) PhoneGuest.AGENTS_SECTION_EN else PhoneGuest.AGENTS_SECTION

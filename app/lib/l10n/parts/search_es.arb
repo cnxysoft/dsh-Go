@@ -1,4 +1,5 @@
 {
+  "searchKwInstructions": "AGENTS.md,instrucciones globales,instrucciones del espacio de trabajo,vista previa,instrucciones personalizadas",
   "searchApiKey": "Clave API",
   "searchNeedsLocal": "Disponible en el motor de este teléfono",
   "searchNeedsPhoneControl": "Disponible al activar el Control del teléfono",
