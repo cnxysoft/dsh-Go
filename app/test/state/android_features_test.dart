@@ -60,6 +60,7 @@ import '../safe_mode/support.dart' show FakeBridge, failedAt;
 import '../shell/golden_harness.dart';
 
 const _pages = {
+  'page:customInstructions',
   'page:phone',
   'page:phoneAppRules',
   'page:phoneAlwaysAllow',
