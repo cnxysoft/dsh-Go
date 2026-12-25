@@ -6802,7 +6802,10 @@ void main() {
                 posts++;
                 return script.removeAt(0)(body);
               }),
-              extra: [companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory)],
+              extra: [
+                companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+                companionTaskClockProvider.overrideWithValue(() => DateTime.fromMillisecondsSinceEpoch(now)),
+              ],
             );
             expect(await memoryOf(tester), same(memory));
             await settleMixed(tester, memory.migrateLocal());
@@ -6999,13 +7002,15 @@ void main() {
               expect(find.text('更早的事'), findsNothing);
               expect(ledger(), afterInsertion);
             } else {
-              // The visible newer namesake is a different date. Returning from
-              // its real detail route keeps the already expanded list.
-              await tester.ensureVisible(find.text('带证件').first);
+              // Both are upcoming. The older request falls due first, even
+              // though it was only revealed by expanding the history.
+              final newer = find.byKey(ValueKey(other!['task_id']! as String));
+              expect(tester.getTopLeft(find.byKey(ValueKey(id))).dy, lessThan(tester.getTopLeft(newer).dy));
+              await Scrollable.ensureVisible(tester.element(newer), alignment: 0.5);
               await tester.pumpAndSettle();
-              await tester.tap(find.text('带证件').first);
+              await tester.tap(newer);
               await tester.pumpAndSettle();
-              expect(tester.widget<CompanionTasksPage>(find.byType(CompanionTasksPage)).taskId, other!['task_id']);
+              expect(tester.widget<CompanionTasksPage>(find.byType(CompanionTasksPage)).taskId, other['task_id']);
               expect(find.textContaining('2026-11-24'), findsOneWidget);
               await tester.tap(find.byIcon(AppIcons.back));
               await tester.pumpAndSettle();
@@ -7015,9 +7020,10 @@ void main() {
 
             final beforeDetail = ledger();
             calls.clear();
-            await tester.ensureVisible(find.text('带证件').last);
+            final chosen = find.byKey(ValueKey(id));
+            await Scrollable.ensureVisible(tester.element(chosen), alignment: 0.5);
             await tester.pumpAndSettle();
-            await tester.tap(find.text('带证件').last);
+            await tester.tap(chosen);
             await tester.pumpAndSettle();
             expect(tester.widget<CompanionTasksPage>(find.byType(CompanionTasksPage)).taskId, id);
             expect(find.textContaining('2026-11-23'), findsOneWidget);
@@ -7495,6 +7501,7 @@ void main() {
             final memory = _ReceiptMemory(
               CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => 1772877000000),
               CompanionLocal.at(root),
+              nowMilliseconds: () => 1772877000000,
             );
             Future<void>? operation;
             var posts = 0;
@@ -7652,6 +7659,7 @@ void main() {
           final memory = _ReceiptMemory(
             CompanionMemoryStore(db, nowMilliseconds: () => 1772877000000),
             CompanionLocal.at(root),
+            nowMilliseconds: () => 1772877000000,
           );
           var wakes = 0;
           var posts = 0;

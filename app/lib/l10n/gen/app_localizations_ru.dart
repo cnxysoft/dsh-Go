@@ -10401,6 +10401,50 @@ class L10nRu extends L10n {
   String get companionTaskChanged => 'Это поручение потом изменили — ориентируюсь на последнюю версию.';
 
   @override
+  String get companionReminderDuePending => 'Время напоминания наступило. Ждём ответа системы.';
+
+  @override
+  String get companionReminderDeliveryUnconfirmed => 'Время прошло. Не удалось подтвердить отправку уведомления.';
+
+  @override
+  String get companionReminderNotificationSubmitted =>
+      'Уведомление передано системе. Неизвестно, были ли звук или вибрация.';
+
+  @override
+  String get companionReminderNotificationActive => 'Напоминание появилось в панели уведомлений.';
+
+  @override
+  String get companionReminderNotificationOpened => 'Уведомление о напоминании открыто.';
+
+  @override
+  String get companionReminderExactSettings => 'Настроить доступ к точным будильникам';
+
+  @override
+  String get companionReminderVibrationOff => 'Вибрация для напоминаний отключена.';
+
+  @override
+  String get companionReminderEarlierVersion => 'Предыдущая версия напоминания';
+
+  @override
+  String get companionReminderNotificationFailed => 'Ошибка отправки уведомления. Доставка не подтверждена.';
+
+  @override
+  String get companionReminderNotificationBlocked =>
+      'В назначенный момент уведомления были отключены. Напоминание не отправлено.';
+
+  @override
+  String get companionReminderNotificationSkipped => 'Уведомление об этом напоминании не отправлено.';
+
+  @override
+  String get companionReminderTimePassedEdit => 'Это время уже прошло. Выберите время в будущем.';
+
+  @override
+  String get companionReminderAlarmInexact => 'Точные будильники отключены. Напоминание может прийти позже.';
+
+  @override
+  String get companionReminderNotificationChannelSilent => 'Звук напоминаний отключён.';
+
+  @override
   String get companionReminderEdit => 'Изменить напоминание';
 
   @override
@@ -10426,11 +10470,10 @@ class L10nRu extends L10n {
       'Хорошо, запрос на напоминание записан, но ещё не подтверждено, что оно установлено.';
 
   @override
-  String get companionReminderDone => 'Готово, напомню вовремя.';
+  String get companionReminderDone => 'На телефоне запланировано уведомление.';
 
   @override
-  String get companionReminderUnknown =>
-      'Не уверена, установилось ли это напоминание — заглянешь в системные будильники?';
+  String get companionReminderUnknown => 'Не удалось подтвердить установку напоминания. Обновите список.';
 
   @override
   String get companionReminderFailed => 'Извини, не удалось установить это напоминание.';
@@ -10475,7 +10518,7 @@ class L10nRu extends L10n {
       'Готово! Включи группу уведомлений для напоминаний в системных настройках, чтобы сработал сигнал.';
 
   @override
-  String get companionReminderTimePassed => 'Договорённое время уже прошло, поэтому я не стала звонить с опозданием.';
+  String get companionReminderTimePassed => 'Срок прошёл. Уведомление с опозданием не отправлялось.';
 
   @override
   String get companionReminderInvalidTime =>

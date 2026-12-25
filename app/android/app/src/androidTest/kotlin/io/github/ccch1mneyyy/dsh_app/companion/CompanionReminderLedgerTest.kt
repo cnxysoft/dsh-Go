@@ -1,10 +1,17 @@
 package io.github.ccch1mneyyy.dsh_app.companion
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import android.provider.Settings
 import android.test.AndroidTestCase
+import io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -53,7 +60,9 @@ class CompanionReminderLedgerTest : AndroidTestCase() {
         assertEquals(1L, f.count("event_kind='active_observed'"))
         assertEquals(1L, f.count("step_key='notification' AND event_kind='returned'"))
         assertEquals(listOf(ReminderKey("t", 1)), f.effects.notified)
+    }
 
+    fun testResidentForegroundStillHoldsDisplayLockThroughSubmission() {
         // The real display read/render and its final platform-call boundary
         // share one lock. This callback observes that boundary; it does not
         // post a notification or simulate a second Android process.
@@ -248,6 +257,74 @@ class CompanionReminderLedgerTest : AndroidTestCase() {
         assertNull(f.ledger.current("t")!!.waitReason)
     }
 
+    fun testDefaultLegacyChannelUpgradesButQuietOrBlockedSettingsStay() {
+        val legacy = NotificationChannel("legacy", "Legacy", NotificationManager.IMPORTANCE_DEFAULT)
+        assertFalse(legacy.shouldVibrate())
+        assertFalse(CompanionReminderPlatform.preserveLegacyChannel(legacy, groupEnabled = true))
+        val channel = CompanionReminderPlatform.newChannel(context, legacy)
+        assertEquals("dsh-companion-reminders", channel.id)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertEquals(Settings.System.DEFAULT_NOTIFICATION_URI, channel.sound)
+        assertTrue(channel.shouldVibrate())
+
+        assertTrue(CompanionReminderPlatform.preserveLegacyChannel(legacy, groupEnabled = false))
+        legacy.importance = NotificationManager.IMPORTANCE_NONE
+        assertTrue(CompanionReminderPlatform.preserveLegacyChannel(legacy, groupEnabled = true))
+        legacy.importance = NotificationManager.IMPORTANCE_DEFAULT
+        legacy.setSound(null, null)
+        assertTrue(CompanionReminderPlatform.preserveLegacyChannel(legacy, groupEnabled = true))
+    }
+
+    fun testStandalonePrivateNotificationOpensItsOwnTaskRevision() {
+        f.revision(1)
+        val reminder = f.ledger.current("t")!!
+        val android = CompanionReminderAndroid(f.isolated)
+        val notification = android.buildNotification(reminder, "dsh-companion-reminders")
+        val open = Intent(f.isolated, EntryActivity::class.java)
+            .setAction(EntryActivity.ACTION_COMPANION_TASK).setData(reminder.key.uri("open"))
+        val expected = PendingIntent.getActivity(f.isolated, 0, open,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            assertEquals("dsh-companion-reminders", notification.channelId)
+            assertEquals(Notification.CATEGORY_REMINDER, notification.category)
+            assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+            assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
+            assertNotNull(expected)
+            assertEquals(expected, notification.contentIntent)
+        } finally {
+            expected?.cancel()
+        }
+    }
+
+    fun testInexactRegistrationAndSilentPostingKeepSeparateReceipts() {
+        f.revision(1)
+        f.effects.exact = false
+        assertTrue(f.runner().resume("t"))
+        assertEquals("alarm_inexact", f.ledger.current("t")!!.waitReason)
+        f.effects.sound = false
+        f.now = DUE
+        f.runner().alarm(ReminderKey("t", 1))
+        assertEquals("notification_channel_silent", f.ledger.current("t")!!.waitReason)
+        assertEquals(1L, f.count("event_kind='returned' AND step_key='notification' AND outcome='succeeded' " +
+            "AND detail_json LIKE '%notification_channel_silent%'"))
+        assertEquals(0L, f.count("event_kind='active_observed' OR event_kind='opened'"))
+    }
+
+    fun testBlockedAlarmDoesNotPostOnDuplicateBroadcastAfterSettingsChange() {
+        f.revision(1)
+        assertTrue(f.runner().resume("t"))
+        f.effects.channelEnabled = false
+        f.now = DUE
+        val key = ReminderKey("t", 1)
+        f.runner().alarm(key)
+        f.effects.channelEnabled = true
+        f.runner().alarm(key)
+        assertTrue(f.effects.notified.isEmpty())
+        assertEquals(1L, f.count("step_key='notification' AND event_kind='blocked' AND outcome='not_performed' " +
+            "AND detail_json LIKE '%notification_channel_disabled%'"))
+        assertEquals(0L, f.count("step_key='notification' AND event_kind='returned'"))
+    }
+
     fun testLookupUpgradeKeepsReminderRecoveryAndDoesNotExecuteTheLookupTask() {
         f.revision(1)
         f.installLookupSchema()
@@ -389,13 +466,25 @@ class CompanionReminderLedgerTest : AndroidTestCase() {
         var beforeRegister: () -> Unit = { }
         var afterNotify: () -> Unit = { }
         var notifications = true
-        override fun capabilities() = mapOf<String, Any>("appNotifications" to notifications,
-            "channelNotifications" to true, "groupNotifications" to true)
-        override fun register(key: ReminderKey, epochMs: Long) {
+        var channelEnabled = true
+        var sound = true
+        var exact = true
+        override fun notificationState() = CompanionReminderPlatform.NotificationState(
+            "test-channel", notifications, channelEnabled, groupEnabled = true, sound, vibration = true,
+        )
+        override fun register(key: ReminderKey, epochMs: Long): Boolean {
             beforeRegister(); registered.add(key); epochs.add(epochMs)
+            return exact
         }
         override fun cancel(key: ReminderKey) { cancelled.add(key) }
-        override fun notify(reminder: StoredReminder) { notified.add(reminder.key); afterNotify() }
+        override fun notify(reminder: StoredReminder): CompanionReminderPlatform.NotificationState {
+            val state = notificationState()
+            if (state.blockedReason == null) {
+                notified.add(reminder.key)
+                afterNotify()
+            }
+            return state
+        }
         var active = false
         override fun isActive(key: ReminderKey) = active
     }

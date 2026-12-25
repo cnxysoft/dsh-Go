@@ -219,7 +219,7 @@ class CompanionAgentTaskTools {
             'sourceSessionId': _sessionId,
             'limited': tasks.length == 100,
             'tasks': summaries,
-            'message': 'This is a bounded list of original receipts, not proof that no older matching task exists.',
+            'message': 'This is a bounded list of original receipts, not proof that no older matching task exists. A saved or registered reminder is not proof of delivery.',
           }),
         );
       }
@@ -239,7 +239,11 @@ class CompanionAgentTaskTools {
       _show(task);
       final summary = _summary(task);
       return CompanionAgentToolResult(
-        content: jsonEncode({'readOnly': true, 'task': summary}),
+        content: jsonEncode({
+          'readOnly': true,
+          'task': summary,
+          'message': 'A saved or registered reminder is not proof of delivery.',
+        }),
         externalWebContent: _hasExternalWebContent(summary),
       );
     } on Object catch (error) {
@@ -378,7 +382,7 @@ class CompanionAgentTaskTools {
     }
     final moment = (resolved['moments']! as List).single as Map;
     if (followup != null && (moment['epochMs']! as int) <= (source['said_at_utc']! as int)) {
-      throw const _TaskFailure('reminder_time_passed');
+      throw const _TaskFailure('task.reminder_time_passed');
     }
     return CompanionReminderSpec(
       text: text,
@@ -1060,7 +1064,8 @@ class CompanionAgentTaskTools {
         'reminder_date_mismatch' => 'Resolve localDate on the date the user actually spoke the relative day, not the confirmation date. Ask if unclear.',
         'reminder_time_mismatch' => 'Use only the localTime explicitly requested by the user. Ask if unclear.',
         'reminder_zone_mismatch' => 'Use the original phone zoneId. Ask for the date and zone if they changed.',
-        'reminder_time_passed' => 'That time has passed. Ask for a new date and time; do not roll it forward.',
+        'task.reminder_time_passed' =>
+          'That time has passed. Ask for a future date and time; do not roll it forward or claim the reminder was set.',
         'reminder_needs_clarification' =>
           'Ask the user to state one reminder with its date and time in a single message.',
         'invalid_date' || 'invalid_localDate' => 'Supply a valid calendar date as YYYY-MM-DD.',

@@ -11,6 +11,8 @@ The bottom bar has five tabs:
 - **Room**: interactive stage, chat composer and conversation log drawer.
 - **Memories**: view, edit or delete **What she remembers**, and toggle **Remember things in full mode**.
 - **Errands**: manage reminders and errands you leave with her.
+  - Phone reminders (Android): choose a future time. After it arrives, open the task to see whether the notification was submitted, displayed, opened or blocked. If delivery is unconfirmed, the task says so. A scheduled reminder is not proof that a sound played.
+  - For sound or vibration while the screen is off, check “Companion reminders” in system notification settings, notification volume and Do Not Disturb. A muted or disabled legacy reminder channel stays that way. Without exact alarm access, reminders may be delayed. For a wake-up alarm that keeps ringing, use the system Clock app.
 - **Porch**: outfit card, neighbor pairing, visits and your postcard journal.
 - **Her**: persona, chat mode, **Her model**, **Her voice**, **Room appearance**, **You two**, initiative pace and device integrations.
 

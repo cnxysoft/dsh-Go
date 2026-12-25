@@ -17473,6 +17473,90 @@ abstract class L10n {
   /// **'这件事后来又改过了，我按最新的来。'**
   String get companionTaskChanged;
 
+  /// No description provided for @companionReminderDuePending.
+  ///
+  /// In zh, this message translates to:
+  /// **'已到提醒时间，正在等待系统回执。'**
+  String get companionReminderDuePending;
+
+  /// No description provided for @companionReminderDeliveryUnconfirmed.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间已过，未能确认通知是否发出。'**
+  String get companionReminderDeliveryUnconfirmed;
+
+  /// No description provided for @companionReminderNotificationSubmitted.
+  ///
+  /// In zh, this message translates to:
+  /// **'通知已提交给系统，无法确认是否响铃或振动。'**
+  String get companionReminderNotificationSubmitted;
+
+  /// No description provided for @companionReminderNotificationActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒已在系统通知栏显示。'**
+  String get companionReminderNotificationActive;
+
+  /// No description provided for @companionReminderNotificationOpened.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒通知已打开。'**
+  String get companionReminderNotificationOpened;
+
+  /// No description provided for @companionReminderExactSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置精确闹钟权限'**
+  String get companionReminderExactSettings;
+
+  /// No description provided for @companionReminderVibrationOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒通知未开启振动。'**
+  String get companionReminderVibrationOff;
+
+  /// No description provided for @companionReminderEarlierVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改前的提醒'**
+  String get companionReminderEarlierVersion;
+
+  /// No description provided for @companionReminderNotificationFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'通知提交出错，无法确认是否已送达。'**
+  String get companionReminderNotificationFailed;
+
+  /// No description provided for @companionReminderNotificationBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒时通知已关闭，未能发出通知。'**
+  String get companionReminderNotificationBlocked;
+
+  /// No description provided for @companionReminderNotificationSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'此次未发出提醒通知。'**
+  String get companionReminderNotificationSkipped;
+
+  /// No description provided for @companionReminderTimePassedEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个时间已过，请选个将来的时间。'**
+  String get companionReminderTimePassedEdit;
+
+  /// No description provided for @companionReminderAlarmInexact.
+  ///
+  /// In zh, this message translates to:
+  /// **'未启用精确闹钟，提醒可能延迟。'**
+  String get companionReminderAlarmInexact;
+
+  /// No description provided for @companionReminderNotificationChannelSilent.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒通知已静音。'**
+  String get companionReminderNotificationChannelSilent;
+
   /// No description provided for @companionReminderEdit.
   ///
   /// In zh, this message translates to:
@@ -17524,13 +17608,13 @@ abstract class L10n {
   /// No description provided for @companionReminderDone.
   ///
   /// In zh, this message translates to:
-  /// **'设好了，到点我叫你。'**
+  /// **'已安排，到点通过手机通知提醒。'**
   String get companionReminderDone;
 
   /// No description provided for @companionReminderUnknown.
   ///
   /// In zh, this message translates to:
-  /// **'这条提醒我不太确定设上没，你看一眼系统闹钟？'**
+  /// **'未能确认是否已安排，请刷新后查看。'**
   String get companionReminderUnknown;
 
   /// No description provided for @companionReminderFailed.
@@ -17614,7 +17698,7 @@ abstract class L10n {
   /// No description provided for @companionReminderTimePassed.
   ///
   /// In zh, this message translates to:
-  /// **'约好的时间已经过了，我就没再补响。'**
+  /// **'已过期，未补发提醒。'**
   String get companionReminderTimePassed;
 
   /// No description provided for @companionReminderInvalidTime.

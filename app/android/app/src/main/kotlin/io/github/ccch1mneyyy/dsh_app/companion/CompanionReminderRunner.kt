@@ -7,10 +7,10 @@ import java.util.UUID
 
 /** The only replaceable boundary in native behavior tests is the system effect. */
 internal interface CompanionReminderEffects {
-    fun capabilities(): Map<String, Any>
-    fun register(key: ReminderKey, epochMs: Long)
+    fun notificationState(): CompanionReminderPlatform.NotificationState
+    fun register(key: ReminderKey, epochMs: Long): Boolean
     fun cancel(key: ReminderKey)
-    fun notify(reminder: StoredReminder)
+    fun notify(reminder: StoredReminder): CompanionReminderPlatform.NotificationState
     fun isActive(key: ReminderKey): Boolean
 }
 
@@ -39,6 +39,7 @@ internal class CompanionReminderRunner(
         for (old in oldSchedules.take(maxEffects)) {
             if (!call(key, "alarm.cancel:${old.revision}", old.uri("alarm").toString(), completedState = "running") {
                 effects.cancel(old)
+                null
             }) return true
         }
         if (oldSchedules.size > maxEffects) return false
@@ -65,15 +66,16 @@ internal class CompanionReminderRunner(
         // Notifications only matter when it rings, so it is set either way and
         // turning them on any time before then is enough. The reason stays on
         // the set reminder for her to mention until a later run sees them on.
-        call(key, "alarm.register", key.uri("alarm").toString(), completedState = "done",
-            completedReason = capabilityReason(effects.capabilities())) {
-            effects.register(key, row.epochMs)
+        val notification = effects.notificationState()
+        call(key, "alarm.register", key.uri("alarm").toString(), completedState = "done") {
+            val exact = effects.register(key, row.epochMs)
+            notification.blockedReason ?: notification.warning ?: if (exact) null else "alarm_inexact"
         }
         return true
     }
 
     private fun call(key: ReminderKey, step: String, effectId: String, completedState: String? = null,
-                     completedReason: String? = null, effect: () -> Unit): Boolean {
+                     effect: () -> String?): Boolean {
         val attempt = UUID.randomUUID().toString()
         if (!ledger.claimEffect(key, step, attempt, effectId, executorId, now())) return false
         val row = ledger.revision(key)
@@ -87,9 +89,10 @@ internal class CompanionReminderRunner(
                 if (expired) "time_passed" else "revision_changed")
             return false
         }
-        val error = try { effect(); null } catch (error: Exception) { error }
+        var reason: String? = null
+        val error = try { reason = effect(); null } catch (error: Exception) { error }
         // If this transaction fails after the API, the committed claim stays unknown.
-        ledger.effectResult(key, step, attempt, effectId, executorId, now(), error, completedState, completedReason)
+        ledger.effectResult(key, step, attempt, effectId, executorId, now(), error, completedState, reason)
         return error == null
     }
 
@@ -99,12 +102,6 @@ internal class CompanionReminderRunner(
         if (!row.current || row.executorId != executorId || row.cancelRequested || row.operation == "cancel") return
         if (row.notificationClaim != null) { observeActive(key); return }
         if (!validInstant(row) || row.epochMs!! > now() || row.text.isNullOrBlank()) return
-        val reason = capabilityReason(effects.capabilities())
-        if (reason != null) {
-            ledger.notificationResult(key, UUID.randomUUID().toString(), executorId, now(),
-                "blocked", "not_performed", reason)
-            return
-        }
         val claim = ledger.claimNotification(key, executorId, now()) ?: return
         val current = ledger.revision(key)
         if (current == null || !current.current || current.executorId != executorId ||
@@ -112,11 +109,20 @@ internal class CompanionReminderRunner(
             ledger.notificationResult(key, claim, executorId, now(), "skipped", "not_performed", "revision_changed")
             return
         }
-        val error = try { effects.notify(current); null } catch (error: Exception) { error }
-        ledger.notificationResult(key, claim, executorId, now(),
-            if (error == null) "returned" else "failed",
-            if (error == null) "succeeded" else "unknown", error?.javaClass?.simpleName)
-        if (error == null) observeActive(key)
+        val notification = try {
+            effects.notify(current)
+        } catch (error: Exception) {
+            ledger.notificationResult(key, claim, executorId, now(),
+                "failed", "unknown", error.javaClass.simpleName)
+            return
+        }
+        val blocked = notification.blockedReason
+        if (blocked != null) {
+            ledger.notificationResult(key, claim, executorId, now(), "blocked", "not_performed", blocked)
+        } else {
+            ledger.notificationResult(key, claim, executorId, now(), "returned", "succeeded", notification.warning)
+            observeActive(key)
+        }
     }
 
     private fun observeActive(key: ReminderKey) {
@@ -131,12 +137,5 @@ internal class CompanionReminderRunner(
                 LocalDate.parse(row.localDate).atTime(LocalTime.parse(row.localTime))
                     .toInstant(ZoneOffset.ofTotalSeconds(row.offsetSeconds)).toEpochMilli() == row.epochMs
         } catch (_: Exception) { false }
-
-        private fun capabilityReason(values: Map<String, Any>): String? = when {
-            values["appNotifications"] != true -> "notifications_disabled"
-            values["channelNotifications"] != true -> "notification_channel_disabled"
-            values["groupNotifications"] != true -> "notification_group_disabled"
-            else -> null
-        }
     }
 }

@@ -9458,6 +9458,48 @@ class L10nZh extends L10n {
   String get companionTaskChanged => '这件事后来又改过了，我按最新的来。';
 
   @override
+  String get companionReminderDuePending => '已到提醒时间，正在等待系统回执。';
+
+  @override
+  String get companionReminderDeliveryUnconfirmed => '时间已过，未能确认通知是否发出。';
+
+  @override
+  String get companionReminderNotificationSubmitted => '通知已提交给系统，无法确认是否响铃或振动。';
+
+  @override
+  String get companionReminderNotificationActive => '提醒已在系统通知栏显示。';
+
+  @override
+  String get companionReminderNotificationOpened => '提醒通知已打开。';
+
+  @override
+  String get companionReminderExactSettings => '设置精确闹钟权限';
+
+  @override
+  String get companionReminderVibrationOff => '提醒通知未开启振动。';
+
+  @override
+  String get companionReminderEarlierVersion => '修改前的提醒';
+
+  @override
+  String get companionReminderNotificationFailed => '通知提交出错，无法确认是否已送达。';
+
+  @override
+  String get companionReminderNotificationBlocked => '提醒时通知已关闭，未能发出通知。';
+
+  @override
+  String get companionReminderNotificationSkipped => '此次未发出提醒通知。';
+
+  @override
+  String get companionReminderTimePassedEdit => '这个时间已过，请选个将来的时间。';
+
+  @override
+  String get companionReminderAlarmInexact => '未启用精确闹钟，提醒可能延迟。';
+
+  @override
+  String get companionReminderNotificationChannelSilent => '提醒通知已静音。';
+
+  @override
   String get companionReminderEdit => '改提醒';
 
   @override
@@ -9482,10 +9524,10 @@ class L10nZh extends L10n {
   String get companionReminderQueued => '好，提醒记下了，还没确认设好。';
 
   @override
-  String get companionReminderDone => '设好了，到点我叫你。';
+  String get companionReminderDone => '已安排，到点通过手机通知提醒。';
 
   @override
-  String get companionReminderUnknown => '这条提醒我不太确定设上没，你看一眼系统闹钟？';
+  String get companionReminderUnknown => '未能确认是否已安排，请刷新后查看。';
 
   @override
   String get companionReminderFailed => '这条提醒没设上，抱歉。';
@@ -9527,7 +9569,7 @@ class L10nZh extends L10n {
   String get companionReminderGroupMissing => '设好啦，但提醒的通知分组被关了，到点叫不到你，去系统设置打开吧。';
 
   @override
-  String get companionReminderTimePassed => '约好的时间已经过了，我就没再补响。';
+  String get companionReminderTimePassed => '已过期，未补发提醒。';
 
   @override
   String get companionReminderInvalidTime => '这个时间我没弄明白，再告诉我一次哪天、几点、哪个时区？';

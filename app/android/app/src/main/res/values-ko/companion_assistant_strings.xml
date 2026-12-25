@@ -2,6 +2,7 @@
 <resources>
     <string name="companion_assistant_label">DSH Go 컴패니언</string>
     <string name="companion_channel">컴패니언</string>
+    <string name="companion_reminder_channel">파트너 리마인더</string>
     <string name="companion_reply">답장</string>
     <string name="companion_always_here">언제나 곁에</string>
     <string name="companion_open_task">작업 열기</string>

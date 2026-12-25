@@ -9485,6 +9485,48 @@ class L10nJa extends L10n {
   String get companionTaskChanged => 'この件は後から変更されています。最新の内容で進めます。';
 
   @override
+  String get companionReminderDuePending => '予定時刻になりました。システムの応答を待っています。';
+
+  @override
+  String get companionReminderDeliveryUnconfirmed => '予定時刻を過ぎました。通知が送信されたか確認できません。';
+
+  @override
+  String get companionReminderNotificationSubmitted => 'システムに通知を送りました。音や振動の有無は確認できません。';
+
+  @override
+  String get companionReminderNotificationActive => '通知欄にリマインダーが表示されました。';
+
+  @override
+  String get companionReminderNotificationOpened => 'リマインダーの通知を開きました。';
+
+  @override
+  String get companionReminderExactSettings => '正確なアラームの権限を設定';
+
+  @override
+  String get companionReminderVibrationOff => 'リマインダーの振動はオフです。';
+
+  @override
+  String get companionReminderEarlierVersion => '変更前のリマインダー';
+
+  @override
+  String get companionReminderNotificationFailed => '通知の送信時にエラーが発生しました。届いたか確認できません。';
+
+  @override
+  String get companionReminderNotificationBlocked => '予定時刻に通知がオフだったため、通知できませんでした。';
+
+  @override
+  String get companionReminderNotificationSkipped => 'このリマインダーの通知は送信されませんでした。';
+
+  @override
+  String get companionReminderTimePassedEdit => 'その時刻はすでに過ぎています。今より後の時刻を選んでください。';
+
+  @override
+  String get companionReminderAlarmInexact => '正確なアラームがオフのため、通知が遅れることがあります。';
+
+  @override
+  String get companionReminderNotificationChannelSilent => 'リマインダーの通知音はオフです。';
+
+  @override
   String get companionReminderEdit => 'リマインダーを変更';
 
   @override
@@ -9509,10 +9551,10 @@ class L10nJa extends L10n {
   String get companionReminderQueued => 'リマインダーの依頼を受け付けました。登録完了はまだ確認できていません。';
 
   @override
-  String get companionReminderDone => '設定しました。時間になったらお知らせします。';
+  String get companionReminderDone => '指定時刻に端末で通知するよう設定しました。';
 
   @override
-  String get companionReminderUnknown => 'このリマインダーが登録できたか確認できていません。システムのアラームを確認していただけますか？';
+  String get companionReminderUnknown => '設定を確認できません。更新して確認してください。';
 
   @override
   String get companionReminderFailed => '申し訳ありません、このリマインダーを設定できませんでした。';
@@ -9554,7 +9596,7 @@ class L10nJa extends L10n {
   String get companionReminderGroupMissing => '設定できましたが、リマインダーの通知グループがオフのため時間になっても鳴りません。システム設定でオンにしてください。';
 
   @override
-  String get companionReminderTimePassed => '指定された時刻はすでに過ぎているため、遅れて通知しないようにしました。';
+  String get companionReminderTimePassed => '期限切れです。遅れての通知は行いませんでした。';
 
   @override
   String get companionReminderInvalidTime => 'その時刻をうまく読み取れませんでした。日付・時刻・タイムゾーンをもう一度教えていただけますか？';

@@ -1,6 +1,7 @@
 <resources>
     <string name="companion_assistant_label">DSH Go Companion</string>
     <string name="companion_channel">Companion</string>
+    <string name="companion_reminder_channel">Companion reminders</string>
     <string name="companion_reply">Reply</string>
     <string name="companion_always_here">Always here</string>
     <string name="companion_open_task">Open task</string>

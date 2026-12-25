@@ -40,6 +40,10 @@ import 'companion_draft_inputs.dart';
 import 'companion_receipt_inputs.dart';
 import '../../companion/companion_memory_id.dart';
 
+part 'companion_reminder_status.dart';
+
+final companionTaskClockProvider = Provider<DateTime Function()>((_) => WidgetsBinding.instance.samplingClock.now);
+
 /// 「11月21日 08:00」 in this phone's local time; the year only when it is not this one.
 String _moment(L10n l10n, int epochMs) {
   final at = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
@@ -140,6 +144,9 @@ String companionMapLine(L10n l10n, MemoryRow task, {required String? executorId}
 }
 
 String companionReminderFailure(L10n l10n, Object error) {
+  if (error is DshRemoteException && error.code == 'task.reminder_time_passed') {
+    return l10n.companionReminderTimePassedEdit;
+  }
   if (error is DshRemoteException && error.code == 'task.reminder_date_missing') {
     return l10n.companionReminderDateMissing;
   }
@@ -152,44 +159,6 @@ String companionReminderFailure(L10n l10n, Object error) {
   return error is DshRemoteException && error.code.endsWith('conflict')
       ? l10n.companionMemoryConflict
       : l10n.companionReminderSaveFailed;
-}
-
-String companionReminderLine(L10n l10n, MemoryRow task, {required String? executorId}) {
-  if (executorId == null) {
-    return l10n.companionReminderPlatformUnavailable;
-  }
-  if (task['executor_id'] != executorId) {
-    return l10n.companionReminderNotHere;
-  }
-  if (task['cancel_requested'] == 1) {
-    return task['state'] == 'cancelled' ? l10n.companionReminderCancelled : l10n.companionReminderCancelUnknown;
-  }
-  if (task['state'] == 'unknown') {
-    return l10n.companionReminderUnknown;
-  }
-  final set = task['state'] == 'done';
-  return switch (task['wait_reason']) {
-    'text_missing' => l10n.companionReminderTextMissing,
-    'date_missing' => l10n.companionReminderDateMissing,
-    'time_missing' => l10n.companionReminderTimeMissing,
-    'zone_missing' => l10n.companionReminderZoneMissing,
-    'time_gap' => l10n.companionReminderGap,
-    'time_overlap' => l10n.companionReminderOverlap,
-    // These ride on a reminder that is already set (see CompanionReminderRunner).
-    'notifications_disabled' when set => l10n.companionReminderNotificationsMissing,
-    'notification_channel_disabled' when set => l10n.companionReminderChannelMissing,
-    'notification_group_disabled' when set => l10n.companionReminderGroupMissing,
-    'time_passed' => l10n.companionReminderTimePassed,
-    'invalid_time' => l10n.companionReminderInvalidTime,
-    'cancellation_unconfirmed' => l10n.companionReminderCancelUnknown,
-    _ => switch (task['state']) {
-      'done' => l10n.companionReminderDone,
-      'cancelled' => l10n.companionReminderCancelled,
-      // An older build left a permission stop here unset; its next run sets it.
-      'queued' || 'running' || 'waiting' => l10n.companionReminderQueued,
-      _ => l10n.companionReminderFailed,
-    },
-  };
 }
 
 String companionLookupLine(L10n l10n, MemoryRow task, {required String? executorId}) {
@@ -314,8 +283,8 @@ String companionNotesLine(L10n l10n, MemoryRow task) {
 }
 
 /// When a reminder goes off: 19:00 today, 「明天 09:00」, then the date with it.
-String _dueText(BuildContext context, DateTime at) {
-  final l10n = context.l10n, now = DateTime.now();
+String _dueText(BuildContext context, DateTime at, DateTime now) {
+  final l10n = context.l10n;
   final time = MaterialLocalizations.of(context)
       .formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
   if (DateUtils.isSameDay(at, now)) return time;
@@ -357,6 +326,9 @@ class CompanionTasksPage extends ConsumerStatefulWidget {
 class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
   CompanionMemoryOwner? _memory;
   String? _executorId;
+  MemoryRow? _reminderDevice;
+  Timer? _reminderTimer;
+  final _evidence = <String, ({int rev, int seq, _ReminderEvidence value})>{};
   bool _busy = false;
   bool _loadFailed = false;
   static const _taskPageSize = 100;
@@ -386,6 +358,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
       onResume: () => unawaited(_refresh(resume: true)),
       onStateChange: (state) {
         if (state != AppLifecycleState.resumed) {
+          _reminderTimer?.cancel();
           _mapHandoff.close();
           _closeForeground(retireFresh: true);
         }
@@ -430,7 +403,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
         if (task?['kind'] == 'phone.map_open' || mapsOnly) {
           _executorId = await ref.read(companionMapsProvider).executorId();
         } else if (!hostsOnly && (widget.taskId == null || memory.store.hostTask(widget.taskId!) == null)) {
-          _executorId = await ref.read(companionRemindersProvider).executorId();
+          await _readReminderDevice();
         }
       } on PlatformException {
         // Keep the saved agreement readable without claiming it is scheduled here.
@@ -476,11 +449,55 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
 
   @override
   void dispose() {
+    _reminderTimer?.cancel();
     _closeForeground(retireFresh: true);
     _mapHandoff.close();
     _lifecycle.dispose();
     _memory?.removeListener(_changed);
     super.dispose();
+  }
+
+  Future<void> _readReminderDevice() async {
+    final channel = ref.read(companionRemindersProvider).channel;
+    _reminderDevice = (await channel.invokeMapMethod<String, Object?>('capabilities'))!;
+    _executorId = _reminderDevice!['executorId']! as String;
+  }
+
+  DateTime get _reminderNow => ref.read(companionTaskClockProvider)().toLocal();
+
+  _ReminderStatus _reminderStatus(MemoryRow row, int now, {bool readReceipts = true}) {
+    final id = row['task_id']! as String;
+    final rev = row['task_rev']! as int;
+    final seq = row['runner_receipt_seq']! as int;
+    // The head query already includes the latest sequence. Only read a
+    // reminder's history again when the native writer has added evidence.
+    var cached = _evidence[id];
+    if (cached == null || cached.rev != rev || cached.seq != seq) {
+      if (!readReceipts || seq == 0) {
+        return _ReminderStatus(row, const _ReminderEvidence(_Delivery.none, false, false), _reminderDevice, now);
+      }
+      final receipts = _memory!.store.taskReceipts(id);
+      cached = _evidence[id] = (rev: rev, seq: seq, value: _ReminderEvidence.read(row, receipts));
+    }
+    return _ReminderStatus(row, cached.value, _reminderDevice, now);
+  }
+
+  void _watchReminders(Iterable<_ReminderStatus> reminders, bool shown) {
+    _reminderTimer?.cancel();
+    // A visible first frame can precede the first lifecycle event.
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!shown || (state != null && state != AppLifecycleState.resumed)) return;
+    int? next;
+    for (final reminder in reminders) {
+      final check = reminder.nextRead;
+      if (check != null && (next == null || check < next)) next = check;
+    }
+    if (next != null) {
+      // Native receipts can arrive with no Dart signal. Reading must never
+      // call wake(), which could request a new registration.
+      final delay = DateTime.fromMillisecondsSinceEpoch(next).difference(_reminderNow);
+      _reminderTimer = Timer(delay, () => setState(() {}));
+    }
   }
 
   Future<void> _refresh({bool resume = false}) async {
@@ -546,7 +563,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
         _executorId = await ref.read(companionMapsProvider).executorId();
         return;
       }
-      _executorId = await reminders.executorId();
+      await _readReminderDevice();
       if (!mounted) {
         return;
       }
@@ -554,10 +571,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
       // A set reminder can still carry a notification switch to turn on;
       // coming back from the system settings reads it again.
       final pending =
-          row != null &&
-          (row['state'] == 'waiting' ||
-              row['state'] == 'unknown' ||
-              (row['state'] == 'done' && row['wait_reason'] != null));
+          row != null && (row['state'] == 'waiting' || (row['state'] == 'done' && row['wait_reason'] != null));
       if (!resume && row != null && row['kind'] == 'public.lookup' && row['state'] == 'cancelled') {
         final read = memory.lookups.readReceipts(
           row,
@@ -568,12 +582,17 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
         await read;
       } else if (row != null && row['kind'] == 'public.lookup' && _owns(row)) {
         _resumeLookup(memory.store.lookupTask(row['task_id']! as String)!);
-      } else if (row != null && _owns(row) && (!resume || pending)) {
+      } else if (row != null &&
+          row['kind'] == 'phone.reminder' &&
+          (!resume || pending) &&
+          _reminderStatus(row, _reminderNow.millisecondsSinceEpoch).canChange) {
         await reminders.wake(row['task_id']! as String);
       }
     } on PlatformException {
+      _reminderDevice = null;
       _executorId = null;
     } on MissingPluginException {
+      _reminderDevice = null;
       _executorId = null;
     } finally {
       if (mounted) {
@@ -669,7 +688,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
     CompanionReminderCommand command,
     String raw, {
     int? selectedOffsetSeconds,
-    void Function()? askForDate,
+    ValueChanged<String>? timeError,
   }) async {
     if (_busy || !_owns(task)) {
       return false;
@@ -680,11 +699,23 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
     try {
       final observed = await reminders.clock();
       final taskId = task['task_id']! as String;
+      // The clock read and executor check both yield. A tap on an old frame
+      // cannot withdraw a new revision or an alarm that has since come due.
+      bool current() {
+        if (!mounted) return false;
+        final latest = memory.store.task(taskId);
+        final now = _reminderNow.millisecondsSinceEpoch;
+        return latest != null &&
+            latest['task_rev'] == task['task_rev'] &&
+            _reminderStatus(latest, now > observed.utcMs ? now : observed.utcMs).canChange;
+      }
+
+      if (!mounted || !current()) return false;
       final old = _retry;
       final draft = old != null && old.taskId == taskId && old.raw == raw ? old.source : null;
-      if (askForDate != null &&
+      if (timeError != null &&
           companionReminderEditNeedsDate(command.when!, task, draft?['zone_id'] as String? ?? observed.zoneId)) {
-        askForDate();
+        timeError(context.l10n.companionReminderDateMissing);
         return false;
       }
       final source =
@@ -706,7 +737,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
         roomMode: task['room_mode']! as String,
         previous: task,
         selectedOffsetSeconds: selectedOffsetSeconds,
-        isCurrent: () => mounted,
+        isCurrent: current,
       );
       memory.retainReceipt(operation.then<void>((_) {}));
       await operation;
@@ -715,7 +746,12 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
       return true;
     } on Object catch (error) {
       if (mounted) {
-        showBriefNotice(context, companionReminderFailure(context.l10n, error));
+        final message = companionReminderFailure(context.l10n, error);
+        if (timeError != null && error is DshRemoteException && error.code == 'task.reminder_time_passed') {
+          timeError(message);
+        } else {
+          showBriefNotice(context, message);
+        }
       }
       return false;
     } finally {
@@ -784,9 +820,9 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
                         task,
                         (operation: 'amend', text: text, when: parsed.when, target: null),
                         raw,
-                        askForDate: () {
+                        timeError: (message) {
                           if (dialog.mounted) {
-                            update(() => problem = dialog.l10n.companionReminderDateMissing);
+                            update(() => problem = message);
                           }
                         },
                       );
@@ -856,7 +892,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
     }
   }
 
-  Widget _detail(MemoryRow task) {
+  Widget _detail(MemoryRow task, _ReminderStatus? reminder) {
     if (task['kind'] == 'phone.map_open') {
       return _mapDetail(_memory!.store.mapTask(task['task_id']! as String)!);
     }
@@ -872,30 +908,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
       return _lookupDetail(_memory!.store.lookupTask(task['task_id']! as String)!);
     }
     final l10n = context.l10n;
-    final receipts = _memory!.store.taskReceipts(task['task_id']! as String);
-    final notification = receipts.where((receipt) => receipt['step_key'] == 'notification').toList();
-    // Another revision's returned/opened receipt cannot settle this claim.
-    // Active observations use their own attempt ID but the same revision/tag.
-    final unknown = notification.any(
-      (claim) =>
-          claim['event_kind'] == 'claimed' &&
-          !notification.any(
-            (receipt) =>
-                receipt['task_rev'] == claim['task_rev'] &&
-                ((receipt['attempt_id'] == claim['attempt_id'] &&
-                        (receipt['event_kind'] == 'opened' ||
-                            (receipt['event_kind'] == 'returned' && receipt['outcome'] == 'succeeded') ||
-                            (receipt['event_kind'] == 'skipped' && receipt['outcome'] == 'not_performed'))) ||
-                    (receipt['event_kind'] == 'active_observed' &&
-                        claim['effect_id'] != null &&
-                        receipt['effect_id'] == claim['effect_id'])),
-          ),
-    );
-    final reason = task['wait_reason'];
-    final settings = switch (reason) {
-      'notifications_disabled' || 'notification_channel_disabled' || 'notification_group_disabled' => 'notifications',
-      _ => null,
-    };
+    final status = reminder!;
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -909,17 +922,20 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
           if (task['local_date'] != null || task['local_time'] != null)
             Text('${task['local_date'] ?? ''} ${task['local_time'] ?? ''} ${task['zone_id'] ?? ''}'.trim()),
           const SizedBox(height: 8),
-          Text(companionReminderLine(l10n, task, executorId: _executorId)),
+          Text(status.line(l10n)!),
           if (!_owns(task) && task['state'] == 'done') Text(l10n.companionReminderPastRegistration),
           if (widget.openedRevision != null && widget.openedRevision != task['task_rev'])
             Text(l10n.companionTaskChanged),
-          if (unknown) Text(l10n.companionReminderUnknownNotification),
+          if (status.evidence.earlierUnknown) ...[
+            Text(l10n.companionReminderEarlierVersion, style: Theme.of(context).textTheme.labelMedium),
+            Text(l10n.companionReminderUnknownNotification),
+          ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (_owns(task) && task['cancel_requested'] == 0) ...[
+              if (status.canChange) ...[
                 OutlinedButton(onPressed: _busy ? null : () => _edit(task), child: Text(l10n.companionReminderEdit)),
                 OutlinedButton(
                   onPressed: _busy
@@ -933,15 +949,20 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
                   child: Text(l10n.companionReminderCancel),
                 ),
               ],
-              if (_owns(task) && task['cancel_requested'] == 0 && reason == 'time_overlap')
+              if (status.canChange && task['wait_reason'] == 'time_overlap')
                 FilledButton(
                   onPressed: _busy ? null : () => _chooseOccurrence(task),
                   child: Text(l10n.companionReminderOverlap),
                 ),
-              if (_owns(task) && settings != null)
+              if (status.notificationSettings)
                 FilledButton(
-                  onPressed: _busy ? null : () => ref.read(companionRemindersProvider).openSettings(settings),
+                  onPressed: _busy ? null : () => ref.read(companionRemindersProvider).openSettings('notifications'),
                   child: Text(l10n.companionReminderSettings),
+                ),
+              if (status.exactSettings)
+                FilledButton(
+                  onPressed: _busy ? null : () => ref.read(companionRemindersProvider).openSettings('exactAlarms'),
+                  child: Text(l10n.companionReminderExactSettings),
                 ),
             ],
           ),
@@ -3008,25 +3029,30 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
     final memory = _memory;
     final selectedId = _notesViewedId ?? _mapViewedId ?? widget.taskId;
     final task = memory == null || selectedId == null ? null : memory.store.task(selectedId);
-    final rows = memory == null || (!widget.allSessions && widget.sourceSessionId == null)
+    final rows = memory == null || selectedId != null || (!widget.allSessions && widget.sourceSessionId == null)
         ? <MemoryRow>[]
         : memory.store.tasks(
             sourceSessionId: widget.allSessions ? null : widget.sourceSessionId,
             limit: _taskLimit + 1,
           );
-    DateTime? due(MemoryRow row) =>
-        row['kind'] == 'phone.reminder' &&
-            row['state'] == 'done' &&
-            row['wait_reason'] == null &&
-            row['cancel_requested'] != 1 &&
-            row['executor_id'] == _executorId &&
-            (row['epoch_ms']! as int) > DateTime.now().millisecondsSinceEpoch
-        ? DateTime.fromMillisecondsSinceEpoch(row['epoch_ms']! as int)
-        : null;
+    final now = _reminderNow;
     final shownRows = rows.take(_taskLimit).toList();
+    final reminders = {
+      for (final row in task != null ? [task] : shownRows)
+        if (row['kind'] == 'phone.reminder')
+          row: _reminderStatus(row, now.millisecondsSinceEpoch, readReceipts: task != null),
+    };
+    _watchReminders(reminders.values, shown);
+    DateTime? due(MemoryRow row) => reminders[row]?.upcoming;
+    String? reminderLine(MemoryRow row) {
+      final status = reminders[row]!;
+      return (status.needsReceipts ? _reminderStatus(row, now.millisecondsSinceEpoch) : status).line(l10n, list: true);
+    }
+
     // What is still to come stands first, the soonest on top.
     final coming = shownRows.where((row) => due(row) != null).toList()
       ..sort((a, b) => (a['epoch_ms']! as int).compareTo(b['epoch_ms']! as int));
+    final ordered = [...coming, ...shownRows.where((row) => due(row) == null)];
     return AppPage(
       title: l10n.companionTasksTitle,
       actions: [
@@ -3053,7 +3079,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
                 if (task == null)
                   EmptyView(icon: AppIcons.reminder, title: l10n.companionTaskMissing)
                 else
-                  _detail(task)
+                  _detail(task, reminders[task])
               else if (rows.isEmpty)
                 CompanionNothing(
                   scene: CompanionSceneKind.boat,
@@ -3061,65 +3087,68 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
                   message: l10n.companionTasksEmptyHint,
                 )
               else
-                FadeSlideIn(
-                  child: SheetGroup(
-                    children: [
-                      for (final row in coming.followedBy(shownRows.where((row) => due(row) == null)))
-                        SettingsTile(
-                          icon: switch (row['kind']) {
-                            'phone.map_open' => AppIcons.plan,
-                            'host.notes_to_todo' ||
-                            'host.compare_drafts' ||
-                            'host.receipts_to_sheet' => AppIcons.document,
-                            'host.find_draft' || 'public.lookup' => AppIcons.search,
-                            _ => AppIcons.reminder,
-                          },
-                          tinted: false,
-                          title: switch (row['kind']) {
-                            'phone.map_open' => memory.store.mapTask(row['task_id']! as String)!['address']! as String,
-                            'public.lookup' => row['lookup_question']! as String,
-                            'host.notes_to_todo' => l10n.companionNotesTitle,
-                            'host.find_draft' => l10n.companionFindTitle,
-                            'host.compare_drafts' => l10n.companionCompareTitle,
-                            'host.receipts_to_sheet' => l10n.companionReceiptTitle,
-                            _ => row['reminder_text'] as String? ?? l10n.companionReminderTextMissing,
-                          },
-                          subtitle: switch (row['kind']) {
-                            'phone.map_open' => companionMapLine(l10n, row, executorId: _executorId),
-                            'public.lookup' => companionLookupLine(l10n, row, executorId: _executorId),
-                            'host.notes_to_todo' ||
-                            'host.find_draft' ||
-                            'host.compare_drafts' ||
-                            'host.receipts_to_sheet' => companionNotesLine(l10n, row),
-                            // Set, and only waiting for its time: the time says it.
-                            _ when due(row) != null => null,
-                            _ => companionReminderLine(l10n, row, executorId: _executorId),
-                          },
-                          value: switch (due(row)) {
-                            final at? => Text(_dueText(context, at)),
-                            null => null,
-                          },
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => CompanionTasksPage(memory: memory, taskId: row['task_id']! as String),
+                for (final group in _taskGroups(ordered, reminders))
+                  Builder(
+                    builder: (context) => FadeSlideIn(
+                      child: SheetGroup(
+                        children: [
+                          for (final row in group)
+                            SettingsTile(
+                              key: ValueKey(row['task_id']! as String),
+                              icon: switch (row['kind']) {
+                                'phone.map_open' => AppIcons.plan,
+                                'host.notes_to_todo' ||
+                                'host.compare_drafts' ||
+                                'host.receipts_to_sheet' => AppIcons.document,
+                                'host.find_draft' || 'public.lookup' => AppIcons.search,
+                                _ => AppIcons.reminder,
+                              },
+                              tinted: false,
+                              title: switch (row['kind']) {
+                                'phone.map_open' =>
+                                  memory.store.mapTask(row['task_id']! as String)!['address']! as String,
+                                'public.lookup' => row['lookup_question']! as String,
+                                'host.notes_to_todo' => l10n.companionNotesTitle,
+                                'host.find_draft' => l10n.companionFindTitle,
+                                'host.compare_drafts' => l10n.companionCompareTitle,
+                                'host.receipts_to_sheet' => l10n.companionReceiptTitle,
+                                _ => row['reminder_text'] as String? ?? l10n.companionReminderTextMissing,
+                              },
+                              subtitle: switch (row['kind']) {
+                                'phone.map_open' => companionMapLine(l10n, row, executorId: _executorId),
+                                'public.lookup' => companionLookupLine(l10n, row, executorId: _executorId),
+                                'host.notes_to_todo' ||
+                                'host.find_draft' ||
+                                'host.compare_drafts' ||
+                                'host.receipts_to_sheet' => companionNotesLine(l10n, row),
+                                _ => reminderLine(row),
+                              },
+                              value: switch (due(row)) {
+                                final at? => Text(_dueText(context, at, now)),
+                                null => null,
+                              },
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CompanionTasksPage(memory: memory, taskId: row['task_id']! as String),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      if (rows.length > _taskLimit)
-                        Center(
-                          child: TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () {
-                                    setState(() => _taskLimit += _taskPageSize);
-                                    unawaited(_refresh());
-                                  },
-                            child: Text(l10n.companionTasksEarlier),
-                          ),
-                        ),
-                    ],
+                          if (rows.length > _taskLimit && identical(group.last, ordered.last))
+                            Center(
+                              child: TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () {
+                                        setState(() => _taskLimit += _taskPageSize);
+                                        unawaited(_refresh());
+                                      },
+                                child: Text(l10n.companionTasksEarlier),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
             ],
           ),
         ),

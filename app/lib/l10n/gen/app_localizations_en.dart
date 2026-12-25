@@ -9925,6 +9925,51 @@ class L10nEn extends L10n {
   String get companionTaskChanged => 'This was changed later. I\'m going with the latest.';
 
   @override
+  String get companionReminderDuePending => 'The reminder is due. Waiting for the system to confirm.';
+
+  @override
+  String get companionReminderDeliveryUnconfirmed => 'The time has passed. Notification delivery is unconfirmed.';
+
+  @override
+  String get companionReminderNotificationSubmitted =>
+      'Submitted to the system. Sound and vibration can’t be confirmed.';
+
+  @override
+  String get companionReminderNotificationActive => 'The reminder appeared in the notification shade.';
+
+  @override
+  String get companionReminderNotificationOpened => 'Reminder notification opened.';
+
+  @override
+  String get companionReminderExactSettings => 'Manage exact alarm access';
+
+  @override
+  String get companionReminderVibrationOff => 'Vibration is off for reminders.';
+
+  @override
+  String get companionReminderEarlierVersion => 'Previous reminder';
+
+  @override
+  String get companionReminderNotificationFailed =>
+      'There was an error posting the notification. Delivery is unconfirmed.';
+
+  @override
+  String get companionReminderNotificationBlocked =>
+      'Notifications were off when this reminder was due. Nothing was sent.';
+
+  @override
+  String get companionReminderNotificationSkipped => 'No notification was sent for this reminder.';
+
+  @override
+  String get companionReminderTimePassedEdit => 'That time has passed. Choose a future time.';
+
+  @override
+  String get companionReminderAlarmInexact => 'Exact alarms are off. This reminder may be delayed.';
+
+  @override
+  String get companionReminderNotificationChannelSilent => 'Reminder notifications are silent.';
+
+  @override
   String get companionReminderEdit => 'Change reminder';
 
   @override
@@ -9949,10 +9994,10 @@ class L10nEn extends L10n {
   String get companionReminderQueued => 'Okay, I\'ve saved the reminder request. I haven\'t confirmed it\'s set.';
 
   @override
-  String get companionReminderDone => 'All set. I\'ll ping you on time.';
+  String get companionReminderDone => 'Scheduled as a phone notification.';
 
   @override
-  String get companionReminderUnknown => 'I\'m not sure this one got set. Mind checking your system alarms?';
+  String get companionReminderUnknown => 'Scheduling is unconfirmed. Refresh to check.';
 
   @override
   String get companionReminderFailed => 'Sorry, I couldn\'t set this one.';
@@ -9997,7 +10042,7 @@ class L10nEn extends L10n {
       'Set! Enable the reminder notification group in system settings so it can ring.';
 
   @override
-  String get companionReminderTimePassed => 'That time has already passed, so I didn\'t ring late.';
+  String get companionReminderTimePassed => 'Expired. No late notification was sent.';
 
   @override
   String get companionReminderInvalidTime =>

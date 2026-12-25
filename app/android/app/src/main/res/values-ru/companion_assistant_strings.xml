@@ -2,6 +2,7 @@
 <resources>
     <string name="companion_assistant_label">DSH Go Компаньон</string>
     <string name="companion_channel">Компаньон</string>
+    <string name="companion_reminder_channel">Напоминания спутницы</string>
     <string name="companion_reply">Ответить</string>
     <string name="companion_always_here">Всегда рядом</string>
     <string name="companion_open_task">Открыть задачу</string>

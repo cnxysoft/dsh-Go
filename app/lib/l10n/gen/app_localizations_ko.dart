@@ -9505,6 +9505,48 @@ class L10nKo extends L10n {
   String get companionTaskChanged => '이 일은 나중에 변경되어 최신 내용으로 진행하고 있어요.';
 
   @override
+  String get companionReminderDuePending => '알림 시간이 됐습니다. 시스템 응답을 기다리고 있습니다.';
+
+  @override
+  String get companionReminderDeliveryUnconfirmed => '지정 시간이 지났습니다. 알림 전송 여부를 확인할 수 없습니다.';
+
+  @override
+  String get companionReminderNotificationSubmitted => '시스템에 알림을 전달했습니다. 소리나 진동이 울렸는지는 확인할 수 없습니다.';
+
+  @override
+  String get companionReminderNotificationActive => '알림창에 리마인더가 표시되었습니다.';
+
+  @override
+  String get companionReminderNotificationOpened => '리마인더 알림을 열었습니다.';
+
+  @override
+  String get companionReminderExactSettings => '정확한 알람 권한 설정';
+
+  @override
+  String get companionReminderVibrationOff => '리마인더 진동이 꺼져 있습니다.';
+
+  @override
+  String get companionReminderEarlierVersion => '변경 전 리마인더';
+
+  @override
+  String get companionReminderNotificationFailed => '알림 전송 중 오류가 발생했습니다. 전달 여부를 확인할 수 없습니다.';
+
+  @override
+  String get companionReminderNotificationBlocked => '지정 시간에 알림이 꺼져 있어 전송하지 못했습니다.';
+
+  @override
+  String get companionReminderNotificationSkipped => '이번 리마인더 알림은 전송되지 않았습니다.';
+
+  @override
+  String get companionReminderTimePassedEdit => '이미 지난 시간입니다. 이후 시간을 선택하세요.';
+
+  @override
+  String get companionReminderAlarmInexact => '정확한 알람이 꺼져 있어 알림이 늦어질 수 있습니다.';
+
+  @override
+  String get companionReminderNotificationChannelSilent => '리마인더 알림이 무음입니다.';
+
+  @override
   String get companionReminderEdit => '알림 수정';
 
   @override
@@ -9529,10 +9571,10 @@ class L10nKo extends L10n {
   String get companionReminderQueued => '네, 알림 요청을 기록했어요. 아직 설정 완료는 확인되지 않았어요.';
 
   @override
-  String get companionReminderDone => '설정해 두었어요. 제시간에 알려 드릴게요.';
+  String get companionReminderDone => '지정 시간에 휴대폰에서 알림을 보내도록 설정했습니다.';
 
   @override
-  String get companionReminderUnknown => '이 알림이 제대로 등록되었는지 확실하지 않아요. 시스템 알람을 한 번 확인해 주실래요?';
+  String get companionReminderUnknown => '예약 여부를 확인할 수 없습니다. 새로고침해 주세요.';
 
   @override
   String get companionReminderFailed => '죄송해요, 이 알림은 설정하지 못했어요.';
@@ -9575,7 +9617,7 @@ class L10nKo extends L10n {
   String get companionReminderGroupMissing => '설정해 두었어요! 다만 알림 그룹이 꺼져 있어 울리지 않아요. 시스템 설정에서 켜 주세요.';
 
   @override
-  String get companionReminderTimePassed => '약속한 시간이 이미 지나서 뒤늦게 울리지 않았어요.';
+  String get companionReminderTimePassed => '시간이 지나서 알림을 따로 보내지 않았습니다.';
 
   @override
   String get companionReminderInvalidTime => '시간을 잘 이해하지 못했어요. 날짜와 시각, 시간대를 한 번 더 알려 주실래요?';

@@ -206,6 +206,8 @@ OpenAI 官方登录（`openai-siwc`）由 `app/assets/engine/auth/siwc/provider.
 
 ## 3. 按功能找文件 & 改法速查矩阵
 
+**Android 交代提醒**：`app/lib/ui/companion/companion_tasks_page.dart` 和 `companion_reminder_status.dart` 读取 `packages/dsh_client/lib/src/companion_task_store.dart` 的任务与当前版本回执。原生 `companion/CompanionReminderRunner.kt` 通过 `CompanionReminderAndroid.kt` 单独发送提醒，`CompanionReminderPlatform.kt` 提供渠道、精确闹钟能力与设置入口。登记成功不代表通知已显示，`notification` 回执也不能证明用户听到了声音。验证：`app/test/companion/companion_reminder_delivery_test.dart`、`packages/dsh_client/test/companion_task_store_test.dart` 和 Android 设备测试 `CompanionReminderLedgerTest`。
+
 **Android 本机自定义指令**：`app/lib/ui/settings/instructions_page.dart` / `instructions_preview.dart` → `packages/dsh_client/lib/src/instructions_api.dart` → `runtime/bridge/dsh-go-bridge/lib/instructions.js`。全局编辑复用 `app/lib/share_code/guest_fs.dart` 的个人偏好文件，`GuestSetup.kt` 另管带标记的环境说明；工作区只按已登记 ID 解析，预览使用引擎指令插件。参见[指令桥契约](design/bridge-contract.md#android-本机工作区指令)。验证：`app/test/settings/instructions_page_test.dart`、`packages/dsh_client/test/instructions_api_test.dart`、`runtime/tests/bridge-instructions.test.mjs`（设置 `DSH_PREFIX` 指向已打补丁的引擎）。
 
 | 功能垂线 | UI 入口 | State / 核心逻辑 | Client / Bridge / 原生 / 云端 | 关键契约 / 生成脚本 | 最小验证命令 |

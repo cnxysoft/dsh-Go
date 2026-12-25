@@ -130,6 +130,24 @@ void main() {
     ]);
   }
 
+  test('expired edit is rejected without replacing the original reminder', () async {
+    final original = (await submit(await source('original', _raw))).task;
+    clock['utcMs'] = 1772964600000;
+    // Resolve a different, already elapsed occurrence.
+    resolution = {
+      'kind': 'unique',
+      'moments': [
+        {'epochMs': 1772964300000, 'offsetSeconds': -25200},
+      ],
+    };
+    final edit = await source('edit-past', '提醒改到2026-03-08 03:05 America/Los_Angeles');
+    await expectLater(
+      submit(edit, previous: original),
+      throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', 'task.reminder_time_passed')),
+    );
+    expect(store.task(original['task_id']! as String)!['task_rev'], 1);
+  });
+
   test('D complete reminder commands do not execute quoted story clauses or ordinary intentions', () {
     for (final raw in [
       '故事里她说：“明早八点提醒我带书；明晚八点提醒我带证件。”',
@@ -180,7 +198,9 @@ void main() {
       final originalTime = DateTime.utc(2026, 3, 20, 17);
       resolution = {
         'kind': 'unique',
-        'moments': [{'epochMs': originalTime.millisecondsSinceEpoch, 'offsetSeconds': -25200}],
+        'moments': [
+          {'epochMs': originalTime.millisecondsSinceEpoch, 'offsetSeconds': -25200},
+        ],
       };
       final original = (await submit(await source('book', '2026-03-20 10:00 America/Los_Angeles提醒我带书。'))).task;
       // At the same instant it is still March 8 in Los Angeles and already March 9 in Singapore.
@@ -193,7 +213,9 @@ void main() {
       final due = DateTime.utc(2026, 3, day, expectedHourUtc).millisecondsSinceEpoch;
       resolution = {
         'kind': 'unique',
-        'moments': [{'epochMs': due, 'offsetSeconds': expectedZone == 'Asia/Singapore' ? 28800 : -25200}],
+        'moments': [
+          {'epochMs': due, 'offsetSeconds': expectedZone == 'Asia/Singapore' ? 28800 : -25200},
+        ],
       };
       final before = calls.where((c) => c.method == 'resolve').length;
       final amendment = await source('amend-book', '把带书的提醒改到$wording。');
@@ -240,22 +262,26 @@ void main() {
   }
 
   for (final prefix in ['', '请', '请帮我', '现实里']) {
-    testWidgets('editing a registered alarm asks for its target date before saving the amendment ($prefix)', (tester) async {
+    testWidgets('editing a registered alarm asks for its target date before saving the amendment ($prefix)', (
+      tester,
+    ) async {
       final task = (await submit(await source('original', _raw))).task;
       registered(task);
       final id = task['task_id']! as String;
       clock = {'utcMs': 1772877000000, 'zoneId': 'Asia/Singapore', 'offsetSeconds': 28800};
       owner = CompanionMemoryOwner(store, CompanionLocal.at(root));
-      await tester.pumpWidget(ProviderScope(
-        overrides: [activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null))],
-        child: MaterialApp(
-          theme: buildDarkTheme(),
-          localizationsDelegates: L10n.localizationsDelegates,
-          supportedLocales: L10n.supportedLocales,
-          locale: const Locale('zh'),
-          home: CompanionTasksPage(memory: owner, taskId: id),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null))],
+          child: MaterialApp(
+            theme: buildDarkTheme(),
+            localizationsDelegates: L10n.localizationsDelegates,
+            supportedLocales: L10n.supportedLocales,
+            locale: const Locale('zh'),
+            home: CompanionTasksPage(memory: owner, taskId: id),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       final l10n = L10n.of(tester.element(find.byType(CompanionTasksPage)));
       await tester.tap(find.text(l10n.companionReminderEdit));
@@ -270,7 +296,12 @@ void main() {
       expect(store.task(id), containsPair('task_rev', 1));
       expect(store.task(id), containsPair('epoch_ms', task['epoch_ms']));
       const next = 1773162000000;
-      resolution = {'kind': 'unique', 'moments': [{'epochMs': next, 'offsetSeconds': -25200}]};
+      resolution = {
+        'kind': 'unique',
+        'moments': [
+          {'epochMs': next, 'offsetSeconds': -25200},
+        ],
+      };
       await tester.enterText(find.byType(TextFormField).at(1), '${prefix}2026-03-10 10:00');
       await tester.tap(find.text(l10n.commonSave));
       await tester.pumpAndSettle();
@@ -278,7 +309,7 @@ void main() {
       expect(store.task(id), containsPair('task_rev', 2));
       expect(store.task(id), containsPair('epoch_ms', next));
       expect(store.messages(), hasLength(2));
-    expect(store.messages().last['text'], '${prefix}2026-03-10 10:00提醒我带钥匙');
+      expect(store.messages().last['text'], '${prefix}2026-03-10 10:00提醒我带钥匙');
       await tester.pumpWidget(const SizedBox());
     });
   }

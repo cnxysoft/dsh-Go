@@ -157,6 +157,7 @@ final class CompanionReminderFollowup {
 }
 
 const _reminderExists = DshRemoteException('task.reminder_already_requested', 'Read the existing reminder first');
+const _reminderTimePassed = DshRemoteException('task.reminder_time_passed', 'Choose a future reminder time');
 
 /// User agreements use the existing phone database and owning isolate.
 /// Native execution in its separate process writes receipts, never these heads.
@@ -273,6 +274,7 @@ extension CompanionTaskStore on CompanionMemoryStore {
       }
       final original = followup?.request['id'] ?? messageId;
       final at = _checkedNow();
+      if (reminder.epochMs != null && reminder.epochMs! <= at) throw _reminderTimePassed;
       final id = _createId();
       _db.execute(
         '''
@@ -327,8 +329,14 @@ extension CompanionTaskStore on CompanionMemoryStore {
         throw _taskInvalid;
       }
       final at = _checkedNow();
+      if (reminder.epochMs != null && reminder.epochMs != previous['epoch_ms'] && reminder.epochMs! <= at) {
+        throw _reminderTimePassed;
+      }
       if (reminder.waitReason == 'date_missing' && previous['epoch_ms'] != null) {
-        throw const DshRemoteException('task.reminder_date_missing', 'Choose a calendar date before changing this reminder');
+        throw const DshRemoteException(
+          'task.reminder_date_missing',
+          'Choose a calendar date before changing this reminder',
+        );
       }
       _insertReminderRevision(
         taskId,

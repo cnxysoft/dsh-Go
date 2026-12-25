@@ -1,9 +1,12 @@
 package io.github.ccch1mneyyy.dsh_app.companion
 
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -57,10 +60,12 @@ class CompanionReminderPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 "openSettings" -> {
                     val intent = when (call.argument<String>("kind")) {
-                        "notifications" -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID,
-                                io.github.ccch1mneyyy.dsh_app.phone.SystemActions.CHANNEL_NOTIFY)
+                        "notifications" -> notificationSettings()
+                        "exactAlarms" -> {
+                            require(Build.VERSION.SDK_INT >= 31)
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.fromParts("package", context.packageName, null))
+                        }
                         else -> throw IllegalArgumentException("Unknown reminder settings")
                     }
                     context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -71,5 +76,17 @@ class CompanionReminderPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         } catch (error: Exception) {
             result.error("reminder_platform", error.message, null)
         }
+    }
+
+    private fun notificationSettings(): Intent {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val state = CompanionReminderPlatform.notificationState(context, manager)
+        val intent = if (!state.appEnabled || !state.groupEnabled) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        } else {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, state.channelId)
+        }
+        return intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     }
 }

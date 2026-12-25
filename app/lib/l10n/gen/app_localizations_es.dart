@@ -10045,6 +10045,52 @@ class L10nEs extends L10n {
   String get companionTaskChanged => 'Esto cambió después; seguiré la última versión.';
 
   @override
+  String get companionReminderDuePending => 'Ya es la hora. Esperando confirmación del sistema.';
+
+  @override
+  String get companionReminderDeliveryUnconfirmed =>
+      'La hora ya pasó. No se pudo confirmar si se envió la notificación.';
+
+  @override
+  String get companionReminderNotificationSubmitted =>
+      'Notificación enviada al sistema. No se puede confirmar si sonó o vibró.';
+
+  @override
+  String get companionReminderNotificationActive => 'El recordatorio apareció en el panel de notificaciones.';
+
+  @override
+  String get companionReminderNotificationOpened => 'Se abrió la notificación del recordatorio.';
+
+  @override
+  String get companionReminderExactSettings => 'Configurar el permiso de alarmas exactas';
+
+  @override
+  String get companionReminderVibrationOff => 'La vibración de los recordatorios está desactivada.';
+
+  @override
+  String get companionReminderEarlierVersion => 'Recordatorio anterior';
+
+  @override
+  String get companionReminderNotificationFailed => 'Error al enviar la notificación. No se pudo confirmar la entrega.';
+
+  @override
+  String get companionReminderNotificationBlocked =>
+      'Las notificaciones estaban desactivadas a la hora indicada. No se envió el recordatorio.';
+
+  @override
+  String get companionReminderNotificationSkipped => 'No se envió ninguna notificación para este recordatorio.';
+
+  @override
+  String get companionReminderTimePassedEdit => 'Esa hora ya pasó. Elige una hora futura.';
+
+  @override
+  String get companionReminderAlarmInexact =>
+      'Las alarmas exactas están desactivadas. El recordatorio podría retrasarse.';
+
+  @override
+  String get companionReminderNotificationChannelSilent => 'Las notificaciones de recordatorios están en silencio.';
+
+  @override
   String get companionReminderEdit => 'Cambiar recordatorio';
 
   @override
@@ -10070,11 +10116,10 @@ class L10nEs extends L10n {
       'De acuerdo, guardé la solicitud del recordatorio. Aún no confirmo que haya quedado programado.';
 
   @override
-  String get companionReminderDone => 'Listo, te avisaré a tiempo.';
+  String get companionReminderDone => 'Programado como notificación del teléfono.';
 
   @override
-  String get companionReminderUnknown =>
-      'No estoy segura de que haya quedado programado. ¿Revisas las alarmas del sistema?';
+  String get companionReminderUnknown => 'No se pudo confirmar la programación. Actualiza para comprobarlo.';
 
   @override
   String get companionReminderFailed => 'Lo siento, no pude programar este recordatorio.';
@@ -10119,7 +10164,7 @@ class L10nEs extends L10n {
       '¡Listo! Activa el grupo de notificaciones de recordatorios en los ajustes del sistema para que suene.';
 
   @override
-  String get companionReminderTimePassed => 'Esa hora ya pasó, así que no lo hice sonar tarde.';
+  String get companionReminderTimePassed => 'Caducado. No se envió una notificación tardía.';
 
   @override
   String get companionReminderInvalidTime =>

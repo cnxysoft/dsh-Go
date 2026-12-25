@@ -785,6 +785,7 @@ void main() {
   });
 
   test('a real v11 upgrade preserves reminders, original clocks and receipt history', () {
+    now -= const Duration(minutes: 1).inMilliseconds;
     say('reminder-source', text: '今天八点提醒我带证件。');
     final reminder = store.createReminderFromMessage(
       messageId: 'reminder-source',

@@ -313,6 +313,22 @@ void main() {
     messenger.setMockMethodCallHandler(mapChannel, null);
   });
 
+  test('expired reminder returns a future-time instruction without saving or waking', () async {
+    final tools = archive.bind();
+    final result = await tools.execute(
+      const CompanionAgentToolCall(
+        id: 'expired',
+        name: 'reminder',
+        input: {'operation': 'create', 'text': '带伞', 'localDate': '2026-11-21', 'localTime': '18:00'},
+      ),
+    );
+    final body = _body(result);
+    expect(body['code'], 'task.reminder_time_passed');
+    expect(body['message'], contains('future'));
+    expect(archive.memory.store.tasks(), isEmpty);
+    expect(nativeCalls.where((entry) => entry.method == 'wake'), isEmpty);
+  });
+
   test(
     'structured reminder calls retain one command across live replay and allocate the next actual ordinal',
     () async {

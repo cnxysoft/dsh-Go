@@ -162,6 +162,21 @@ void main() {
     expect(database.select('SELECT * FROM companion_task_revisions'), hasLength(1));
   });
 
+  test('rejects expired new times without changing tasks and preserves retries', () {
+    say('original');
+    final original = create('original');
+    final id = original['task_id'] as String;
+    now = _eightThirty.epochMs!;
+    expect(create('original'), original);
+    say('late');
+    expect(() => create('late', reminder: _eightThirty), error('task.reminder_time_passed'));
+    expect(() => amend(id, 'late'), error('task.reminder_time_passed'));
+    expect(store.task(id)!['task_rev'], 1);
+    expect(store.task(id)!['epoch_ms'], _eight.epochMs);
+    expect(store.tasks(), hasLength(1));
+    expect(store.taskForCommand('late', 0), isNull);
+  });
+
   test('a second item and an independent identical message remain independent tasks', () {
     const two = '明早八点提醒我带证件；再加一条明早八点提醒我带证件。';
     say('source', text: two);
@@ -532,7 +547,7 @@ void main() {
     expect(() => say('source', zone: 'Asia/Singapore'), error('companion/conflict'));
     expect(() => say('source', offsetSeconds: 28801), error('companion/conflict'));
     expect(() => say('bad-offset', offsetSeconds: 0), error('companion/invalid-request'));
-    now += const Duration(days: 2).inMilliseconds;
+    now += const Duration(hours: 2).inMilliseconds;
     store.editMessage(id: 'source', expectedSourceRev: 1, text: '明早八点提醒我带证件，别忘了。');
     reopen();
     final edited = store.messages().single;
@@ -561,7 +576,7 @@ void main() {
     expect(waiting['state'], 'waiting');
     expect(waiting['epoch_ms'], isNull);
     expect(waiting['offset_seconds'], isNull);
-    now += const Duration(hours: 12).inMilliseconds;
+    now += const Duration(hours: 6).inMilliseconds;
     say('amend', text: '改到八点半。', zone: 'America/New_York', offsetSeconds: -18000, offsetMinutes: -300);
     final revised = amend(waiting['task_id'] as String, 'amend');
     expect(revised['task_id'], waiting['task_id']);

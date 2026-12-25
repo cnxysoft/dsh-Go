@@ -1,9 +1,13 @@
 package io.github.ccch1mneyyy.dsh_app.companion
 
+import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.provider.Settings
 import android.util.AtomicFile
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
@@ -47,25 +51,81 @@ internal object CompanionReminderPlatform {
         }
     }
 
+    fun exactAlarms(alarms: AlarmManager): Boolean =
+        Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+
     fun capabilities(context: Context): Map<String, Any> {
         val notifications = context.getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(NotificationChannel(
-            SystemActions.CHANNEL_NOTIFY,
-            AppStrings.get(context, R.string.phone_reminder_channel),
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ))
-        val channel = notifications.getNotificationChannel(SystemActions.CHANNEL_NOTIFY)
-        val appEnabled = notifications.areNotificationsEnabled()
-        val channelEnabled = channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE
-        val group = channel?.group
-        val groupEnabled = Build.VERSION.SDK_INT < 28 || group == null ||
-            notifications.getNotificationChannelGroup(group)?.isBlocked != true
+        val state = notificationState(context, notifications)
         return mapOf(
             "executorId" to executorId(context),
-            "notifications" to (appEnabled && channelEnabled && groupEnabled),
-            "appNotifications" to appEnabled,
-            "channelNotifications" to channelEnabled,
-            "groupNotifications" to groupEnabled,
+            "notifications" to (state.blockedReason == null),
+            "appNotifications" to state.appEnabled,
+            "channelNotifications" to state.channelEnabled,
+            "groupNotifications" to state.groupEnabled,
+            "channelSound" to state.sound,
+            "channelVibration" to state.vibration,
+            "exactAlarms" to exactAlarms(context.getSystemService(AlarmManager::class.java)),
         )
     }
+
+    fun notificationState(context: Context, manager: NotificationManager): NotificationState {
+        val channel = reminderChannel(context, manager)
+        return NotificationState(
+            channel.id,
+            manager.areNotificationsEnabled(),
+            channel.importance != NotificationManager.IMPORTANCE_NONE,
+            groupEnabled(manager, channel),
+            channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.sound != null,
+            channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.shouldVibrate(),
+        )
+    }
+
+    private fun reminderChannel(context: Context, manager: NotificationManager): NotificationChannel {
+        manager.getNotificationChannel(CHANNEL_ID)?.let { return it }
+        // An upgrade must honor a phone-reminder channel the user already silenced.
+        val legacy = manager.getNotificationChannel(SystemActions.CHANNEL_NOTIFY)
+        if (legacy != null && preserveLegacyChannel(legacy, groupEnabled(manager, legacy))) return legacy
+        manager.createNotificationChannel(newChannel(context, legacy))
+        return checkNotNull(manager.getNotificationChannel(CHANNEL_ID))
+    }
+
+    internal fun preserveLegacyChannel(channel: NotificationChannel, groupEnabled: Boolean): Boolean =
+        channel.importance < NotificationManager.IMPORTANCE_DEFAULT || channel.sound == null || !groupEnabled
+
+    internal fun newChannel(context: Context, legacy: NotificationChannel?): NotificationChannel =
+        NotificationChannel(
+            CHANNEL_ID,
+            AppStrings.get(context, R.string.companion_reminder_channel),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            setSound(legacy?.sound ?: Settings.System.DEFAULT_NOTIFICATION_URI, AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        }
+
+    private fun groupEnabled(manager: NotificationManager, channel: NotificationChannel): Boolean {
+        val group = channel.group ?: return true
+        return Build.VERSION.SDK_INT < 28 || manager.getNotificationChannelGroup(group)?.isBlocked != true
+    }
+
+    data class NotificationState(
+        val channelId: String,
+        val appEnabled: Boolean,
+        val channelEnabled: Boolean,
+        val groupEnabled: Boolean,
+        val sound: Boolean,
+        val vibration: Boolean,
+    ) {
+        val blockedReason: String? get() = when {
+            !appEnabled -> "notifications_disabled"
+            !channelEnabled -> "notification_channel_disabled"
+            !groupEnabled -> "notification_group_disabled"
+            else -> null
+        }
+        val warning: String? get() = if (sound) null else "notification_channel_silent"
+    }
+
+    private const val CHANNEL_ID = "dsh-companion-reminders"
 }
